@@ -37,6 +37,8 @@ EXPECTED = {
     "loop": "11\n12\n21\n22\n1\n2\n3\n2147483646\n2147483647\n6\n1\n3\n10\n",
     "changes": "15\n40\n80\nFizzBuzz!\n9\n6\n3\n1\n3\n7\n-5\n30\n",
     "numbers": (here/"tests/numbers.txt").read_text(),
+    "each, where, any and every": (here/"tests/each.txt").read_text(),
+    "forty loops": "40\n",
     "failures": (here/"tests/failures.txt").read_text(),
     "failures example": "Could not withdraw: Not enough money\n100\n0\n70\n50\n[Not enough money]\nIt does not split in two\n",
     "reasons": "none\nlots\n4\nfull\nlots\n4\n",
@@ -79,6 +81,8 @@ CASES = {
     if(intA(/3)Over(3)) { stringS = "half"; printLine stringS; }
  """, ""),
  "numbers": ((here/"tests/numbers.nl").read_text(), ""),
+ "each, where, any and every": ((here/"tests/each.nl").read_text(), ""),
+ "forty loops": ("intT = 0; " + "loop(1, 1) { intT(+1); } " * 40 + "printLine intT;", ""),
  "failures": ((here/"tests/failures.nl").read_text(), ""),
  "failures example": ((here/"examples/failures.nl").read_text(), ""),
  "reasons": ('''
@@ -759,6 +763,31 @@ with tempfile.TemporaryDirectory() as d:
              'function tag(sizeA, stringB ?? "x", stringOut) { if(sizeAEquals(size.Big)) { stringOut = "big" + stringB; } else { stringOut = ""; } } '
              'example tag(size.Big) = "bigx"; example tag(size.Small, "y") = ""; example name(size.Big) = 1;')
     examples("missing receiver", "function f(intA : > 0 ?? -1) { return this; } example f() = -1; example f(3) = 3;")
+    items = ("model pet { stringName; int?Chip; listIntScores; } function twice(intN, intO) { intO = intN * 2; } listIntA(1, 2); listDoubleD(1.5); "
+             'listStringS("a"); petA("x"); listPetAll(petA); printLine listIntA; printLine listDoubleD; printLine listStringS; printLine listPetAll; ')
+    for label, source, problem in [
+        ('Where without a test', 'printLine listIntAWhere();', 'Where takes a test'),
+        ('Where without a place', 'listIntAWhere(Over(1));', 'where the answer goes'),
+        ('Where set with =', 'listIntB = listIntAWhere(Over(1)); printLine listIntB;', 'put the name last'),
+        ('Where with a number function', 'printLine listIntAWhere(Twice);', 'follow the answer with a test'),
+        ('Where on the wrong type', 'printLine listStringSWhere(Over(1));', 'cannot compare'),
+        ('Where with two bare tests', 'printLine listIntAWhere(Over(1) and Under(5));', 'start each with this'),
+        ('Where with HasValue', 'printLine listIntAWhere(HasValue());', 'always has a value'),
+        ('Where with an outer this', 'loop(1, 2) { printLine listIntAWhere(Over(this)); }', "'this' is unclear"),
+        ('Where as a test', 'if(listIntAWhere(Over(1))) { printLine 1; }', 'Any, Every or Length'),
+        ('Every on a number', 'intX = 5; printLine intXEvery(Over(1));', 'needs a type'),
+        ('Equals on doubles in Any', 'printLine listDoubleDAny(Equals(1.5));', 'rarely exact'),
+        ('dot through a list', 'printLine listPetAll.stringName;', 'listPetAllEach(this.stringName, ...)'),
+        ('Each inside Each with a destination', 'listPetAllEach(this.listIntScoresEach(Twice, listIntB)); printLine listIntB;', 'join the lists'),
+        ('Each inside Each with a block', 'listPetAllEach(this.listIntScoresEach() { printLine this; });', 'takes no block'),
+        ('empty field for every item', 'listPetAllEach(this.int?Chip, listIntB); printLine listIntB;', 'this.int?Chip may be null'),
+        ('Each with this and no place', 'listPetAllEach(this.stringName);', 'say where the answers go'),
+        ('lists into a list of another type', 'listPetAllEach(this.listIntScores, listStringB); printLine listStringB;', 'expected a listString'),
+        ('Each on a number answer', 'listIntASum()Each(printLine);', 'Each works on lists'),
+        ('Each inside a line', 'printLine listIntAWhere(Over(1))Each(Twice, listIntB);', 'needs its own line'),
+        ('function called where', 'function where(intA, intO) { intO = 1; }', 'already an action')
+    ]:
+        examples("items: " + label, items + source, problem)
     examples("fail line", 'function f(intA, intO) { if(intAOver(3)) { fail "too big"; } intO = 1; } example f(4) fails; example f(3) = 1;')
     examples("unexpected fail", 'function f(intA, intO) { fail "too big"; } example f(4) = 1;', "was rejected: too big")
     failing = ('function withdraw(intBalance, intAmount : > 0, intLeft) { if(intAmountOver(intBalance)) { fail "Not enough"; } intLeft = intBalance - intAmount; } '
@@ -885,7 +914,7 @@ with tempfile.TemporaryDirectory() as d:
     for source, sharp, py in (
             ("intA = 1; printLine intA;", [], []),
             ("intA = 7; printLine intA / 2;", ["Fin", "Divide", "Text", "Number"], ["fin", "divide", "number_text", "text"]),
-            ("intA = 7; intADivMod(2, intQ, intR); printLine intQ + intR;", ["Quotient", "Remainder"], ["i32", "remainder", "quotient"]),
+            ("intA = 7; intADivMod(2, intQ, intR); printLine intQ + intR;", ["Quotient", "Remainder"], ["int32", "remainder", "quotient"]),
             ("doubleA = 7; printLine doubleA / 2;", ["Fin", "Divide", "Text", "Number"],
              ["fin", "divide", "number_text", "text"])):
         cs, python = compile_source(source, "csharp"), compile_source(source, "python")

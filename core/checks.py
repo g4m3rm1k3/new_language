@@ -32,6 +32,7 @@ ACTION_RULES = {
     **dict.fromkeys(("AtLeast", "AtMost", "Atan2"), ActionRule((2,))),
     **dict.fromkeys(("Abs", "Sqrt", "Sin", "Cos", "Tan", "Floor", "Ceiling", "Round"), ActionRule((1,))),
     "Or": ActionRule((2,)),
+    **dict.fromkeys(("Where", "Every", "Any"), ActionRule((2,), ("list",))),
 }
 
 
@@ -45,6 +46,8 @@ def check_action(ref: Ref, args: list[Node]) -> None:
         fail(f"{ref.action} needs a block")
     if rule.types and ref.type not in rule.types and not ("list" in rule.types and is_list(ref.type)):
         fail(f"{ref.action} does not work on {ref.type}")
+    if ref.action in ANSWERS and len(args) == rule.counts[0] - 1:
+        fail(f"end {ref.action}(...) with where the answer goes, such as {ref.type}New, or print it")
     if len(args) not in rule.counts:
         fail(f"wrong number of values for {ref.action}")
 
@@ -56,8 +59,10 @@ def answer_type(ref: Ref, functions: Functions) -> str:
     if ref.action not in ANSWERS:
         raise LangError(f"line {ref.line}: {ref.action} does not give back one answer, so it needs its own line",
                         token=ref.line)
-    if ref.action == "Or":
+    if ref.action in ("Or", "Where"):
         return ref.type
+    if ref.action in ("Every", "Any"):
+        return "bool"
     if ref.action in ("Length", "Floor", "Ceiling", "Round"):
         return "int"
     return element(ref.type) if is_list(ref.type) else ref.type

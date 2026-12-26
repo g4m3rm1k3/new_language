@@ -39,7 +39,7 @@ Resolve a reference in this order.
 3. For an undelimited stem, collect every visible action that is a suffix
    leaving at least one character. Actions comprise `HasValue Equals
    Length Under Read Over Each Int Add Sum Max Or DivMod AtLeast AtMost Abs Sqrt
-   Sin Cos Tan Atan2 Floor Ceiling Round Near Within ToDouble` and top-level
+   Sin Cos Tan Atan2 Floor Ceiling Round Near Within ToDouble Where Every Any` and top-level
    function names with uppercase initials, including imported names. File-local
    function names are collected before parsing statements. Methods are separate.
    The actions from `DivMod` on count only for the types in the table in section 2,
@@ -102,6 +102,9 @@ is rejected as a second way to write the same thing. `pi` is a double literal.
 | `Round` `Floor` `Ceiling` `(out)` | double | An int. `Round` sends halves up |
 | `Near(value, tolerance)` | double | A test: `value` plus or minus `tolerance`, both ends included |
 | `Within(low, high)` | int, double | A test: from `low` up to `high`, both included. `low` above `high` is an error |
+| `Where(test, out)` | list | The items that pass the test, in the same order |
+| `Every(test, out)` | list | A bool: whether every item passes. An empty list gives true |
+| `Any(test, out)` | list | A bool: whether at least one item passes. An empty list gives false |
 | `ToDouble(out)` | string | A `double?`, null when the text is not a number |
 
 Integers are signed 32-bit. Overflow is an error. Strings have Unicode
@@ -218,9 +221,10 @@ destination of one call, unless both are the current item: give the item a name.
 lambda's name exists only inside the lambda, and hides an outer one with that name.
 
 These actions give one answer: `Length Sum Max Or AtLeast AtMost Abs Sqrt Sin Cos Tan
-Atan2 Floor Ceiling Round`. After a call, `Or` gives the value to use when it
+Atan2 Floor Ceiling Round Where Every Any`. After a call, `Or` gives the value to use when it
 [fails](#failures), because an answer is never null. `DivMod` gives two answers, and `Int` and `ToDouble` may give null, so they need
-named destinations. They may end a chain. `Each` needs its own line.
+named destinations. They may end a chain, and so may `Each`:
+`listIntAWhere(Over(1))Each(Twice, listIntB);`. There, `this` as the destination is the list the line starts with.
 
 `calculation | Action` uses the value on the left as if it had a name, so its type decides
 which actions fit. `|` binds loosest of all: it takes the whole calculation. Several run from
@@ -359,14 +363,30 @@ function. Prefer explicit names for outer values. `this.intCents` reads a field 
 | `listIntAEach(intPrice) { }` | The same, with a name for the item |
 | `listIntAEach(printLine this + 1);` | Prints one value for every item. `Each(printLine)` prints the item |
 | `listIntAEach(Twice, listIntB);` | Calls a function, or an action with one answer, on every item |
-| `listIntAEach(intP => intP * 2, listIntB);` | Works out a value for every item |
+| `listIntAEach(this * 2, listIntB);` | Works out a value for every item |
+| `listIntAEach(intP => intP * 2, listIntB);` | The same, with a name for the item |
+| `listTeamAEach(this.listIntScoresEach(printLine));` | An `Each` in an `Each`, for a list inside every item. It has no block and no destination |
 | `listIntAEach(intP => intTotal(+intP));` | Does one thing for every item |
 
 A function or a lambda with a value needs a last place for its answers: a list, `this` for
 the same list, `print` or `printLine`. All answers are worked out before a list is stored,
 so a lambda that reads the same list sees the old values. A function is named by its
 capitalized word, may take more inputs and may chain, as in `Each(Withdraw(5)Twice(), listIntB)`.
-`this` is rejected inside a lambda and inside the inputs of a function here: use names.
+`this` is rejected inside a lambda and inside the inputs of a function here: use names. When
+every value is itself a list of the destination's type, the lists are joined:
+`listTeamAEach(this.listIntScores, listIntAll);`. A list has no fields, so `listTeamA.listIntScores` is rejected.
+
+`Where`, `Every` and `Any` start with a test for one item, with `this` as the item:
+
+| Write | Passes when |
+| --- | --- |
+| `Where(Over(10))` | the item is over 10. Any test that fits the item, but only one |
+| `Where(IsAdult)`, `Where(Length()Over(3))` | the function gives true, or its answer passes the test |
+| `Where(thisOver(10) and thisUnder(50))` | the joined tests hold |
+| `Where(this.intAgeOver(8))`, `Where(isOld)` | a field passes, or a model's own function gives true |
+| `Where(petOne => petOne.intAgeOver(8))` | the same, with a name for the item |
+
+`Every` and `Any` stop at the first item that decides the answer. `Where` tests all of them.
 
 Every form may start with a range: `Each(first, last, step, ...)`, as in
 `Each(end, 0, -1) { }` or `Each(1, 3, 1, printLine);`. Positions count from 0 and both ends

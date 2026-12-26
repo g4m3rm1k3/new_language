@@ -32,6 +32,8 @@ statement    = ref, [ "=", ( expr | tests ) | arguments ], ";"
              | change, ";"
              | ref, arguments, [ "untilMax", "(", expr, ")" ], block
              | each
+             | call, "Each", "(", [ range, "," ], what, ")", ";"
+             | call, "Each", "(", [ range ], [ "," ], [ typedName ], ")", block
              | count | chain | ( "this", "=", expr | "this", stepList ), ";"
              | output, ";"
              | "return", expr, ";"
@@ -42,7 +44,8 @@ each         = ref, "(", [ range, "," ], what, ")", ";"          (* the action o
              | ref, "(", [ range ], [ "," ], [ typedName ], ")", block ;
 range        = expr, ",", expr, ",", expr ;                  (* first, last, step; "end" is allowed *)
 what         = output | typedName, "=>", effect
-             | ( ( capitalName | identifier ), [ arguments ], { link, arguments } | typedName, "=>", expr ), ",",
+             | ref, "(", what, ")"                   (* this.listX with Each; it only prints or does something *)
+             | ( ( capitalName | identifier ), [ arguments ], { link, arguments } | typedName, "=>", expr | expr ), ",",
                ( "print" | "printLine" | "this" | ref ) ;
 chain        = "if", "(", tests, ")", block, { "elseIf", "(", tests, ")", block }, [ "else", block ] ;
 pick         = "if", "(", tests, ",", expr, ")", { "ElseIf", "(", tests, ",", expr, ")" },
@@ -61,7 +64,10 @@ effect       = call | change | "this", "=", expr | "this", stepList | output ;
 output       = "print", expr | "printLine", [ expr ] ;
 call         = ref, arguments, { link, arguments } ;
 link         = capitalName | ".", identifier ;             (* a dot for a model's own function *)
-arguments    = "(", [ argument, { ",", argument }, [ "," ] ], ")" ;
+itemTest     = conditionName, arguments | ( capitalName | identifier ), [ arguments ], { link, arguments }
+             | tests | typedName, "=>", tests ;         (* first in Where, Every and Any; tests start with this *)
+conditionName = "Equals" | "Over" | "Under" | "Near" | "Within" ;
+arguments    = "(", [ ( argument | itemTest ), { ",", argument }, [ "," ] ], ")" ;
 argument     = expr | "end" | typedName, "=>", ( expr | effect ) | effect ;
 expr         = sum, { "|", capitalName, [ arguments ] } ;    (* | only after a calculation *)
 sum          = product, { ( "+" | "-" ), product } ;

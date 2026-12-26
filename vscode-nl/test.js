@@ -113,6 +113,17 @@ const PLACES = [
   ["intWalletWithdraw(1)|", ["Withdraw"], ["Failed"]],
   ["function half(intPart, intOut) { fa|", ["fail"]],
   ["fai|", [], ["fail"]],
+  ["PricesWh|", ["listIntPricesWhere"]],
+  ["if(PricesA|) { printLine 1; }", ["listIntPricesAny"]],
+  ["if(NamesEv|) { printLine 1; }", ["listStringNamesEvery"]],
+  ["printLine listIntPricesWhere(|);", ["IsAdult", "Over", "Under"], ["intWallet", "listIntPrices"]],
+  ["printLine listIntPricesWhere(Ov|);", ["Over"]],
+  ["printLine listStringNamesWhere(|);", ["Equals"], ["Over"]],
+  ["printLine listIntPricesWhere(this|);", ["thisWithdraw", "thisIsAdult", "thisOver"]],
+  ["printLine listIntPricesWhere(thisOver(1) and thisU|);", ["thisUnder"]],
+  ["petTom(\"Tom\"); listPetAll(petTom); printLine listPetAllWhere(this.Ag|);", ["intAge", "intAgeWithdraw", "intAgeIsAdult", "intAgeOver"], ["stringName"]],
+  ["petTom(\"Tom\"); listPetAll(petTom); listPetAllEach(this.|, printLine);", ["stringName", "intAge"]],
+  ["listIntPricesWhere(Over(1), High|);", ["listIntHigh"], ["intHigh"]],
   ["function take(intHave, intN : > 0 ? f|, intLeft) { intLeft = intHave - intN; }", ["fail"]],
   ["function take(intHave, intN : > 0 ?? f|, intLeft) { intLeft = intHave - intN; }", []],
   ["function take(intHave, intN : > 0 ? fail \"no\", intLeft) { intLeft = intHave - intN; } intWalletTake(1, this)|", ["Failed"]],
@@ -140,7 +151,7 @@ for (const [line, first, never = []] of PLACES) {
     // A lone name or keyword still needs the rest of its line, which is for you to write.
     if (item.kind !== "action" && item.kind !== "choice" && (statement || /^(if|function|model)|Prices\|/.test(line))) continue;
     if (/^(function half\(Parts|model cat)/.test(line) || item.label.startsWith("ElseIf") || item.label === "int?Age") continue;
-    if (/^if/.test(line) && item.detail !== "test" && item.detail !== "bool" && item.kind !== "choice") continue; // a number needs a test after it
+    if (/^if|(Where|Every|Any)\(/.test(line) && item.detail !== "test" && item.detail !== "bool" && item.kind !== "choice") continue; // a number needs a test after it
     const inside = item.insert.replace(/\$\{\d+:((?:[^}\\]|\\.)*)\}/g, (_, p) => p === "test" ? "boolMember" : p === "value" ? "1" : p)
       .replace("$0", item.insert.includes("{\n") ? "printLine 1;" : "printLine").replace(/\bintAmount\b|\bintYears\b/g, "1").replace(/\\(.)/g, "$1");
     programs.push({ line, label: item.label, source: item.whole.slice(0, item.start) + inside + item.whole.slice(item.at) });

@@ -23,7 +23,7 @@ from core.parser import Parser
 from core.source import LangError, tokenize
 from core.values import element, EnumDef, Fields, Interface, is_list, shown, KINDS, NUMBERS
 from core.types import Block, Functions, Models, Node
-from core.names import ANSWERS, ONLY_ON, Ref
+from core.names import ANSWERS, ITEM_TESTS, ONLY_ON, Ref
 
 TARGETS = {"csharp": csharp, "python": python_target}
 
@@ -73,6 +73,7 @@ class Compiler:
             self.emit(line)
 
     def fail(self, ref: Any, message: str) -> NoReturn:
+        message = re.sub(r"\b_(each|test)\d+", "this", message)
         raise LangError(f"line {ref.line}: {message}", token=ref.line)
 
     def fresh(self, base: str) -> str:
@@ -208,7 +209,10 @@ class Compiler:
                 return self.answer(ref, args, this)
             if ref.action == "Or":
                 return self.to.or_failed(self.expr(start, this)[0], self.typed(args[0], ref.type, this)), ref.type
-            self.scopes.append({ref.key: self.expr(start, this)[0]})     # the call itself stands in for a name
+            code = self.expr(start, this)[0]
+            if ref.action in ("Sum", "Max", *ITEM_TESTS) and start[1].action == "Where":
+                code = self.to.once(code)       # read once, so no list is needed
+            self.scopes.append({ref.key: code})     # the call itself stands in for a name
             code, given = self.answer(ref, args, this)
             self.scopes.pop()
             return code, given
@@ -648,6 +652,15 @@ class Compiler:
         a = ref.action
         if a in self.functions:
             return self.user_answer(ref, args, this)
+        if a in ITEM_TESTS:
+            _, item, tested, inside = args[0]
+            items, each = self.read(ref), self.fresh("item" if item.key[0] == "_" else item.key)
+            self.scopes.append({item.key: each})
+            test, _ = self.condition(tested, inside, Item.of(each, item.type))
+            self.scopes.pop()
+            if each == "item":              # it only lives inside this expression
+                self.used.discard(each)
+            return getattr(self.to, a.lower() + "_")(items, each, test), ref.type if a == "Where" else "bool"
         if a in ONLY_ON:
             values = [self.read(ref), *(self.typed(n, ref.type, this) for n in args)]
             return self.to.maths(a, values, ref.type), "int" if a in ("Floor", "Ceiling", "Round") else ref.type
@@ -770,6 +783,18 @@ class Compiler:
         i, results = f"i{self.temp}", f"results{self.temp}"
         printed = out is not None and out[0] == "print"
         target = ref if out is None else out[1]
+        if not printed and span is None:        # one expression makes the whole list
+            name = self.fresh("item" if item.key[0] == "_" else item.key)
+            self.scopes.append({item.key: name})
+            inside = Item.of(name, item.type)
+            answer, given = self.expr(value, inside)
+            many = out is not None and is_list(given)
+            if not many or given != target.type:
+                answer = self.typed(value, target.type if many else element(target.type), inside)
+            self.scopes.pop()
+            if name == "item":
+                self.used.discard(name)     # it only lives inside this expression
+            return self.store(target, self.to.each_(items, name, answer, many), target.type)
         bounds = self.bounds(ref, span, this)
         if not printed:
             self.emit(self.to.local(results, self.to.copy(items, ref.type) if out is None else self.to.list_of([], target.type)))
@@ -777,10 +802,13 @@ class Compiler:
         name = self.fresh(item.key)
         self.scopes.append({item.key: name})
         self.emit(self.to.local(name, self.copied(f"{items}[{i}]", item.type)))
+        inside = Item.of(name, item.type)
         if printed:
-            self.show(("print", value, line, out[1]), this)
+            self.show(("print", value, line, out[1]), inside)
+        elif out is not None and is_list(self.expr(value, inside)[1]):
+            self.emit(self.to.extend(results, self.typed(value, target.type, inside)))
         else:
-            answer = self.typed(value, element(target.type), this)
+            answer = self.typed(value, element(target.type), inside)
             self.emit(self.to.assign(f"{results}[{i}]", answer) if out is None else self.to.append(results, answer))
         self.scopes.pop()
         self.close()

@@ -18,7 +18,7 @@ HELPERS = '''def or_else(call, fallback):
         return fallback()
 
 
-def i32(n):
+def int32(n):
     if not -2**31 <= n < 2**31:
         raise OverflowError("int overflow")
     return n
@@ -33,7 +33,7 @@ def remainder(a, b):
 def quotient(a, b):
     if b == 0:
         raise ZeroDivisionError("cannot divide by 0")
-    return i32(a // b)
+    return int32(a // b)
 
 
 def fin(x):
@@ -61,7 +61,7 @@ def square_root(x):
 
 
 def round_half_up(x):
-    return i32(math.floor(x) + (x - math.floor(x) >= 0.5))
+    return int32(math.floor(x) + (x - math.floor(x) >= 0.5))
 
 
 def total(items):
@@ -199,6 +199,7 @@ def assign(name: str, code: str) -> str: return f"{name} = {code}"
 def initialize(name: str, kind: str) -> str:
     return f"if {name} is None: {name} = {default(kind)}"
 def append(name: str, code: str) -> str: return f"{name}.append({code})"
+def extend(name: str, code: str) -> str: return f"{name}.extend({code})"
 def open(header: str) -> list[str]: return [header]
 def if_(test: str) -> str: return f"if {test}:"
 def else_if(test: str) -> str: return f"elif {test}:"
@@ -210,12 +211,22 @@ def loop(i: str, items: str, bounds: str) -> str:
 def count(n: str, first: str, last: str) -> str: return f"for i{n} in range({first}, {last} + 1):"
 def count_item(n: str) -> str: return f"i{n}"
 def value(name: str, kind: str) -> str: return name
-def copy(code: str, kind: str) -> str: return f"list({code})" if is_list(kind) else f"{code}.copy()"
+def where_(items: str, name: str, test: str) -> str: return f"[{name} for {name} in {items} if {test}]"
+def every_(items: str, name: str, test: str) -> str: return f"all({test} for {name} in {items})"
+def any_(items: str, name: str, test: str) -> str: return f"any({test} for {name} in {items})"
+def once(code: str) -> str: return f"({code[1:-1]})"
+def each_(items: str, name: str, answer: str, many: bool) -> str:
+    """[player for team in teams for player in team.players]"""
+    return f"[{name}_one for {name} in {items} for {name}_one in {answer}]" if many else f"[{answer} for {name} in {items}]"
+def copy(code: str, kind: str) -> str:
+    if code.startswith("["):
+        return code         # already a list of its own
+    return f"list({code})" if is_list(kind) else f"{code}.copy()"
 def list_of(items: str, kind: str) -> str: return "[" + ", ".join(items) + "]"
 def math(op: str, a: str, b: str, kind: str) -> str:
     if op in ("/", "%"):
         return f"{'divide' if op == '/' else 'remainder'}({a}, {b})"
-    return f"i32({a} {op} {b})" if kind == "int" else f"fin({a} {op} {b})" if kind == "double" else f"({a} {op} {b})"
+    return f"int32({a} {op} {b})" if kind == "int" else f"fin({a} {op} {b})" if kind == "double" else f"({a} {op} {b})"
 def quotient(a: str, b: str) -> str: return f"quotient({a}, {b})"
 def widen(code: str) -> str: return f"float({code})"
 def truth(value: bool) -> str: return str(value)
@@ -226,9 +237,9 @@ def maths(action: str, values: list[str], kind: str) -> str:
     if action in ("AtLeast", "AtMost"):
         return f"{'max' if action == 'AtLeast' else 'min'}({inside})"
     if action == "Abs":
-        return f"i32(abs({inside}))" if kind == "int" else f"abs({inside})"
+        return f"int32(abs({inside}))" if kind == "int" else f"abs({inside})"
     if action in ("Floor", "Ceiling"):
-        return f"i32(math.{'floor' if action == 'Floor' else 'ceil'}({inside}))"
+        return f"int32(math.{'floor' if action == 'Floor' else 'ceil'}({inside}))"
     return f"{ {'Sqrt': 'square_root', 'Round': 'round_half_up'}.get(action, 'math.' + action.lower())}({inside})"
 def to_double(code: str) -> str: return f"to_double({code})"
 def text(code: str, kind: str) -> str:
@@ -244,7 +255,7 @@ def to_int(code: str) -> str: return f"to_int({code})"
 def or_(name: str, fallback: str) -> str: return f"({fallback} if {name} is None else {name})"
 def length(code: str, kind: str) -> str: return f"len({code})"
 def total(action: str, code: str, kind: str) -> str:
-    return f"max({code})" if action == "Max" else f"total({code})" if kind == "double" else f"i32(sum({code}))"
+    return f"max({code})" if action == "Max" else f"total({code})" if kind == "double" else f"int32(sum({code}))"
 def give_back(name: str) -> str: return f"return {name}"
 try_ = "try:"
 def caught(name: str) -> str: return f"except Failure as {name}:" if name else "except Failure:"

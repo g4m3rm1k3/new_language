@@ -9,7 +9,7 @@ import re
 from typing import Any, NoReturn
 
 from core.checks import answer_type, check_answer, check_reachable, constant, type_of, uses
-from core.names import ACTIONS, AFTER_CALL, ANSWERS, BLOCK_ACTIONS, CONDITIONS, ONLY_ON, Ref
+from core.names import ACTIONS, AFTER_CALL, ANSWERS, BLOCK_ACTIONS, CONDITIONS, ITEM_TESTS, Ref, works_on
 from core.nodes import BY_ZERO, Calculation, Example, Joined, LOW_FIRST, refs_in, STEPS
 from core.source import LangError
 from core.values import checked, display, element, EnumDef, EnumValue, Fields, Interface, is_list, shown
@@ -50,6 +50,7 @@ class StatementParser:
         self.self_type: str | None = None     # the model whose function is being read
         self.has_return = False
         self.serial = 0
+        self.each_inside = False        # reading an Each in the brackets of another
         self.links = 0                  # numbers the hidden values between chained calls
         self.actions = list(ACTIONS)
         self.models: Models = {}             # name -> {field: (default,)}
@@ -242,9 +243,9 @@ class StatementParser:
             return node
         if ref.action == "Each" and self.peek() == "(":
             return self.each(ref, line)
-        args = self.args() if self.peek() == "(" else None
+        args = self.call_args(ref) if self.peek() == "(" else None
         if ref.action and args is not None and self.linked():
-            return self.call_end(self.finish_call(self.chained(("answer", ref, args, None), last=True)), line)
+            return self.call_line(self.chained(("answer", ref, args, None), last=True), line)
         if not ref.action and isinstance(ref.fields, Interface):
             raise LangError(f"line {line}: interfaces are input parameters only")
         if not ref.action and isinstance(ref.fields, EnumDef) and args is not None:
@@ -321,7 +322,7 @@ class StatementParser:
         if dot and not method and word in self.actions:
             raise LangError(f"line {line}: write {word} without a dot, because it is not {kind}'s own function", token=line)
         if not method and (kind in self.models or word not in self.actions
-                           or kind not in ONLY_ON.get(word, (kind,))):
+                           or not works_on(word, kind)):
             raise LangError(f"line {line}: {'an' if kind[0] in 'aeiou' else 'a'} {kind} has no {name}", token=line)
         if not method and word not in ACTIONS and word not in self.functions:
             raise LangError(f"line {line}: define {word} above this line before using it here", token=line)
@@ -333,6 +334,10 @@ class StatementParser:
     def chained(self, node: Node, last: bool = False) -> Node:
         """The calls after a call: each works on the answer before it. The last may be an effect."""
         while self.linked() and self.peek() not in (*CONDITIONS, *AFTER_CALL):
+            if self.peek() == "Each":
+                if last:
+                    break
+                raise LangError(f"line {self.t[self.i][2]}: Each needs its own line", token=self.t[self.i][2])
             _, ref, args, _ = node
             _, word, line = self.next()
             if ref.action in self.actions and ref.action not in ACTIONS and ref.action not in self.functions:
@@ -340,8 +345,92 @@ class StatementParser:
             check_answer(ref, args, self.functions)
             kind = answer_type(ref, self.functions)
             following = self.link(kind, word, line, last)
-            node = ("answer", following, self.args(), node)
+            node = ("answer", following, self.call_args(following), node)
         return node
+
+    def call_line(self, node: Node, line: int) -> Node:
+        """The end of a line that is a chain of calls. Each may come last."""
+        if self.peek() != "Each":
+            return self.call_end(self.finish_call(node), line)
+        at = self.next()[2]
+        check_answer(node[1], node[2], self.functions)
+        first = node
+        while first[3] is not None:
+            first = first[3]
+        return self.each_on(node, answer_type(node[1], self.functions), at, copy.copy(first[1]))
+
+    def each_on(self, start: Node, kind: str, line: int, subject: Ref) -> Node:
+        """Each on a list without a name, such as listIntAWhere(Over(1))Each(Twice, listIntB);"""
+        hidden = self.hidden_ref(kind, line)
+        ref = copy.copy(hidden)
+        ref.action = "Each"
+        node = self.each(ref, line)
+        if node[0] == "map" and node[4] is None:        # this is the list the line starts with
+            if not is_list(subject.type):
+                raise LangError(f"line {line}: 'this' is unclear here; name the list the answers go to", token=line)
+            subject.action = None
+            node = (*node[:4], ("ref", subject), *node[5:])
+        return ("bind", hidden, start, node)
+
+    def call_args(self, ref: Ref) -> list[Node]:
+        """What goes into a call. Where, Every and Any start with a test for every item."""
+        if ref.action not in ITEM_TESTS:
+            return self.args()
+        self.expect("(")
+        out = [self.item_test(ref)]
+        while self.peek() != ")":
+            self.expect(",")
+            if self.peek() != ")":
+                out.append(self.expr())
+        self.next()
+        return out
+
+    def item_test(self, ref: Ref) -> Node:
+        """Where(Over(10)), or Where(intPrice => intPriceOver(10) and intPriceUnder(50))"""
+        kind = element(ref.type)
+        _, word, line = self.t[self.i]
+        start = self.i
+        self.links += 1
+        item = Ref(f"{kind}Item", line, (), self.models)
+        item.key = item.path = f"_test{self.links}"
+        own = f"{kind}.{word[:1].upper()}{word[1:]}" in self.functions and self.peek(1) in ("(", ")", ",")
+        if self.peek(1) == "=>":
+            item = Ref(word, line, self.actions, self.models)
+            if item.type != kind or item.nullable or item.action or item.glob or item.field:
+                raise LangError(f"line {line}: the lambda's input must be a plain {kind}", token=line)
+            self.next()
+            self.next()
+            test = self.whole_test()
+            self.without_this(start, line, f"use {item.key}, the lambda's own name")
+        elif re.match(r"this(?![a-z])", word):
+            self.each_items.append(item)
+            self.next()
+            test = self.exact_test(word, line)
+            if self.peek() in ("and", "or"):
+                test = self.joined(*test)
+            self.each_items.pop()
+        elif word[:1].isupper() or own:
+            self.next()
+            if word in CONDITIONS:
+                if word == "HasValue":
+                    raise LangError(f"line {line}: an item always has a value", token=line)
+                tested = copy.copy(item)
+                tested.action = word
+                test = self.right_values(tested, self.args(), word, line)
+            else:
+                first = self.link(kind, word, line, first=True)
+                first.key = first.path = item.key
+                node = self.chained(("answer", first, self.args() if self.peek() == "(" else [], None))
+                test = self.answer_tested(node, word, line)
+            self.without_this(start, line, "name the item, and use that name")
+            if self.peek() in ("and", "or"):
+                raise LangError(f"line {line}: to join tests, start each with this, as in {ref.action}(this"
+                                f"{'.' * own}{word}(...) {self.peek()} this...)", token=line)
+        else:
+            raise LangError(f"line {line}: {ref.action} takes a test, as in {ref.action}(Equals(...)) or "
+                            f"{ref.action}(thisEquals(...))", token=line)
+        item.loop_item = True
+        return ("check", item, *test)
 
     def finish_call(self, node: Node) -> Node:
         """A call on its own: its last place says where the answer goes.
@@ -418,6 +507,9 @@ class StatementParser:
             if capital in self.functions and self.peek(1) in (",", ")", "("):
                 raise LangError(f"line {line}: write {capital} with a capital here, as in Each({capital}, printLine)",
                                 token=line)
+            starts, uses, places = self.first_place()
+            if starts and (span or places < 3) or uses and places == 2:
+                return self.each_this(ref, kind, span, word, line)
             value = self.expr()
             if value[0] == "lambda":
                 return self.each_lambda(ref, kind, span, value, start, line)
@@ -441,6 +533,8 @@ class StatementParser:
         self.expect(")")
         if self.peek() == "untilMax":
             raise LangError(f"line {line}: Each does not take untilMax", token=line)
+        if self.each_inside:
+            raise LangError(f"line {line}: an Each inside another takes no block; give the outer one the block", token=line)
         if self.peek() != "{":
             raise LangError(f"line {line}: say what to do with each item, as in Each() {{ ... }} or Each(printLine);",
                             token=line)
@@ -457,8 +551,49 @@ class StatementParser:
             shown = self.print_statement()
             self.each_items.pop()
         self.expect(")")
-        self.expect(";")
+        self.each_end()
         return ("stmt", ref, [("ref", item), *span], None, None, [shown])
+
+    def first_place(self) -> tuple[bool, bool, int]:
+        """Whether the next value starts with this or uses it, and how many values the brackets hold."""
+        depth, count, uses, i = 0, 1, False, self.i
+        if self.peek(1) == "=>":
+            return False, False, 0
+        while depth >= 0 and self.t[i][0] != "eof":
+            text = self.t[i][1] if self.t[i][0] != "str" else ""
+            depth += (text in ("(", "{")) - (text in (")", "}"))
+            uses = uses or count == 1 and re.match(r"this(?![a-z])", text) is not None
+            count += depth == 0 and text == ","
+            i += 1
+        return re.match(r"this(?![a-z])", self.peek()) is not None, uses, count
+
+    def each_end(self) -> None:
+        if not self.each_inside:
+            self.expect(";")
+
+    def each_this(self, ref: Ref, kind: str, span: list[Node], word: str, line: int) -> Node:
+        """Each(this.stringName, listStringNames); or Each(this.listStringPlayersEach(printLine));"""
+        item = self.hidden_item(kind, line)
+        item.loop_item = True
+        self.each_items.append(item)
+        inner = self.ref(word, line) if re.match(r"this(?![a-z])", word) and word != "this" else None
+        if inner and inner.action == "Each":
+            self.next()
+            before, self.each_inside = self.each_inside, True
+            node = self.each(inner, line)
+            self.each_inside = before
+            self.each_items.pop()
+            if node[0] == "map" and (node[4] is None or node[4][0] != "print"):
+                raise LangError(f"line {line}: each pass would replace the answers of the one before; join the lists "
+                                f"first, as in Each({word.removesuffix('Each')}, {inner.type}All)", token=line)
+            self.expect(")")
+            self.each_end()
+            return ("stmt", ref, [("ref", item), *span], None, None, [node])
+        value = self.expr()
+        self.each_items.pop()
+        if value[0] in ("setthis", "lambda", "change", "end"):
+            raise LangError(f"line {line}: Each takes a value here; to do something, use a {{ }} block", token=line)
+        return self.each_answers(ref, item, value, span, word, line)
 
     def each_called(self, ref: Ref, kind: str, span: list[Node], line: int) -> Node:
         """Each(Shout, listStringLoud); each item goes to Shout."""
@@ -489,7 +624,7 @@ class StatementParser:
         if body[0] not in ("print", "change", "stmt", "bind"):
             self.each_answers(ref, item, body, span, f"{item.key} => ...", line)
         self.expect(")")
-        self.expect(";")
+        self.each_end()
         return ("stmt", ref, [("ref", item), *span], None, None, [body])
 
     def each_answers(self, ref: Ref, item: Ref, value: Node, span: list[Node], what: str, line: int) -> Node:
@@ -508,7 +643,7 @@ class StatementParser:
             elif out[0] != "ref" or out[1].action or not is_list(out[1].type):
                 raise LangError(f"line {line}: the answers go to a list, this, print or printLine", token=line)
         self.expect(")")
-        self.expect(";")
+        self.each_end()
         source = copy.copy(ref)
         source.action = None
         return ("map", source, item, value, out, span or None, line)
@@ -519,7 +654,8 @@ class StatementParser:
 
     def hidden_item(self, kind: str, line: int) -> Ref:
         item = Ref(f"{kind}Item", line, (), self.models)
-        item.key = item.path = f"_each{self.serial + 1}"
+        self.links += 1
+        item.key = item.path = f"_each{self.links}"
         return item
 
     def item_block(self, item: Ref, kind: str, line: int) -> Block:
@@ -613,6 +749,9 @@ class StatementParser:
         ref, args = self.test(word, word, line)
         if self.peek() == "|":
             raise LangError(f"line {line}: write 'or' between two tests, not '|'", token=line)
+        return self.right_values(ref, args, word, line)
+
+    def right_values(self, ref: Any, args: list[Node], word: str, line: int) -> tuple[Any, list[Node]]:
         if not isinstance(ref, Calculation) and ref.action and len(args) != CONDITIONS[ref.action]:
             raise LangError(f"line {line}: wrong number of values for {word}", token=line)
         if ref.action == "Within":
@@ -641,7 +780,9 @@ class StatementParser:
 
     def answer_test(self, word: str, ref: Ref, line: int) -> tuple[Calculation, list[Node]]:
         """if(intWalletWithdraw(30)Over(50)): a test on an answer. A bool answer is a test by itself."""
-        node = self.chained(("answer", ref, self.args(), None))
+        return self.answer_tested(self.chained(("answer", ref, self.call_args(ref), None)), word, line)
+
+    def answer_tested(self, node: Node, word: str, line: int) -> tuple[Calculation, list[Node]]:
         last = node[1]
         if last.action in self.actions and last.action not in ACTIONS and last.action not in self.functions:
             raise LangError(f"line {line}: define {last.action} above this line before testing its answer", token=line)
@@ -649,6 +790,8 @@ class StatementParser:
             raise LangError(f"line {line}: '{word}' needs to end in Over, Under, Equals or HasValue", token=line)
         kind = answer_type(last, self.functions)
         if not self.linked():
+            if is_list(kind):
+                raise LangError(f"line {line}: test a list with Any, Every or Length", token=line)
             if kind != "bool":
                 raise LangError(f"line {line}: follow the answer with a test, as in {word}(...)Equals(...)", token=line)
             return Calculation("True", line), [node]
@@ -918,7 +1061,7 @@ class StatementParser:
         ref.piped = True
         args: list[Node] = []
         if self.peek() == "(":
-            args = self.args()
+            args = self.call_args(ref)
             if not args:
                 raise LangError(f"line {line}: write | {word} without brackets when nothing goes in", token=line)
         check_answer(ref, args, self.functions)
@@ -995,7 +1138,7 @@ class StatementParser:
             ref = self.ref(text, line)
             if self.changes(ref):
                 return self.changed(ref, text)
-            args = self.args() if self.peek() == "(" else None
+            args = self.call_args(ref) if self.peek() == "(" else None
             if ref.action and args is not None:
                 return self.chained(("answer", ref, args, None))
             return ("ref", ref)

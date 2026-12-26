@@ -9,7 +9,7 @@ from collections.abc import Callable
 from typing import Any
 
 from core.checks import bind_arguments, bind_inputs, check_action, check_answer, made_by, needs_rounding, picked_type
-from core.names import ANSWERS, BLOCK_ACTIONS, ONLY_ON, Ref
+from core.names import ANSWERS, BLOCK_ACTIONS, ITEM_TESTS, ONLY_ON, Ref
 from core.nodes import BY_ZERO, Calculation, COMPARISONS, FAIL_TEXT, FunctionReturn, Joined, located, LOW_FIRST, NUMBER_IN_TEXT
 from core.source import ContractError, LangError
 from core.values import checked, display, element, EnumDef, EnumValue, Fields, holds, Interface, is_list, KINDS, NUMBERS, own, Record, widened
@@ -450,7 +450,7 @@ class Interpreter:
         first, final = last if first == -1 else first, last if final == -1 else final
         out = list(range(first, final + (1 if step > 0 else -1), step)) if items else []
         if any(i < 0 or i > last for i in out):
-            raise LangError(f"line {ref.line}: range goes outside {ref.key}")
+            raise LangError(f"line {ref.line}: range goes outside {'the list' if ref.key[0] == '_' else ref.key}")
         return out
 
     def user_call(self, ref: Ref, args: list[Node], this: Any) -> None:
@@ -513,6 +513,19 @@ class Interpreter:
         a = ref.action
         if a in self.functions:
             return self.user_answer(ref, args, this)
+        if a in ITEM_TESTS:
+            _, item, tested, values = args[0]
+
+            def passes(value: Value) -> bool:
+                self.scopes.append({item.key: own(value)})
+                try:
+                    return self.test(tested, values, item)
+                finally:
+                    self.scopes.pop()
+
+            found = self.get(ref)
+            return own([v for v in found if passes(v)]) if a == "Where" else \
+                all(map(passes, found)) if a == "Every" else any(map(passes, found))
         if a in ONLY_ON:
             return checked(self.maths(ref, [self.wanted(n, ref.type, this) for n in args]))
         if a == "Or":
@@ -600,7 +613,12 @@ class Interpreter:
         for i in self.indexes(ref, items, span, this):
             self.scopes.append({item.key: own(items[i])})
             try:
-                answer = self.eval(value, this) if printed else self.fit(checked(self.wanted(value, kind, this)), kind)
+                answer = self.eval(value, item)
+                if not printed and isinstance(answer, list) and out is not None:
+                    results.extend(self.fit(answer, out[1].type))       # lists are joined
+                    continue
+                if not printed:
+                    answer = self.fit(checked(widened(answer, kind)), kind)
             finally:
                 self.scopes.pop()
             if printed:

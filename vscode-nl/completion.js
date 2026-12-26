@@ -24,6 +24,9 @@ const ACTIONS = {
   Length: { on: sized, use: "answer", type: () => "int", out: "intCount", doc: "How many items, or how many letters.", example: "printLine listStringNamesLength();" },
   Sum: { on: numbers, use: "answer", type: same, out: "Total", doc: "All the items added up.", example: "printLine listIntPricesSum();" },
   Max: { on: numbers, use: "answer", type: same, out: "Highest", doc: "The highest item.", example: "printLine listIntPricesMax();" },
+  Where: { on: isList, use: "answer", type: t => t, in: ["test"], out: "New", doc: "The items that pass a test.", example: "listIntPricesWhere(Over(10), listIntHigh);" },
+  Every: { on: isList, use: "answer", type: () => "bool", in: ["test"], out: "boolResult", doc: "Does every item pass? An empty list does.", example: "if(listIntPricesEvery(Over(10))) { }" },
+  Any: { on: isList, use: "answer", type: () => "bool", in: ["test"], out: "boolResult", doc: "Does at least one item pass?", example: "if(listIntPricesAny(Over(10))) { }" },
   Over: { on: number, use: "test", in: ["0"], doc: "Is it more than this?", example: "if(intAgeOver(17)) { }" },
   Under: { on: number, use: "test", in: ["0"], doc: "Is it less than this?", example: "if(intAgeUnder(18)) { }" },
   Equals: { on: t => !real(t) && t !== "listDouble", use: "test", in: ["value"], doc: "Is it exactly this?", example: "if(intAgeEquals(18)) { }" },
@@ -321,7 +324,7 @@ function suggest(source, offset, read = () => "", auto = "") {
   if (holder === "enum") return none;
   const isHeader = at.bracket && /\bfunction\s+\w+\s*$/.test(code.slice(0, at.open));
   const isIf = at.bracket && /^(if|elseIf|ElseIf)$/.test(at.head) && !parts(at.args + "x").slice(1).length;
-  const isTest = isIf || !at.bracket && /^\s*bool\??[A-Z]\w*\s*=/.test(at.line);
+  let isTest = isIf || !at.bracket && /^\s*bool\??[A-Z]\w*\s*=/.test(at.line);
   const isSet = !at.bracket && /^\s*[\w?.:]+\s*=\s*$/.test(at.line); // an answer is never set with =
   const isEach = at.bracket && /Each$/.test(at.head);
   const eachWhat = isEach && /^\s*(-?\w+\s*,\s*-?\w+\s*,\s*-?\w+\s*,\s*)?$/.test(at.args);
@@ -342,6 +345,8 @@ function suggest(source, offset, read = () => "", auto = "") {
     }
     return null;
   };
+  const itemTest = at.bracket && /(Where|Every|Any)$/.test(at.head) && !/,/.test(at.args) && base(at.head);
+  isTest ||= !!itemTest;
   // After |: what can be done with the calculation on the left.
   if (!at.path && at.chain === null && /\|\s*$/.test(at.lead)) {
     const answers = { ...defs.functions, ...ACTIONS };
@@ -396,9 +401,9 @@ function suggest(source, offset, read = () => "", auto = "") {
           front = front.slice(0, opening(front, front.length - 1));
         }
         const head = /([\w?.]*)\s*$/.exec(front)[1];
-        const own = !isBlock || /\(\s*\)$/.test(code.slice(0, open).trimEnd()) || head === "loop";
+        const own = !isBlock && !/=>/.test(code.slice(open, offset)) || /\(\s*\)$/.test(code.slice(0, open).trimEnd()) || head === "loop";
         if (head === "loop" && isBlock) return { type: "int", empty: false };
-        const on = /Each$/.test(head) && base(head);
+        const on = /(Each|Where|Every|Any)$/.test(head) && base(head);
         if (on && isList(on.type)) return own ? { type: element(on.type), empty: false } : null;
       }
       return null;
@@ -421,7 +426,7 @@ function suggest(source, offset, read = () => "", auto = "") {
         offer(`${label} { }`, `${lead}Each(${one ? `\${1:${one}}` : ""}) {\n\t$0\n}`, "a block for every item", rank + order + 0.5, more);
         return;
       }
-      const inputs = (how.in ?? []).map(p => (p === "item" ? sample(element(on.type)) : p === "value" ? (on.type === "bool" ? "false" : sample(same(on.type))) : p));
+      const inputs = (how.in ?? []).map(p => (p === "test" ? testFor(element(on.type)) : p === "item" ? sample(element(on.type)) : p === "value" ? (on.type === "bool" ? "false" : sample(same(on.type))) : p));
       if (at.statement && how.use === "answer")
         inputs.push(/^[a-z]/.test(how.out) ? how.out : how.type(on.type) + how.out);
       const filled = inputs.map((p, i) => `\${${i + 1}:${p.replace(/[$}\\]/g, "\\$&")}}`).join(", ");
@@ -449,6 +454,15 @@ function suggest(source, offset, read = () => "", auto = "") {
   };
   const sample = type => defs.enums[type] ? `${type}.${defs.enums[type][0]}`
     : { int: "0", double: "0.0", string: '"text"', bool: "true" }[type] ?? known.find(v => v.type === type)?.name ?? `${type}Name`;
+
+  /** A test that fits an item of a list. */
+  const testFor = (type, by = "") => {
+    if (defs.models[type]) {
+      const first = defs.models[type].fields.find(f => !f.empty && !isList(f.type) && !defs.models[f.type]);
+      return first ? testFor(first.type, `this.${first.name}`) : "test";
+    }
+    return type === "bool" ? `${by}Equals(false)` : NUMBERS.includes(type) ? `${by}Over(0)` : `${by}Equals(${sample(type)})`;
+  };
 
   /** Offer variables (or fields) by any part of their name, then what they can do. */
   const offerNames = (list, prefix, rank) => {
@@ -555,7 +569,7 @@ function suggest(source, offset, read = () => "", auto = "") {
         if (type === compared ? fits(c) || fits(`${type}.${c}`) : typed && fits(c) || typed && fits(type))
           offer(`${type}.${c}`, `${type}.${c}`, type, (type === compared ? -50 : 60) + i / 100, { kind: "choice" });
       });
-  if (auto === "(" && !eachWhat && !defs.enums[compared]) return none; // no list on every bracket
+  if (auto === "(" && !eachWhat && !itemTest && !defs.enums[compared]) return none; // no list on every bracket
 
   if (eachWhat) {
     const on = base(at.head);
@@ -582,6 +596,18 @@ function suggest(source, offset, read = () => "", auto = "") {
     return { start: at.start, items };
   }
 
+  if (itemTest) { // a test for each item: Over(10), or this... to join tests or use a field
+    const on = { type: element(itemTest.type), empty: false, rest: "Item" };
+    if (/^\s*$/.test(at.args)) {
+      if (!defs.models[on.type]) act("", on, at.word, 0);
+      for (const item of items) if (!["test", "bool"].includes(item.detail)) item.rank += 30; // these need a test after them
+      for (const [name, m] of Object.entries(defs.models[on.type]?.methods ?? {}))
+        if (m.type === "bool" && !m.inputs.length && fits(name)) offer(name, name, "bool", 0, { kind: "action", doc: `A function of ${on.type}.` });
+      if ("this".startsWith(typed)) offer("this", defs.models[on.type] ? "this." : "this", `the item (${say(on)})`, 50, { kind: "variable", again: true });
+    }
+    if (typed.startsWith("this")) act("this", on, at.word.slice(4), 0);
+    if (!/=>/.test(at.args) || typed.startsWith("this")) return { start: at.start, items };
+  }
   if (at.statement) offerWords();
   // Comparing or setting a choice: before you type, only show what has that type.
   // After = only what the variable can hold, or what a calculation could start with once you type.
@@ -607,7 +633,7 @@ function suggest(source, offset, read = () => "", auto = "") {
     for (const word of ["true", "false", "pi"]) if (typed && fits(word)) offer(word, word, "", 85, { kind: "word" });
   }
   // A new name can be made at the start of a line, for an item, or for an answer.
-  const lastPlace = at.bracket && /^\s*[a-z][\w?.:]*[A-Z]\w*\s*(\([^()]*\)[A-Z]\w*)*\([^()]*$/.test(at.line)
+  const lastPlace = at.bracket && /^\s*[a-z][\w?.:]*[A-Z]\w*\s*(\([^()]*\)[A-Z]\w*)*\(([^()]|\([^()]*\))*$/.test(at.line)
     && names.some(a => at.head.endsWith(a)) && !/(Add|Equals)$/.test(at.head);
   if (at.statement || lastPlace || at.bracket && at.head === "loop" && parts(at.args + "x").length === 3)
     offerNew(false, at.statement ? null : lastPlace ? answerType() : ["int"]);

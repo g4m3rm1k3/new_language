@@ -12,19 +12,28 @@ from core.types import Models, Value
 ACTIONS = ["HasValue", "Equals", "Length", "Under",
            "Read", "Over", "Each", "Int", "Add", "Sum", "Max", "Or",
            "DivMod", "AtLeast", "AtMost", "Abs", "Sqrt", "Sin", "Cos", "Tan", "Atan2",
-           "Floor", "Ceiling", "Round", "Near", "Within", "ToDouble"]
+           "Floor", "Ceiling", "Round", "Near", "Within", "ToDouble", "Where", "Every", "Any"]
 # These are only actions on these types, so intFirstRound and stringNear stay ordinary names.
-ONLY_ON = {"DivMod": ("int",), "Within": NUMBERS, "AtLeast": NUMBERS, "AtMost": NUMBERS, "Abs": NUMBERS, "ToDouble": ("string",),
+# "list" stands for every kind of list.
+ONLY_ON = {**dict.fromkeys(("Where", "Every", "Any"), ("list",)), "DivMod": ("int",), "Within": NUMBERS, "AtLeast": NUMBERS, "AtMost": NUMBERS, "Abs": NUMBERS, "ToDouble": ("string",),
            **dict.fromkeys(("Sqrt", "Sin", "Cos", "Tan", "Atan2", "Floor", "Ceiling", "Round", "Near"), ("double",))}
 # These follow a call, so no function can have their name.
 AFTER_CALL = ("Failed",)
+# These take a test for every item of a list.
+ITEM_TESTS = ("Where", "Every", "Any")
 BLOCK_ACTIONS = ("Equals", "HasValue", "Over", "Under", "Near", "Within", "Each")
 # These give back one answer, so a call to them can be used as a value.
 ANSWERS = ("Length", "Sum", "Max", "Or", "AtLeast", "AtMost", "Abs", "Sqrt", "Sin", "Cos", "Tan", "Atan2",
-           "Floor", "Ceiling", "Round")
+           "Floor", "Ceiling", "Round", *ITEM_TESTS)
 BUILTIN_TYPES = ("string", "int", "double", "bool")
 # comparison -> how many values it takes
 CONDITIONS = {"Equals": 1, "Over": 1, "Under": 1, "HasValue": 0, "Near": 2, "Within": 2}
+
+
+def works_on(action: str, kind: str) -> bool:
+    """Whether a name of this type can end in the action."""
+    kinds = ONLY_ON.get(action, (kind,))
+    return kind in kinds or "list" in kinds and is_list(kind)
 
 
 def name_pattern(models: Iterable[str] = ()) -> re.Pattern[str]:
@@ -63,7 +72,7 @@ class Ref:
         self.type = self.type[0].lower() + self.type[1:]
         self.glob, self.nullable, self.action = bool(scope), bool(q), None
         every = actions
-        actions = [a for a in actions if self.type in ONLY_ON.get(a, (self.type,))]
+        actions = [a for a in actions if works_on(a, self.type)]
         if dot and (self.type in BUILTIN_TYPES or is_list(self.type)) and member in actions:
             self.action = member
             dot = ""
@@ -99,6 +108,9 @@ class Ref:
         """The part after the dot: a field (with any action) or a method."""
         line = self.line
         if self.fields is None or isinstance(self.fields, EnumDef) or self.action:
+            if is_list(self.type) and not self.action and member[0].islower():
+                raise LangError(f"line {line}: a list has no {member}, but its items may; say so with Each, as in "
+                                f"{self.type}{self.key[len(self.type):]}Each(this.{member}, ...)", token=line)
             raise LangError(f"line {line}: only a model variable can be followed by '.'")
         method = f"{self.type}.{member[:1].upper()}{member[1:]}"
         if method in functions:

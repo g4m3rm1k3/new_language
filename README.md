@@ -296,6 +296,8 @@ writing files. See [resolution rules](specification/semantics.md).
 | `DivMod`, `Abs`, `AtLeast`, `AtMost` | Divide with a remainder, drop the sign, keep within a limit |
 | `Sqrt`, `Round`, `Floor`, `Ceiling`, `Sin`, `Cos`, `Tan`, `Atan2`, `Near` | Work with doubles |
 | `Each` | Do something with every item, or make a new list |
+| `Where` | Keep the items that pass a test |
+| `Any`, `Every` | Test whether at least one item passes, or all of them |
 
 ```nl
 listIntPrices(5, 12, 20);
@@ -305,8 +307,11 @@ listIntPricesEach(intPrice) {
     }
 }
 listIntPricesEach(printLine);                      // print every item
-listIntPricesEach(intP => intP * 2, listIntCopy);  // a new list
-listIntPricesEach(intP => intP + 1, this);         // change the same list
+listIntPricesEach(this * 2, listIntCopy);          // a new list
+listIntPricesEach(this + 1, this);                 // change the same list
+listIntPricesWhere(Over(10), listIntHigh);         // only some of them
+if(listIntPricesAny(Over(15))) { printLine "yes"; }
+if(listIntPricesEvery(Over(15))) { printLine "all"; }
 listIntPricesEach(end, 0, -1, printLine);          // backwards: first, last and step
 ```
 

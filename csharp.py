@@ -177,6 +177,7 @@ def assign(name: str, code: str) -> str: return f"{name} = {code};"
 def initialize(name: str, kind: str) -> str:
     return f"{name} ??= {DEFAULT.get(kind, f'new {cs_type(kind)}()')};"
 def append(name: str, code: str) -> str: return f"{name}.Add({code});"
+def extend(name: str, code: str) -> str: return f"{name}.AddRange({code});"
 def open(header: str) -> list[str]: return [header, "{"]
 def if_(test: str) -> str: return f"if ({test})"
 def else_if(test: str) -> str: return f"else if ({test})"
@@ -190,7 +191,16 @@ def count(n: str, first: str, last: str) -> str:
     return f"for (long i{n} = {first}, last{n} = {last}; i{n} <= last{n}; i{n}++)"
 def count_item(n: str) -> str: return f"(int)i{n}"
 def value(name: str, kind: str) -> str: return name + ("!" if kind == "string" else ".Value")
-def copy(code: str, kind: str) -> str: return f"new {cs_type(kind)}({code})" if is_list(kind) else f"({code}).Copy()" if " " in code else f"{code}.Copy()"
+def where_(items: str, name: str, test: str) -> str: return f"{items}.Where({name} => {test}).ToList()"
+def every_(items: str, name: str, test: str) -> str: return f"{items}.All({name} => {test})"
+def any_(items: str, name: str, test: str) -> str: return f"{items}.Any({name} => {test})"
+def once(code: str) -> str: return code.removesuffix(".ToList()")
+def each_(items: str, name: str, answer: str, many: bool) -> str:
+    return f"{items}.Select{'Many' if many else ''}({name} => {answer}).ToList()"
+def copy(code: str, kind: str) -> str:
+    if is_list(kind) and (code.startswith("new List<") or code.endswith(".ToList()")):
+        return code         # already a list of its own
+    return f"new {cs_type(kind)}({code})" if is_list(kind) else f"({code}).Copy()" if " " in code else f"{code}.Copy()"
 def list_of(items: str, kind: str) -> str: return f"new {cs_type(kind)} {{ " + ", ".join(items) + " }"
 def math(op: str, a: str, b: str, kind: str) -> str:
     if op == "/":
@@ -268,6 +278,6 @@ def wrap(lines: list[str], functions: Functions, types: list[str], library: bool
     usings = ["using System;"]
     if "List<" in code:
         usings.append("using System.Collections.Generic;")
-    if re.search(r"(?<!Math)\.(Select|Sum|Max|Aggregate|SequenceEqual|Count)\(", code):
+    if re.search(r"(?<!Math)\.(Select|SelectMany|Where|All|Any|Sum|Max|Aggregate|SequenceEqual|Count)\(", code):
         usings.append("using System.Linq;")
     return "\n".join(["// Generated from a .nl file. Edit that instead.", "#nullable enable", *usings, "", code])

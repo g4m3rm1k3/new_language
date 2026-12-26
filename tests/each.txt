@@ -1,0 +1,80 @@
+[12, 30, 12]
+[5, 7]
+2
+31
+[12, 30, 12]
+[12, 30, 12]
+[12, 7, 12]
+[5, 30, 7]
+12
+54
+[24, 60, 24]
+12
+30
+12
+65
+11
+29
+11
+[12, 30, 12]
+[12, 30, 12]
+[60]
+every
+any
+false
+false
+true
+false
+[]
+seven
+[Ann]
+[Bo]
+[3.25]
+[2, 3.25]
+false
+[false]
+Rex
+Tom
+[9, 3]
+12
+17.25
+[Rex, Tom, Mia]
+[Pet(Name=Rex, Age=9, Weight=30.5, Chip=null, Now=Happy, Tame=true), Pet(Name=Tom, Age=3, Weight=4, Chip=c7, Now=Cross, Tame=false), Pet(Name=Mia, Age=12, Weight=2, Chip=null, Now=Happy, Tame=true)]
+MiaTom
+[18, 6, 24]
+[Kitchen, Hall]
+Rex
+Tom
+Mia
+Rex!
+Tom!
+Mia!
+3
+MiaRexTom
+12
+9
+3
+[10, 24, 60, 14, 24]
+[6, 13, 31, 8, 13]
+13318
+318
+[0.25, 1, 1.625]
+[3, 6.5, 15.5, 4, 6.5]
+[1, 1, 1, 2, 1]
+Rex
+1
+1
+1
+[13, 8, 13]
+[6, 31, 8]
+[Ann]
+all over 2
+old one
+false
+true
+[Mia, Tom]
+[Cross]
+x
+[6, 13, 31, 8, 13]
+9487699287
+[cheap, dear, dear, cheap, dear]

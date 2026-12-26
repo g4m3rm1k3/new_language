@@ -168,7 +168,7 @@
     },
     {
       "name": "entity.name.function.action.nl",
-      "match": "(?<=Each\\()[A-Z]\\w*"
+      "match": "(?<=Each\\(|Where\\(|Every\\(|Any\\()[A-Z]\\w*"
     },
     {
       "match": "(?<=\\))\\s*([A-Z]\\w*)(?=\\s*\\()",
@@ -212,7 +212,7 @@
     },
     {
       "name": "entity.name.function.action.nl",
-      "match": "(?<=Each\\()(?!print|loop)[a-z]\\w*(?=\\s*,)"
+      "match": "(?<=Each\\()(?!print|loop|this)[a-z]\\w*(?=\\s*,)|(?<=Where\\(|Every\\(|Any\\()(?!this)[a-z]\\w*(?=\\s*[,)])"
     },
     {
       "match": "(\\|)\\s*([A-Z]\\w*)",
@@ -256,7 +256,7 @@
       }
     },
     {
-      "match": "\\b(global)(List)(Int|String|Double|Bool)([A-Z]\\w*?)(HasValue|Equals|Length|Read|Each|Int|Add|Sum|Max|Or)?(?!\\w)",
+      "match": "\\b(global)(List)(Int|String|Double|Bool)([A-Z]\\w*?)(HasValue|Equals|Length|Read|Each|Int|Add|Sum|Max|Or|Where|Every|Any)?(?!\\w)",
       "captures": {
         "1": {
           "name": "storage.modifier.global.nl"
@@ -276,7 +276,7 @@
       }
     },
     {
-      "match": "\\b(global)(List)([A-Z][a-z]*)([A-Z]\\w*?)(HasValue|Equals|Length|Read|Each|Int|Add|Sum|Max|Or)?(?!\\w)",
+      "match": "\\b(global)(List)([A-Z][a-z]*)([A-Z]\\w*?)(HasValue|Equals|Length|Read|Each|Int|Add|Sum|Max|Or|Where|Every|Any)?(?!\\w)",
       "captures": {
         "1": {
           "name": "storage.modifier.global.nl"
@@ -461,7 +461,7 @@
       }
     },
     {
-      "match": "\\b()(list)(Int|String|Double|Bool)([A-Z]\\w*?)(HasValue|Equals|Length|Read|Each|Int|Add|Sum|Max|Or)?(?!\\w)",
+      "match": "\\b()(list)(Int|String|Double|Bool)([A-Z]\\w*?)(HasValue|Equals|Length|Read|Each|Int|Add|Sum|Max|Or|Where|Every|Any)?(?!\\w)",
       "captures": {
         "2": {
           "name": "storage.type.container.nl"
@@ -478,7 +478,7 @@
       }
     },
     {
-      "match": "\\b()(list)([A-Z][a-z]*)([A-Z]\\w*?)(HasValue|Equals|Length|Read|Each|Int|Add|Sum|Max|Or)?(?!\\w)",
+      "match": "\\b()(list)([A-Z][a-z]*)([A-Z]\\w*?)(HasValue|Equals|Length|Read|Each|Int|Add|Sum|Max|Or|Where|Every|Any)?(?!\\w)",
       "captures": {
         "2": {
           "name": "storage.type.container.nl"

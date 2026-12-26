@@ -1461,16 +1461,15 @@ different
 
 ### Making a new list
 
-A lambda is a small function without a name: `intP => intP * 2` takes an item, called `intP`,
-and gives back twice as much. The last place says where the answers go.
+Say what each item becomes, with `this` as the item. The last place says where the answers go.
 
 ```nl
 listIntPrices(5, 12, 20);
-listIntPricesEach(intP => intP * 2, listIntDouble);
+listIntPricesEach(this * 2, listIntDouble);
 printLine listIntDouble;
-listIntPricesEach(intP => if(intPOver(10), "dear")Else("cheap"), listStringLabels);
+listIntPricesEach(if(thisOver(10), "dear")Else("cheap"), listStringLabels);
 printLine listStringLabels;
-listIntPricesEach(intP => intP * 2, printLine);
+listIntPricesEach(this * 2, printLine);
 ```
 
 ```text
@@ -1479,6 +1478,18 @@ listIntPricesEach(intP => intP * 2, printLine);
 10
 24
 40
+```
+
+You can name the item instead. This is a lambda, a small function without a name.
+
+```nl
+listIntPrices(5, 12, 20);
+listIntPricesEach(intP => intP * 2, listIntDouble);
+printLine listIntDouble;
+```
+
+```text
+[10, 24, 40]
 ```
 
 ```nl
@@ -1507,7 +1518,7 @@ With `this` in the last place, the answers go back into the same list.
 
 ```nl
 listIntPrices(5, 12, 20);
-listIntPricesEach(intP => intP + 1, this);
+listIntPricesEach(this + 1, this);
 printLine listIntPrices;
 ```
 
@@ -1546,6 +1557,222 @@ printLine listIntCopy;
 ```text
 17
 [6, 13]
+```
+
+### A list inside every item
+
+An `Each` can stand inside an `Each`. This goes over every team, and over each team's players.
+
+```nl
+model team { stringName; listStringPlayers; }
+listStringReds("Ann", "Bob"); listStringBlues("Cy");
+teamRed("Red", listStringReds); teamBlue("Blue", listStringBlues);
+listTeamAll(teamRed, teamBlue);
+listTeamAllEach(this.listStringPlayersEach(printLine));
+```
+
+```text
+Ann
+Bob
+Cy
+```
+
+A field of every item makes a new list. When the field is a list itself, they are joined.
+
+```nl
+model team { stringName; listStringPlayers; }
+listStringReds("Ann", "Bob"); listStringBlues("Cy");
+teamRed("Red", listStringReds); teamBlue("Blue", listStringBlues);
+listTeamAll(teamRed, teamBlue);
+listTeamAllEach(this.stringName, listStringTeams);
+printLine listStringTeams;
+listTeamAllEach(this.listStringPlayers, listStringEveryone);
+printLine listStringEveryone;
+```
+
+```text
+[Red, Blue]
+[Ann, Bob, Cy]
+```
+
+A list has no fields of its own, so say `Each`.
+
+```nl
+model team { stringName; listStringPlayers; }
+listStringReds("Ann", "Bob"); listStringBlues("Cy");
+teamRed("Red", listStringReds); teamBlue("Blue", listStringBlues);
+listTeamAll(teamRed, teamBlue);
+printLine listTeamAll.stringName;
+```
+
+```text
+error: line 5: a list has no stringName, but its items may; say so with Each, as in listTeamAllEach(this.stringName, ...)
+```
+
+Use a block when you need both.
+
+```nl
+model team { stringName; listStringPlayers; }
+listStringReds("Ann", "Bob"); listStringBlues("Cy");
+teamRed("Red", listStringReds); teamBlue("Blue", listStringBlues);
+listTeamAll(teamRed, teamBlue);
+listTeamAllEach(teamOne) { teamOne.listStringPlayersEach(stringOne) { printLine teamOne.stringName + ": " + stringOne; } }
+```
+
+```text
+Red: Ann
+Red: Bob
+Blue: Cy
+```
+
+The inner answers would be replaced by the next team, so this is rejected.
+
+```nl
+model team { stringName; listStringPlayers; }
+listStringReds("Ann", "Bob"); listStringBlues("Cy");
+teamRed("Red", listStringReds); teamBlue("Blue", listStringBlues);
+listTeamAll(teamRed, teamBlue);
+listTeamAllEach(this.listStringPlayersEach(this + "!", listStringLoud));
+printLine listStringLoud;
+```
+
+```text
+error: line 5: each pass would replace the answers of the one before; join the lists first, as in Each(this.listStringPlayers, listStringAll)
+```
+
+### Only some items
+
+`Where` keeps the items that pass a test.
+
+```nl
+function isEven(intN, boolOut) { boolOut = this(%2)Equals(0); }
+listIntPrices(5, 12, 20, 7);
+listIntPricesWhere(Over(10), listIntHigh);                // into a new list
+printLine listIntHigh;
+printLine listIntPricesWhere(Within(6, 12));              // any test
+printLine listIntPricesWhere(IsEven);                     // your own function
+printLine listIntPricesWhere(thisUnder(6) or thisOver(15));   // more tests
+printLine listIntPricesWhere(this(%2)Equals(1));          // a calculation
+printLine listIntPricesWhere(intP => intPOver(10));       // with a name
+printLine listIntPricesWhere(Over(10))Length();           // then something else
+listIntPricesWhere(Over(10), this);                       // back into the same list
+printLine listIntPrices;
+```
+
+```text
+[12, 20]
+[12, 7]
+[12, 20]
+[5, 20]
+[5, 7]
+[12, 20]
+2
+[12, 20]
+```
+
+Follow it with `Each` to change what is left.
+
+```nl
+listIntPrices(5, 12, 20);
+listIntPricesWhere(Over(10))Each(this * 2, listIntDouble);
+printLine listIntDouble;
+listIntPricesWhere(Over(10))Each(printLine);
+```
+
+```text
+[24, 40]
+12
+20
+```
+
+For models, test a field with `this.`, or name the model's own function.
+
+```nl
+model pet { stringName; intAge; function isOld(boolOut) { boolOut = self.intAgeOver(8); } }
+petRex("Rex", 9); petTom("Tom", 3);
+listPetAll(petRex, petTom);
+printLine listPetAllWhere(this.intAgeUnder(5));
+printLine listPetAllWhere(isOld);
+listPetAllWhere(isOld)Each(this.stringName, printLine);
+```
+
+```text
+[Pet(Name=Tom, Age=3)]
+[Pet(Name=Rex, Age=9)]
+Rex
+```
+
+```nl
+listIntPrices(5, 12, 20);
+printLine listIntPricesWhere(Over(10) and Under(15));
+```
+
+```text
+error: line 2: to join tests, start each with this, as in Where(thisOver(...) and this...)
+```
+
+```nl
+listIntPrices(5, 12, 20);
+listIntPricesWhere(Over(10));
+```
+
+```text
+error: line 2: end Where(...) with where the answer goes, such as listIntNew, or print it
+```
+
+### Any and Every
+
+`Any` asks whether at least one item passes. `Every` asks whether all of them do. They take the
+same tests as `Where`.
+
+```nl
+listIntPrices(5, 12, 20);
+if(listIntPricesAny(Over(15))) { printLine "one is dear"; }
+if(listIntPricesEvery(Over(15))) { printLine "all are dear"; } else { printLine "not all"; }
+printLine listIntPricesEvery(Over(1));
+listIntPricesAny(Equals(12), boolFound);
+printLine boolFound;
+```
+
+```text
+one is dear
+not all
+true
+true
+```
+
+In an empty list nothing passes, and nothing fails either.
+
+```nl
+listIntNone();
+printLine listIntNoneAny(Over(1));
+printLine listIntNoneEvery(Over(1));
+```
+
+```text
+false
+true
+```
+
+```nl
+model team { stringName; listStringPlayers; }
+listStringReds("Ann", "Bob"); listStringBlues("Cy");
+teamRed("Red", listStringReds); teamBlue("Blue", listStringBlues);
+listTeamAll(teamRed, teamBlue);
+if(listTeamAllAny(this.listStringPlayersAny(Equals("Cy")))) { printLine "Cy plays"; }
+```
+
+```text
+Cy plays
+```
+
+```nl
+listIntPrices(5, 12);
+if(listIntPricesWhere(Over(10))) { printLine "yes"; }
+```
+
+```text
+error: line 2: test a list with Any, Every or Length
 ```
 
 ### Part of a list, or backwards
