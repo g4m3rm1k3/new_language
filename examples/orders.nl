@@ -33,7 +33,7 @@ printLine listStringBig;                    // [Cake]
 
 listStringNames("Ann", "Bob");
 listStringNamesAdd("Cy");
-listStringNamesFor(this(+"!"));
+listStringNamesEach(stringN => stringN + "!", this);
 printLine listStringNames;                  // [Ann!, Bob!, Cy!]
 
 listStatusHistory(status.Open, status.Paid);

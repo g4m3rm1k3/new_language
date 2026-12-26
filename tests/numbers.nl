@@ -20,5 +20,5 @@ doubleY = -7.5; printLine doubleY % 2; printLine 7.5 % -2; printLine doubleY / 2
 stringN = " 12.5e1 "; stringNToDouble(double?P); if(double?PHasValue() and double?POver(3)) { printLine double?P; } stringN = "abc"; stringNToDouble(double?P); double?POr(1, doubleQ); printLine doubleQ;
 intV = -7; intVDivMod(2, intV, intW); printLine intV; printLine intW; intVAbs(intV); printLine intV; intVAtMost(3, intV); printLine intV;
 boolA = false; boolB = boolA; if(boolBEquals(false) and intVOver(1)) { printLine "off"; } boolB = intVEquals(3) or boolA; printLine boolB; listBoolF(true, boolA); printLine listBoolF;
-boolC = intV(%2)Equals(1); printLine boolC; listDoubleLFor(doubleI => doubleI / 2, listDoubleM); printLine listDoubleM; listDoubleLMax(doubleQ); printLine doubleQ; listDoubleLEach() { if(thisOver(1)) { printLine this; } }
-listDoubleLFor(this(*2)); printLine listDoubleL;
+boolC = intV(%2)Equals(1); printLine boolC; listDoubleLEach(doubleI => doubleI / 2, listDoubleM); printLine listDoubleM; listDoubleLMax(doubleQ); printLine doubleQ; listDoubleLEach() { if(thisOver(1)) { printLine this; } }
+listDoubleLEach(doubleN => doubleN * 2, this); printLine listDoubleL;

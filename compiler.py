@@ -98,8 +98,6 @@ class Compiler:
             self.emit(self.to.local(name, self.to.enum_value(ref.type, definition.members[0])))
         else:
             self.emit(self.to.declare(name, ref.base_type, ref.base_nullable or ref.lazy))
-        if is_list(ref.base_type):
-            self.emit(self.to.declare_range(name))
         return name
 
     def place(self, ref: Ref) -> str | None:
@@ -173,7 +171,7 @@ class Compiler:
             return self.read(node[1]), node[1].type
         if kind == "this":
             if this is None:
-                raise LangError("'this' only works inside For")
+                raise LangError("'this' only works inside a loop")
             return this, getattr(this, "kind", "int")
         if kind == "ext":
             return self.external(node, this), "py"
@@ -282,8 +280,7 @@ class Compiler:
                    if k in self.global_keys or k.startswith("py")}
         saved = self.scopes, self.checked_keys
         self.scopes, self.checked_keys, self.in_handler = [visible, {}], [], True
-        shared = [n for k, v in visible.items()
-                  for n in ([v, f"{v}_range"] if re.match("list[A-Z]", k) else [v])]
+        shared = list(visible.values())
         self.open(self.to.handler(fn))
         if shared:
             self.emit(self.to.shared(shared))
@@ -308,7 +305,7 @@ class Compiler:
             self.declare(s[1])
         elif s[0] == "setthis":
             if this is None:
-                raise LangError("'this' only works inside For")
+                raise LangError("'this' only works inside a loop")
             self.emit(self.to.assign(this, self.typed(s[1], getattr(this, "kind", "int"), this)))
         elif s[0] == "stmt":
             self.statement(s, this)
@@ -320,6 +317,8 @@ class Compiler:
             self.count(s, this)
         elif s[0] == "change":
             self.change(s, this)
+        elif s[0] == "map":
+            self.mapped(s, this)
         elif s[0] == "bind":
             _, ref, node, then = s
             code = self.typed(node, ref.type, this)
@@ -532,12 +531,12 @@ class Compiler:
         if limit is not None:
             self.fail(ref, "Each does not take untilMax")
         item = args[0][1]
-        items = self.read(ref)
+        items, bounds = self.read(ref), self.bounds(ref, args[1:], this)
         for path in self.spoiled(body):
             self.forget(path)
         self.temp += 1
         i = f"i{self.temp}"
-        self.open(self.to.loop(i, items))
+        self.open(self.to.loop(i, items, bounds))
         self.item_block(item, self.copied(f"{items}[{i}]", item.type), body)
 
     def count(self, node: Node, this: Any) -> None:
@@ -648,8 +647,6 @@ class Compiler:
             if optional:
                 fallback, _ = self.wanted(("lit", p.argument_default), p.type)
                 self.emit(self.to.local(p.key, self.to.or_(raw, fallback)))
-            if is_list(p.type):
-                self.emit(self.to.declare_range(p.key))
         bounds = {p.key: self.find(p.key) for p in inputs}
         for p, (raw, _, optional) in zip(inputs, signature):
             if optional and p.checks:
@@ -710,72 +707,37 @@ class Compiler:
                 self.initialize(ref)
             name = self.place(ref) or self.declare(ref)
             self.emit(self.to.append(name, added))
-        else:
-            self.loop(ref, args)
 
-    def loop(self, ref: Ref, args: list[Node]) -> None:
+    def bounds(self, ref: Ref, span: list[Node] | None, this: Any) -> str:
+        """The first, last and step of a loop over a list; -1 is the last item."""
+        if not span:
+            return "(0, -1, 1)"
+        return f"({', '.join('-1' if n == ('end',) else self.number(n, this) for n in span)})"
+
+    def mapped(self, node: Node, this: Any) -> None:
+        """Each(function or lambda, where the answers go)."""
+        _, ref, item, value, out, span, line = node
         items = self.read(ref)
-        if ref.action == "For" and len(args) == 3:
-            if ref.field:
-                self.fail(ref, f"copy {ref.path} to a list variable before giving it a range")
-            bounds = ["-1" if n == ("end",) else self.number(n) for n in args]
-            if bounds[2] == "0":
-                self.fail(ref, "step must not be 0")
-            self.emit(self.to.assign(f"{items}_range", f"({', '.join(bounds)})"))
-            return
-
-        body, out = args[0], None
-        for path in self.spoiled([body]):
-            self.forget(path)
-        if len(args) == 2:
-            out = self.target(args[1], ref.line)
-            if body[0] != "lambda" or not is_list(out.type):
-                self.fail(ref, "use For(lambda, resultList)")
-        elif body[0] == "lambda" and ref.action != "ForUpdate":
-            self.fail(ref, "name a result list, or use ForUpdate")
-
-        # A value first created inside the loop must outlive the loop.
-        if body[0] == "change" and not body[1].lazy and not body[1].field \
-                and self.find(body[1].key) is None:
-            self.declare(body[1])
-        if body[0] == "call" and body[1].action == "Add":
-            if self.find(body[1].key) is None:
-                self.declare(body[1])
-
         self.temp += 1
-        kind = element(ref.type)
-        i, cur, results = f"i{self.temp}", Item.of(f"item{self.temp}", kind), f"results{self.temp}"
-        if out:
-            self.emit(self.to.local(results, self.to.list_of([], out.type)))
-        self.open(self.to.loop(i, items))
-        self.scopes.append({})
-        self.emit(self.to.local(cur, self.copied(f"{items}[{i}]", kind)))
-        if body[0] == "lambda":
-            _, param, expr = body
-            if param.type != kind or param.nullable or param.action:
-                self.fail(ref, f"the lambda's input must be a plain {kind}")
-            name = self.fresh(param.key)
-            self.scopes[-1][param.key] = name
-            self.emit(self.to.local(name, cur))
-            result = self.typed(expr, element(out.type) if out else kind)
-            self.emit(self.to.append(results, result) if out else self.to.assign(cur, result))
-        elif body[0] == "print":
-            self.show(body, cur)
-        elif body[0] == "setthis":
-            self.emit(self.to.assign(cur, self.typed(body[1], kind, cur)))
-        elif body[0] == "call":
-            self.call(body[1], body[2], cur)
-        elif body[0] == "change":
-            self.change(body, cur)
-        elif body[0] == "bind":
-            self.block([body], cur)
+        i, results = f"i{self.temp}", f"results{self.temp}"
+        printed = out is not None and out[0] == "print"
+        target = ref if out is None else out[1]
+        bounds = self.bounds(ref, span, this)
+        if not printed:
+            self.emit(self.to.local(results, self.to.copy(items, ref.type) if out is None else self.to.list_of([], target.type)))
+        self.open(self.to.loop(i, items, bounds))
+        name = self.fresh(item.key)
+        self.scopes.append({item.key: name})
+        self.emit(self.to.local(name, self.copied(f"{items}[{i}]", item.type)))
+        if printed:
+            self.show(("print", value, line, out[1]), this)
         else:
-            self.fail(ref, "For does not know what to do with that")
-        self.emit(self.to.assign(f"{items}[{i}]", cur))
+            answer = self.typed(value, element(target.type), this)
+            self.emit(self.to.assign(f"{results}[{i}]", answer) if out is None else self.to.append(results, answer))
         self.scopes.pop()
         self.close()
-        if out:
-            self.store(out, results, out.type)
+        if not printed:
+            self.store(target, results, target.type)
 
 
 def compile_source(source: str, target: str, folder: str | pathlib.Path = ".", *, library: bool = False,

@@ -9,8 +9,8 @@ from core.types import Models, Value
 
 
 # Order is irrelevant. Reject competing suffixes instead of guessing.
-ACTIONS = ["ForUpdate", "HasValue", "Equals", "Length", "Under",
-           "Read", "Over", "Each", "For", "Int", "Add", "Sum", "Max", "Or",
+ACTIONS = ["HasValue", "Equals", "Length", "Under",
+           "Read", "Over", "Each", "Int", "Add", "Sum", "Max", "Or",
            "DivMod", "AtLeast", "AtMost", "Abs", "Sqrt", "Sin", "Cos", "Tan", "Atan2",
            "Floor", "Ceiling", "Round", "Near", "ToDouble"]
 # These are only actions on these types, so intFirstRound and stringNear stay ordinary names.

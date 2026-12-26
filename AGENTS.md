@@ -14,6 +14,8 @@ Read [the portable semantics](specification/semantics.md) and
   is a static check, not evidence that the generated app built or ran.
 - Every feature and every case has a program in `docs/guide.md`. When behavior changes, change
   the guide in the same commit. `python -m tests.guide` runs its programs in all three ways.
+  `--fill` first writes the output of new programs. It never replaces output, so a changed
+  result fails: check it before removing the old output.
 - When changing semantics, update the interpreter and both targets. Add expected
   output and rejection cases to `test.py`. Run `python test.py`. Preserve tests
   for invalid versus missing defaults, aliases, scoped values and ambiguous names.

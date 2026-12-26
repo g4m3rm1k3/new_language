@@ -9,7 +9,7 @@ pointA(1, 2); pointB(5); moveM(pointA, pointB); printLine moveM;
 pointA.doubleX = 99; printLine moveM.pointFrom; moveM.pointFrom.doubleX(+0.5); printLine moveM.pointFrom.doubleX; printLine pointA;
 moveN = moveM; moveN.pointTo.doubleY = 7; moveN.listPointPathAdd(pointA); moveN.listIntTags(1, 2, 3); printLine moveM; printLine moveN;
 moveN.Reversed(moveR); printLine moveR.pointFrom; moveR.Size(doubleL); printLine doubleL; moveN.pointFrom.Gap(pointB, doubleG); printLine doubleG;
-moveN.listPointPathEach() { printLine this.doubleX; } moveN.listIntTagsSum(intS); printLine intS; moveN.listIntTagsFor(this(*2)); printLine moveN.listIntTags;
+moveN.listPointPathEach() { printLine this.doubleX; } moveN.listIntTagsSum(intS); printLine intS; moveN.listIntTagsEach(intT => intT * 2, this); printLine moveN.listIntTags;
 jobJ(moveN); jobJ.moveFirst.pointFrom.doubleX = -1; printLine jobJ.moveFirst.pointFrom; printLine moveN.pointFrom; jobJ.moveFirst.pointTo(3, 4); printLine jobJ.moveFirst.pointTo;
 if(jobJ.moveFirst.shapeKindEquals(shape.Arc)) { printLine "arc"; } else { printLine "line"; } jobJ.moveFirst.shapeKind = shape.Line; printLine jobJ.moveFirst.shapeKind; printLine moveN.shapeKind;
 listMoveAll(moveM, moveN); listMoveAllEach() { printLine this.pointTo.doubleY; } moveM.pointTo.doubleY = 55; printLine listMoveAll;

@@ -128,7 +128,7 @@ static class Rt
         if (count == 0) return result;
         long start = r.Start == -1 ? count - 1 : r.Start;
         long end = r.End == -1 ? count - 1 : r.End;
-        if (r.Step == 0) throw new Exception("step must not be 0");
+        if (r.Step == 0) throw new Exception("the step cannot be 0");
         for (long i = start; r.Step > 0 ? i <= end : i >= end; i += r.Step)
         {
             if (i < 0 || i >= count) throw new Exception("range goes outside the list");

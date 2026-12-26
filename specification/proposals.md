@@ -33,9 +33,6 @@ form is either longer to write or rejected with an error naming the right one.
 | Job | Keep | Also works today | Proposed change |
 | --- | --- | --- | --- |
 | Use an action | `listIntASum(intB);` | `listIntA.Sum(intB);` | Allow the dot only when the name is ambiguous |
-| Visit each item | `listIntAEach() { ... }` with `this` | `For(printLine this)` | Reject `For(printLine this)`. Name the item only for nested loops |
-| Change or copy items | `listIntAFor(intV => intV + 1, listIntB);` | `ForUpdate(...)`, `For(this = ...)` | Reject both. To change in place, name the same list twice |
-| Go backwards | `listIntAEach(end, 0, -1) { ... }` (new) | `For(end, 0, -1);`, which changes later loops | Reject the remembered range |
 | Give a result | `intResult = ...;` | `return ...;` | Reject `return`. Every function names its result |
 | Refer to the current item | `this`, as in `loop(1, 15) { printLine this; }` | A name, as in `loop(1, 15, intRow)` | Leave. The name is longer and needed only for nested loops. Outside loops, use names |
 | Same default twice | `? 1 ?? 1` | `??? 1` | Remove `???` |

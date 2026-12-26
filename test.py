@@ -80,7 +80,7 @@ CASES = {
     doubleX = if(int?NHasValue(), 5)Else(0.5) / 2; printLine doubleX;
     sizeA = if(doubleXUnder(1), size.Small)Else(size.Big); printLine sizeA;
     listIntA(1, 2); listIntB = if(doubleXOver(1), listIntA)Else(listIntAges); listIntBAdd(3); printLine listIntB; printLine listIntA;
-    listIntAFor(intV => if(intVOver(1), intV)Else(0), listIntC); printLine listIntC;
+    listIntAEach(intV => if(intVOver(1), intV)Else(0), listIntC); printLine listIntC;
     stringS("left: ", +if(doubleXOver(9), "big")Else("small")); printLine stringS;
     intF = 4; printLine if(intFTwice()Over(7), intFTwice())Else(0);
     """, ""),
@@ -114,7 +114,7 @@ CASES = {
     printLine"hi"; intA = 7; printLine intA; printLine -2; printLine (intA + 2) / 3; listIntL(1, 2); printLine listIntL;
     sizeS = size.Two; printLine sizeS; boxB(4); printLine boxB; printLine boxB.intWide; printLine "a" + "b";
     if(intAOver(9)) { printLine "large"; } else { printLine "small"; }
-    listIntLFor(printLine this); int?N(7); if(int?NHasValue()) { printLine int?N; }
+    listIntLEach(printLine); int?N(7); if(int?NHasValue()) { printLine int?N; }
  """, ""),
  "divide by zero": ("intA = 5; intB = 0; intC = intA / intB; printLine intC;", ""),
  "divide overflow": ("intA = -2147483647 - 1; intB = -1; intC = intA / intB; printLine intC;", ""),
@@ -126,7 +126,7 @@ CASES = {
     stringT("Total: ", +intC); printLine stringT; stringT(7); printLine stringT;
     stringN(+"a", +"b"); printLine stringN; stringN(+"!"); printLine stringN;
     loop(1, 2) { intPass(+1); printLine intPass; }
-    listIntL(1, 2, 3); listIntLFor(intSum(+this)); printLine intSum;
+    listIntL(1, 2, 3); intSum = 0; listIntLEach(intP => intSum(+intP)); printLine intSum;
     int?Q(4); if(int?QHasValue()) { printLine int?Q; }
     boxA; boxA.intWide(9); printLine boxA.intWide; boxA.stringTag("n=", +3); printLine boxA.stringTag;
     if(stringT(+1)Equals("71")) { stringY("yes"); printLine stringY; }
@@ -140,15 +140,15 @@ CASES = {
     petA("Rex", 3); listPetAll(petA); petA.stringName = "Changed"; printLine listPetAll;
     listPetAllEach(petOne) { printLine petOne.stringName; petOne.intAge(+1); printLine petOne.intAge; }
     printLine listPetAll;
-    listPetB = listPetAll; listPetBForUpdate(petX => petA); petC("Rex", 5); listPetC(petC); printLine listPetC;
-    listPetAllFor(petX => petX.stringName, listStringN); printLine listStringN;
+    listPetB = listPetAll; listPetBEach(petX => petA, this); petC("Rex", 5); listPetC(petC); printLine listPetC;
+    listPetAllEach(petX => petX.stringName, listStringN); printLine listStringN;
     petD("Tom", 3); listPetD(petD); petD.intAge = 9; printLine listPetD;
     if(listStringNEquals(listStringN)) { stringS = "same"; printLine stringS; }
     listStringL("a", "b"); listStringLLength(intN); printLine intN;
-    listStringLFor(end, 0, -1); listStringLFor(printLine this); listStringLFor(0, end, 1);
-    listIntI(1, 2); listIntIFor(this(+5)); printLine listIntI;
-    listStringLForUpdate(stringX => stringX + "?"); printLine listStringL;
-    listStringTwo("x", "yy"); listStringTwoFor(stringX => 1, listIntOnes); listIntOnesSum(intO);
+    listStringLEach(end, 0, -1, printLine);
+    listIntI(1, 2); listIntIEach(intP => intP + 5, this); printLine listIntI;
+    listStringLEach(stringX => stringX + "?", this); printLine listStringL;
+    listStringTwo("x", "yy"); listStringTwoEach(stringX => 1, listIntOnes); listIntOnesSum(intO);
     listIntM(1); listIntMAdd(intO); printLine listIntM;
     listPetAllEach() { if(this.intAgeOver(2)) { stringT = "old"; printLine stringT; } }
     listModeM(mode.Fast); printLine listModeM;
@@ -183,7 +183,7 @@ CASES = {
     stringWord = "Fizz"; stringWord(+"Buzz", +"!"); printLine stringWord;
     boxA(7); boxA.intWide(+(1 + 1)); printLine boxA.intWide;
     int?N; stringT = "5"; stringTInt(int?N); if(int?NHasValue()) { int?N(+1); printLine int?N; }
-    intSum = 0; listIntL(1, 2); listIntLFor(intSum(+this)); printLine intSum;
+    intSum = 0; listIntL(1, 2); listIntLEach(intP => intSum(+intP)); printLine intSum;
     loop(1, 2, intRow) { loop(1, intRow) { intRow::intTotal(+this); } intTotalOr(0, intT); printLine intT; }
     if(intSumUnder(9)) { intSum(+4); } printLine intSum;
     loop(1, 1, intRow) { intRow::intDebt(-5); printLine intDebt; }
@@ -329,8 +329,8 @@ CASES = {
  "demo bad input": ((here/"demo.nl").read_text(), "abc\nquit\n"),
  "scopes": ('stringC; if(stringCEquals("")) { intX = 1; printLine intX; } intX = 2; printLine intX;', ""),
  "global": ('stringC; if(stringCEquals("")) { globalIntAge = 7; } printLine intAge;', ""),
- "add in loop": ('listIntA(1,2); listIntAFor(listIntNAdd(this + 1)); printLine listIntN;', ""),
- "update": ('listIntA(1,2,3); listIntAForUpdate(intV => intV * 3); printLine listIntA; listIntAMax(intM); printLine intM;', ""),
+ "add in loop": ('listIntA(1,2); listIntN; listIntAEach(intP => listIntNAdd(intP + 1)); printLine listIntN;', ""),
+ "update": ('listIntA(1,2,3); listIntAEach(intV => intV * 3, this); printLine listIntA; listIntAMax(intM); printLine intM;', ""),
  "empty block": ('stringA; if(stringAEquals("")) { } intB = 1; printLine intB;', ""),
  "function": ('function doubled(intN, intOut) { intOut = intN + intN; } '
               'function twice(listIntA, intX, listIntB) { intXDoubled(intY); listIntAEach(intI) { listIntBAdd(intI + intY); } listIntAAdd(9); } '
@@ -407,10 +407,10 @@ with tempfile.TemporaryDirectory() as d:
                       "list of an interface": "interface api { function f(intX); } function g(listApiAll, intX) { intX = 1; }",
                       "nullable list": "listString?A;",
                       "list as a type name": "model list { intX; }",
-                      "wrong lambda type": 'listStringA("a"); listStringAFor(stringX => 1, listStringB); printLine listStringB;',
-                      "wrong update type": 'listStringA("a"); listStringAFor(this = 1); printLine listStringA;',
+                      "wrong lambda type": 'listStringA("a"); listStringAEach(stringX => 1, listStringB); printLine listStringB;',
+                      "wrong update type": 'listStringA("a"); listStringAEach(stringP => 1, this); printLine listStringA;',
                       "mixed lists": 'listStringA("a"); listIntB = listStringA; printLine listIntB;',
-                      "start on this": "listIntA(1); listIntAFor(this(5)); printLine listIntA;",
+                      "start on this": "listIntA(1); listIntAEach() { this(5); } printLine listIntA;",
                       "Each on text": 'stringA = "a"; stringAEach() { }',
                       "multiply nothing": "intA(*5); printLine intA;",
                       "change a field of nothing": "model u { intA; } uX.intA(+1);",
@@ -480,7 +480,6 @@ with tempfile.TemporaryDirectory() as d:
         ("missing nested field", "model a { intN = 1; } model b { aInner; } bX; printLine bX.aInner.intM;", "a has no field"),
         ("wrong nested type", "model a { intN = 1; } model b { aInner; } bX(5); printLine bX;", "cannot hold a int"),
         ("wrong item in a list field", "model b { listIntL; } bX; bX.listIntLAdd(\"x\"); printLine bX;", "expected an int"),
-        ("range on a list field", "model b { listIntL; } bX; bX.listIntLFor(1, 2, 1); printLine bX;", "copy bX.listIntL to a list variable"),
         ("equal models with a double", "model a { doubleN = 1; } aX; aY; if(aXEquals(aY)) { printLine 1; }", "use Near"),
         ("equal models with a list", "model a { listIntN; } aX; aY; if(aXEquals(aY)) { printLine 1; }", "compare its fields one by one"),
         ("nested null", "model a { int?N; } model b { aInner; } bX; printLine bX.aInner.int?N;", "may be null"),
@@ -558,6 +557,19 @@ with tempfile.TemporaryDirectory() as d:
         ('each call into the wrong list', 'function shout(stringText, stringOut) { stringOut = stringText + "!"; } listStringN("Ann"); listStringNEach(Shout, listIntOne); printLine listIntOne;', 'expected an int'),
         ('each call with too many inputs', 'function shout(stringText, stringOut) { stringOut = stringText + "!"; } listStringN("Ann"); listStringNEach(Shout(1), printLine);', 'takes 0 values'),
         ('each call without a capital', 'function shout(stringText, stringOut) { stringOut = stringText + "!"; } listStringN("Ann"); listStringNEach(shout, printLine);', 'write Shout with a capital'),
+        ('old For', 'listIntL(1, 2); listIntLFor(1, 2, 1);', 'write listIntLEach(...) instead of For'),
+        ('old ForUpdate', 'listIntL(1, 2); listIntLForUpdate(intP => intP + 1);', 'write listIntLEach(...) instead of ForUpdate'),
+        ('lambda with nowhere to go', 'listIntL(1, 2); listIntLEach(intP => intP + 1);', 'say where the answers go'),
+        ('this in a lambda', 'listIntL(1, 2); listIntLEach(intP => intP + this, listIntM);', "use intP, the lambda's own name"),
+        ('lambda on the wrong type', 'listIntL(1, 2); listIntLEach(stringP => 1, listIntM);', 'must be a plain int'),
+        ('lambda that prints into a list', 'listIntL(1, 2); listIntLEach(intP => printLine intP, listIntM);', 'after => give a value'),
+        ('lambda into the wrong list', 'listIntL(1, 2); listIntLEach(intP => "x", listIntM); printLine listIntM;', 'expected an int'),
+        ('lambda into one value', 'listIntL(1, 2); listIntLEach(intP => intP, intM);', 'the answers go to a list'),
+        ('range without a step', 'listIntL(1, 2); listIntLEach(0, 1) { }', 'first, last and step'),
+        ('range with step 0', 'listIntL(1, 2); listIntLEach(0, 1, 0) { }', 'the step cannot be 0'),
+        ('Each without anything to do', 'listIntL(1, 2); listIntLEach();', 'say what to do with each item'),
+        ('Each with a number', 'listIntL(1, 2); listIntLEach(5) { }', 'Each takes a name and a block'),
+        ('Each with untilMax', 'listIntL(1, 2); listIntLEach() untilMax(3) { }', 'does not take untilMax'),
         ("each printed on text", "stringA = \"a\"; stringAEach(printLine);", "Each works on lists"),
         ("print nothing", "print;", "print needs a value"),
         ("printLine an assignment", "loop(1, 2) { printLine this = 1; }", "printLine shows one value"),
@@ -598,11 +610,13 @@ with tempfile.TemporaryDirectory() as d:
          "Rex!\nTom!\n610\nsmall\nbig\n11\n12\n1\n")
     both("each call", 'function shout(stringText, stringOut) { stringOut = stringText + "!"; }\nfunction withdraw(intA, intB, intOut) { intOut = intA - intB; }\nfunction isBig(intA, boolOut) { boolOut = intAOver(10); }\nmodel pet { stringName; function label(stringOut) { stringOut = "pet " + petSelf.stringName; } }\nlistStringNames("Ann", "Bob");\nlistStringNamesEach(Shout, printLine);\nlistStringNamesEach(Shout, listStringLoud); printLine listStringLoud;\nlistStringNamesEach(Shout()Shout(), print); printLine;\nlistStringNamesEach(Length, listIntSizes); printLine listIntSizes;\nlistStringNamesEach(Shout, this); printLine listStringNames;\nlistIntPrices(5, 12, 20); listIntPricesEach(Withdraw(3), listIntCheaper); printLine listIntCheaper;\nlistIntPricesEach(Withdraw(3)Withdraw(1), printLine); listIntPricesEach(IsBig, listBoolBig); printLine listBoolBig;\npetA("Rex"); listPetAll(petA); listPetAllEach(Label, printLine);\nintOff = 2; loop(1, 2) { listIntPricesEach(Withdraw(intOff), this); } printLine listIntPrices;\n',
          'Ann!\nBob!\n[Ann!, Bob!]\nAnn!!Bob!!\n[3, 3]\n[Ann!, Bob!]\n[2, 9, 17]\n1\n8\n16\n[false, true, true]\npet Rex\n[1, 8, 16]\n')
+    both("each lambda and range", 'function shout(stringText, stringOut) { stringOut = stringText + "!"; }\nfunction withdraw(intA, intB, intOut) { intOut = intA - intB; }\nfunction dear(listIntItems, listIntOut) { listIntItemsEach(intI => intI * 100, listIntOut); }\nmodel pet { stringName; listIntToys; }\nlistIntPrices(5, 12, 20, 31);\nlistIntPricesEach(intP => intP * 2, listIntDouble); printLine listIntDouble;\nlistIntPricesEach(intP => intP + 1, this); printLine listIntPrices;\nlistIntPricesEach(intP => intP + 0.5, listDoubleHalf); printLine listDoubleHalf;\nlistIntPricesEach(intP => intP * 2, printLine);\nlistIntPricesEach(intP => printLine intP);\nlistIntPricesEach(intP => intPWithdraw(1, intX => print intX)); printLine;\nlistIntPricesEach(end, 0, -1) { print this; print " "; } printLine;\nlistIntPricesEach(end, 0, -1, intP) { print intP; print " "; } printLine;\nlistIntPricesEach(1, 2, 1, printLine);\nlistIntPricesEach(1, end, 2, intP => 0, this); printLine listIntPrices;\nlistIntPricesEach(0, end, 2, Withdraw(1), listIntOdd); printLine listIntOdd;\nintFirst = 1; intStep = 1; listIntPricesEach(intFirst, intFirst + 1, intStep, print this * 10); printLine;\nlistIntCopy; listIntPricesEach(intP => listIntCopyAdd(intP + 1)); printLine listIntCopy;\nlistIntPricesDear(listIntPrices); printLine listIntPrices;\nloop(1, 2, intRow) { listIntCopyEach(intP => intP * intRow, print); } printLine;\npetA("Rex"); petA.listIntToysAdd(4); petA.listIntToysEach(intT => intT + 1, this); printLine petA.listIntToys;\nlistIntPricesEach(intP => if(intPOver(5), "dear")Else("cheap"), listStringL); printLine listStringL;\nlistIntNone; listIntNoneEach(end, 0, -1, printLine); listIntNoneEach(intP => intP, listIntCopy); printLine listIntCopy;\n',
+         '[10, 24, 40, 62]\n[6, 13, 21, 32]\n[6.5, 13.5, 21.5, 32.5]\n12\n26\n42\n64\n6\n13\n21\n32\n5122031\n32 21 13 6 \n32 21 13 6 \n13\n21\n[6, 0, 21, 0]\n[5, 20]\n0210\n[7, 1, 22, 1]\n[600, 0, 2100, 0]\n71221142442\n[5]\n[dear, cheap, dear, cheap]\n[]\n')
     both("each printed", 'model pet { stringName; } petA("Rex"); listPetAll(petA); listPetAllEach(printLine); listDoubleD(1, 2.5); '
-         'listDoubleDFor(end, 0, -1); listDoubleDEach(print); printLine; loop(1, 2) { listDoubleDEach(print); printLine this; } '
+         'listDoubleDEach(end, 0, -1, print); printLine; loop(1, 2) { listDoubleDEach(end, 0, -1, print); printLine this; } '
          'listIntNone; listIntNoneEach(printLine);', "Pet(Name=Rex)\n2.51\n2.511\n2.512\n")
     both("print and printLine", 'loop(1, 3) { print this; if(thisUnder(3)) { print ", "; } } printLine; print 0.5; print true; '
-         'listIntL(1, 2); print listIntL; printLine "end"; printLine; listIntLFor(print this); printLine "";',
+         'listIntL(1, 2); print listIntL; printLine "end"; printLine; listIntLEach(print); printLine "";',
          "1, 2, 3\n0.5true[1, 2]end\n\n12\n")
     both("block comments", "/* one\n two // x\n*/ intA /* in */ = 1 /**/ + 2; // y /* z\nprintLine intA; /* end */", "3\n")
     both("comment marks in text", 'stringA = "/* a */ // b"; printLine stringA;', "/* a */ // b\n")

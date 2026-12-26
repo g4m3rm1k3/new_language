@@ -32,8 +32,6 @@ ACTION_RULES = {
     **dict.fromkeys(("AtLeast", "AtMost", "Atan2"), ActionRule((2,))),
     **dict.fromkeys(("Abs", "Sqrt", "Sin", "Cos", "Tan", "Floor", "Ceiling", "Round"), ActionRule((1,))),
     "Or": ActionRule((2,)),
-    "For": ActionRule((1, 2, 3), ("list",)),
-    "ForUpdate": ActionRule((1,), ("list",)),
 }
 
 
@@ -78,7 +76,7 @@ def check_answer(ref: Ref, args: list[Node], functions: Functions) -> None:
 
 def destinations(ref: Ref, args: list[Node]) -> list[Ref]:
     """The variables a call writes its answers to: its last value, or last two for DivMod."""
-    if ref.action in ("Read", "Add", "ForUpdate", *BLOCK_ACTIONS) or ref.action == "For" and len(args) != 2:
+    if ref.action in ("Read", "Add", *BLOCK_ACTIONS):
         return []
     last = args[-2:] if ref.action == "DivMod" else args[-1:]
     return [node[1] for node in last] if all(node[0] == "ref" for node in last) else []
@@ -231,13 +229,17 @@ def uses(node: object, read: set[str], written: list[Ref]) -> None:
                 elif ref.action != "Read":
                     read.add(ref.key)
                 if ref.action == "Each":
-                    args = []               # only names the item
+                    args = args[1:]         # the first only names the item
                 else:
                     args = args[:len(args) - len(destinations(ref, args))]      # an answer may be ignored
             elif args is not None or node[3] is not None:
                 written.append(ref)
             uses(args, read, written)
             uses(list(node[3:]), read, written)
+        elif kind == "map":
+            _, ref, _, value, _, span, _ = node      # the answers may be ignored
+            read.add(ref.key)
+            uses([value, span or []], read, written)
         elif kind == "count":
             uses(list(node[2:]), read, written)
         elif kind == "lambda":
@@ -253,6 +255,8 @@ def always_sets(statements: Block, key: str) -> bool:
         while s[0] == "bind":
             s = s[3]
         if s[0] == "return" or s[0] == "change" and s[1].key == key and not s[1].field:
+            return True
+        if s[0] == "map" and s[4] and s[4][0] == "ref" and s[4][1].key == key and not s[4][1].field:
             return True
         if s[0] == "stmt":
             _, ref, args, value, _, block = s

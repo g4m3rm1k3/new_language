@@ -106,6 +106,8 @@ def show_list(items):
 
 def indexes(count, bounds):
     start, end, step = bounds
+    if step == 0:
+        raise ValueError("the step cannot be 0")
     if count == 0:
         return []
     start = count - 1 if start == -1 else start
@@ -180,7 +182,6 @@ def prompt(code: str) -> str: return f'print({code}, end="", flush=True)'
 def handler(name: str) -> str: return f"def {name}(*_):"
 def shared(names: list[str]) -> str: return "nonlocal " + ", ".join(names)
 def from_library(code: str, kind: str) -> Value: return f"from_library({code}, {KINDS[kind].__name__})"
-def declare_range(name: str) -> str: return f"{name}_range = (0, -1, 1)"
 def local(name: str, code: str) -> str: return f"{name} = {code}"
 def assign(name: str, code: str) -> str: return f"{name} = {code}"
 def initialize(name: str, kind: str) -> str:
@@ -192,8 +193,7 @@ def else_if(test: str) -> str: return f"elif {test}:"
 else_ = "else:"
 def until_header(n: str, count: str, test: str) -> str: return f"for tries{n} in range({count}):"
 def until_check(test: str) -> list[str]: return [f"if {test}:", "    break"]
-def loop(i: str, items: str) -> str:
-    bounds = "(0, -1, 1)" if "." in items else f"{items}_range"     # a field has no range of its own
+def loop(i: str, items: str, bounds: str) -> str:
     return f"for {i} in indexes(len({items}), {bounds}):"
 def count(n: str, first: str, last: str) -> str: return f"for i{n} in range({first}, {last} + 1):"
 def count_item(n: str) -> str: return f"i{n}"

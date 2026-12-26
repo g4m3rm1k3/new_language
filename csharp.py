@@ -19,7 +19,7 @@ static class Rt
         if (count == 0) return result;
         long start = r.Start == -1 ? count - 1 : r.Start;
         long end = r.End == -1 ? count - 1 : r.End;
-        if (r.Step == 0) throw new Exception("step must not be 0");
+        if (r.Step == 0) throw new Exception("the step cannot be 0");
         for (long i = start; r.Step > 0 ? i <= end : i >= end; i += r.Step)
         {
             if (i < 0 || i >= count) throw new Exception("range goes outside the list");
@@ -165,7 +165,6 @@ def model(name: str, fields: Fields, api: Any, library: bool, methods: dict[str,
 
 
 def prompt(code: str) -> str: return f"Console.Write({code});"
-def declare_range(name: str) -> str: return f"(int Start, int End, int Step) {name}_range = (0, -1, 1);"
 def local(name: str, code: str) -> str: return f"var {name} = {code};"
 def assign(name: str, code: str) -> str: return f"{name} = {code};"
 def initialize(name: str, kind: str) -> str:
@@ -178,8 +177,7 @@ else_ = "else"
 def until_header(n: str, count: str, test: str) -> str:
     return f"for (int tries{n} = 0, max{n} = {count}; tries{n} < max{n} && !({test}); tries{n}++)"
 def until_check(test: str) -> list[str]: return []
-def loop(i: str, items: str) -> str:
-    bounds = "(0, -1, 1)" if "." in items else f"{items}_range"     # a field has no range of its own
+def loop(i: str, items: str, bounds: str) -> str:
     return f"foreach (var {i} in Rt.Indexes({items}.Count, {bounds}))"
 def count(n: str, first: str, last: str) -> str:
     return f"for (long i{n} = {first}, last{n} = {last}; i{n} <= last{n}; i{n}++)"

@@ -939,7 +939,7 @@ stringLine("You are ", +if(intAgeOver(17), "an adult")Else("a child"));
 printLine stringLine;
 printLine intAgeTicket();
 listIntAges(5, 18, 40);
-listIntAgesFor(intA => if(intAOver(17), intA)Else(0), listIntAdults);
+listIntAgesEach(intA => if(intAOver(17), intA)Else(0), listIntAdults);
 printLine listIntAdults;
 ```
 
@@ -1279,40 +1279,61 @@ different
 
 ### Making a new list
 
-`For` runs a lambda on each item. The last place is the new list.
+A lambda is a small function without a name: `intP => intP * 2` takes an item, called `intP`,
+and gives back twice as much. The last place says where the answers go.
 
 ```nl
 listIntPrices(5, 12, 20);
-listIntPricesFor(intP => intP * 2, listIntDouble);
+listIntPricesEach(intP => intP * 2, listIntDouble);
 printLine listIntDouble;
-listIntPricesFor(intP => if(intPOver(10), "dear")Else("cheap"), listStringLabels);
+listIntPricesEach(intP => if(intPOver(10), "dear")Else("cheap"), listStringLabels);
 printLine listStringLabels;
+listIntPricesEach(intP => intP * 2, printLine);
 ```
 
 ```text
 [10, 24, 40]
 [cheap, dear, dear]
+10
+24
+40
+```
+
+```nl
+listIntPrices(5, 12, 20);
+listIntPricesEach(intP => intP * 2);
+```
+
+```text
+error: line 2: say where the answers go, as in Each(intP => ..., printLine) or Each(intP => ..., listIntNew)
+```
+
+Inside a lambda, use its own name, not `this`.
+
+```nl
+listIntPrices(5, 12, 20);
+listIntPricesEach(intP => this * 2, listIntDouble);
+```
+
+```text
+error: line 2: 'this' is unclear here; use intP, the lambda's own name
 ```
 
 ### Changing every item
 
+With `this` in the last place, the answers go back into the same list.
+
 ```nl
 listIntPrices(5, 12, 20);
-listIntPricesForUpdate(intP => intP + 1);
-printLine listIntPrices;
-listIntPricesFor(this(*2));
-printLine listIntPrices;
-listIntPricesFor(this = 0);
+listIntPricesEach(intP => intP + 1, this);
 printLine listIntPrices;
 ```
 
 ```text
 [6, 13, 21]
-[12, 26, 42]
-[0, 0, 0]
 ```
 
-Changing `this` inside `Each` changes a copy, not the list.
+Changing `this` inside a block changes a copy, not the list.
 
 ```nl
 listIntPrices(5, 12);
@@ -1328,44 +1349,79 @@ printLine listIntPrices;
 
 ### Doing one thing for each item
 
+A lambda can also do something. Then there is no answer to put anywhere.
+
 ```nl
 listIntPrices(5, 12);
-listIntPricesFor(printLine this);
-listIntPricesFor(intTotal(+this));
+intTotal = 0;
+listIntPricesEach(intP => intTotal(+intP));
 printLine intTotal;
-listIntPricesFor(listIntCopyAdd(this + 1));
+listIntCopy;
+listIntPricesEach(intP => listIntCopyAdd(intP + 1));
 printLine listIntCopy;
 ```
 
 ```text
-5
-12
 17
 [6, 13]
 ```
 
 ### Part of a list, or backwards
 
-`For(first, last, step)` picks which items later loops visit. Counting starts at 0, and
-`end` is the last one. It stays that way until you change it.
+Start with the first position, the last one and the step. Counting starts at 0, and `end`
+is the last item. It works with every kind of `Each`.
 
 ```nl
 listIntPrices(5, 12, 20, 31);
-listIntPricesFor(1, 2, 1);
-listIntPricesFor(printLine this);
-listIntPricesFor(end, 0, -1);
-listIntPricesEach() { print this; print " "; }
+listIntPricesEach(1, 2, 1, printLine);
+listIntPricesEach(end, 0, -1) { print this; print " "; }
 printLine;
-listIntPricesFor(0, end, 1);
-listIntPricesEach() { print this; print " "; }
+listIntPricesEach(end, 0, -1, intPrice) { print intPrice; print " "; }
 printLine;
+listIntPricesEach(0, end, 2, intP => intP * 10, listIntEveryOther);
+printLine listIntEveryOther;
+listIntPricesEach(0, 1, 1, intP => 0, this);
+printLine listIntPrices;
 ```
 
 ```text
 12
 20
 31 20 12 5 
-5 12 20 31 
+31 20 12 5 
+[50, 200]
+[0, 0, 20, 31]
+```
+
+```nl
+listIntPrices(5, 12);
+listIntPricesEach(0, 5, 1, printLine);
+```
+
+```text
+stops: line 2: range goes outside listIntPrices
+```
+
+```nl
+listIntPrices(5, 12);
+listIntPricesEach(0, 1) { printLine this; }
+```
+
+```text
+error: line 2: a range is first, last and step, as in Each(end, 0, -1)
+```
+
+### One word for every loop over a list
+
+Earlier versions also had `For` and `ForUpdate`.
+
+```nl
+listIntPrices(5, 12);
+listIntPricesForUpdate(intP => intP + 1);
+```
+
+```text
+error: line 2: write listIntPricesEach(...) instead of ForUpdate
 ```
 
 ## 13. Functions
@@ -1870,7 +1926,7 @@ petRex("Rex", 3);
 petTom("Tom", 5);
 listPetAll(petRex, petTom);
 listPetAllEach() { printLine this.stringName; }
-listPetAllFor(petOne => petOne.intAge, listIntAges);
+listPetAllEach(petOne => petOne.intAge, listIntAges);
 printLine listIntAges;
 ```
 

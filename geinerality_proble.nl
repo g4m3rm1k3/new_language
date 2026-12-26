@@ -112,9 +112,9 @@ printLine intItems;                         // 4
 listIntPricesBigItems(intBigTotal);
 printLine intBigTotal;                      // 3700
 
-listIntPricesFor(intP => intP * 2, listIntDoubled);
+listIntPricesEach(intP => intP * 2, listIntDoubled);
 printLine listIntDoubled;                   // [900, 2400, 600, 5000]
-listIntPricesForUpdate(intP => intP + 50);
+listIntPricesEach(intP => intP + 50, this);
 listIntPricesSum(intSubtotal);
 printLine intSubtotal;                      // 4650
 

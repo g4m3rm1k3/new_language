@@ -274,7 +274,7 @@ writing files. See [resolution rules](specification/semantics.md).
 | `Length`, `Sum`, `Max` | Measure text or a list, total a list or find its maximum |
 | `DivMod`, `Abs`, `AtLeast`, `AtMost` | Divide with a remainder, drop the sign, keep within a limit |
 | `Sqrt`, `Round`, `Floor`, `Ceiling`, `Sin`, `Cos`, `Tan`, `Atan2`, `Near` | Work with doubles |
-| `Each`, `For`, `ForUpdate` | Iterate, select a range, copy or update items |
+| `Each` | Do something with every item, or make a new list |
 
 ```nl
 listIntPrices(5, 12, 20);
@@ -283,9 +283,10 @@ listIntPricesEach(intPrice) {
         printLine intPrice;
     }
 }
-listIntPricesFor(0, end, 1);       // inclusive start, stop and step
-listIntPricesFor(intP => intP * 2, listIntCopy);
-listIntPricesForUpdate(intP => intP + 1);
+listIntPricesEach(printLine);                      // print every item
+listIntPricesEach(intP => intP * 2, listIntCopy);  // a new list
+listIntPricesEach(intP => intP + 1, this);         // change the same list
+listIntPricesEach(end, 0, -1, printLine);          // backwards: first, last and step
 ```
 
 Use `loop` to count. Both ends are included, and `this` is the current number:
@@ -301,8 +302,8 @@ Put steps in parentheses to test a calculation. They run left to right, so
 and then compares. `intAge` itself does not change. Without steps, write
 `if(intAgeEquals(5))`. See [FizzBuzz](examples/fizzbuzz.nl).
 
-A range stays active until changed. Use `For(end, 0, -1)` for reverse order.
-In `For` and `Each`, `this` is the current item.
+In an `Each` block, `this` is the current item. A range counts from 0 and includes both
+ends. It applies to that line only.
 `stringAnswerEquals("quit") untilMax(3) { ... }` checks before each iteration
 and runs the body at most three times.
 

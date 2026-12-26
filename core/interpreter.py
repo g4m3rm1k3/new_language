@@ -40,7 +40,6 @@ class Interpreter:
         # globals and top-level py variables, which handlers can see; then the program
         self.scopes = [{r.key: r.base_default() for r in global_refs}, {}]
         self.global_keys = set(self.scopes[0])
-        self.ranges: dict[tuple[int, str], Any] = {}
 
     def find(self, key: str) -> dict[str, Value] | None:
         for scope in reversed(self.scopes):
@@ -114,7 +113,7 @@ class Interpreter:
             return self.get(node[1])
         if kind == "this":
             if this is None:
-                raise LangError("'this' only works inside For")
+                raise LangError("'this' only works inside a loop")
             return self.get(this) if isinstance(this, Ref) else this[0]
         if kind == "ext":
             return self.external(node, this)
@@ -215,7 +214,7 @@ class Interpreter:
             self.scopes[-1][s[1].key] = None
         elif s[0] == "setthis":
             if this is None:
-                raise LangError("'this' only works inside For")
+                raise LangError("'this' only works inside a loop")
             value = checked(self.eval(s[1], this))
             if isinstance(this, Ref):
                 self.put(this, value)
@@ -231,6 +230,8 @@ class Interpreter:
             self.count(s, this)
         elif s[0] == "change":
             self.change(s, this)
+        elif s[0] == "map":
+            self.mapped(s, this)
         elif s[0] == "bind":
             _, ref, node, then = s
             self.scopes[-1][ref.key] = self.fit(self.wanted(node, ref.type, this), ref.type)
@@ -395,7 +396,7 @@ class Interpreter:
             raise LangError(f"line {ref.line}: Each does not take untilMax")
         item = args[0][1]
         items = self.get(ref)
-        for i in self.indexes(ref, items):
+        for i in self.indexes(ref, items, args[1:], this):
             self.scopes.append({item.key: own(items[i])})
             try:
                 self.run(block, item)
@@ -407,13 +408,16 @@ class Interpreter:
             raise LangError(f"expected a {kind}, got {display(value)}")
         return own(value)
 
-    def indexes(self, ref: Ref, items: list[Any]) -> list[int]:
-        scope_id = (id(self.find(ref.key)), ref.path)
-        start, stop, step = self.ranges.get(scope_id, [0, None, 1])
+    def indexes(self, ref: Ref, items: list[Any], span: list[Node] | None, this: Any) -> list[int]:
+        """The positions a loop visits. end and -1 are the last one."""
+        if not span:
+            return list(range(len(items)))
+        first, final, step = (-1 if n == ("end",) else self.number(n, this) for n in span)
+        if step == 0:
+            raise LangError(f"line {ref.line}: the step cannot be 0")
         last = len(items) - 1
-        start = last if start in (None, -1) else start
-        stop = last if stop in (None, -1) else stop
-        out = list(range(start, stop + (1 if step > 0 else -1), step)) if items else []
+        first, final = last if first == -1 else first, last if final == -1 else final
+        out = list(range(first, final + (1 if step > 0 else -1), step)) if items else []
         if any(i < 0 or i > last for i in out):
             raise LangError(f"line {ref.line}: range goes outside {ref.key}")
         return out
@@ -554,61 +558,25 @@ class Interpreter:
             if self.find(ref.key) is None:
                 self.put(ref, [])
             self.get(ref).append(added)
-        else:
-            self.loop(ref, args, this)
 
-    def loop(self, ref: Ref, args: list[Node], this: Any) -> None:
-        line = ref.line
+    def mapped(self, node: Node, this: Any) -> None:
+        """Each(function or lambda, where the answers go)."""
+        _, ref, item, value, out, span, _ = node
         items = self.get(ref)
-        scope_id = (id(self.find(ref.key)), ref.path)
-
-        # Three values: remember the range (start, end, step).
-        if ref.action == "For" and len(args) == 3:
-            if ref.field:
-                raise LangError(f"line {line}: copy {ref.path} to a list variable before giving it a range")
-            bounds = [None if n == ("end",) else self.number(n, this) for n in args]
-            if not bounds[2]:
-                raise LangError(f"line {line}: step must be a number other than 0")
-            self.ranges[scope_id] = bounds
-            return
-
-        indexes = self.indexes(ref, items)
-        body = args[0]
-        out = None
-        if len(args) == 2:
-            out = self.target(args[1], line)
-            if body[0] != "lambda" or not is_list(out.type):
-                raise LangError(f"line {line}: use For(lambda, resultList)")
-        elif body[0] == "lambda" and ref.action != "ForUpdate":
-            raise LangError(f"line {line}: name a result list, or use ForUpdate")
-        results, kind = [], element(ref.type)
-
-        for i in indexes:
-            current = [own(items[i]), kind]
-            if body[0] == "lambda":
-                _, param, expr = body
-                if param.type != kind:
-                    raise LangError(f"line {line}: the lambda's input must be a plain {kind}")
-                self.scopes.append({param.key: current[0]})
-                try:
-                    results.append(self.fit(checked(self.wanted(expr, element(out.type) if out else kind, None)),
-                                            element(out.type) if out else kind))
-                finally:
-                    self.scopes.pop()
-                if out is None:
-                    current[0] = results[-1]
-            elif body[0] == "print":
-                print(display(self.eval(body[1], current)), end="\n" if body[3] else "")
-            elif body[0] == "setthis":
-                current[0] = self.fit(checked(self.wanted(body[1], kind, current)), kind)
-            elif body[0] == "call":
-                self.call(body[1], body[2], current)
-            elif body[0] == "change":
-                self.change(body, current)
-            elif body[0] == "bind":
-                self.run([body], current)
+        printed = out is not None and out[0] == "print"
+        kind = element((ref if out is None or printed else out[1]).type)
+        results = [] if out is not None else own(items)
+        for i in self.indexes(ref, items, span, this):
+            self.scopes.append({item.key: own(items[i])})
+            try:
+                answer = self.eval(value, this) if printed else self.fit(checked(self.wanted(value, kind, this)), kind)
+            finally:
+                self.scopes.pop()
+            if printed:
+                print(display(answer), end="\n" if out[1] else "")
+            elif out is None:
+                results[i] = answer
             else:
-                raise LangError(f"line {line}: For does not know what to do with that")
-            items[i] = current[0]
-        if out is not None:
-            self.put(out, results)
+                results.append(answer)
+        if not printed:
+            self.put(ref if out is None else out[1], results)

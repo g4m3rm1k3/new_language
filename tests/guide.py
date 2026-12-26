@@ -89,7 +89,28 @@ def run(folder):
     return len(blocks), wrong
 
 
+def fill(folder):
+    """Write the output under programs that have none yet. Existing output is never replaced."""
+    path = folder / "docs/guide.md"
+
+    def output(block):
+        if block[3] is not None:
+            return block[0]
+        tag, source = block[1].strip(), block[2]
+        typed = tag[6:].split(",") if tag.startswith("input=") else []
+        try:
+            compile_source(source, "python" if tag == "python" else "csharp", folder)
+            shown = captured(lambda: interpret(source, folder), typed, LangError)
+        except LangError as error:
+            shown = f"error: {error}"
+        return f"{block[0]}\n```text\n{shown}\n```\n"
+
+    path.write_text(BLOCK.sub(output, path.read_text(encoding="utf-8")), encoding="utf-8", newline="\n")
+
+
 if __name__ == "__main__":
+    if "--fill" in sys.argv:
+        fill(pathlib.Path(__file__).resolve().parent.parent)
     count, wrong = run(pathlib.Path(__file__).resolve().parent.parent)
     print("\n".join(wrong) or f"all {count} programs in the guide match")
     sys.exit(bool(wrong))

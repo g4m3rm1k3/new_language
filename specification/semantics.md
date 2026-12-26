@@ -36,8 +36,8 @@ Resolve a reference in this order.
    a model member first as a declared method, then as a typed field with an
    optional attached action.
 3. For an undelimited stem, collect every visible action that is a suffix
-   leaving at least one character. Actions comprise `ForUpdate HasValue Equals
-   Length Under Read Over Each For Int Add Sum Max Or DivMod AtLeast AtMost Abs Sqrt
+   leaving at least one character. Actions comprise `HasValue Equals
+   Length Under Read Over Each Int Add Sum Max Or DivMod AtLeast AtMost Abs Sqrt
    Sin Cos Tan Atan2 Floor Ceiling Round Near ToDouble` and top-level
    function names with uppercase initials, including imported names. File-local
    function names are collected before parsing statements. Methods are separate.
@@ -116,7 +116,7 @@ Different enum types cannot be compared even when member names match.
 `listInt`, `listDouble`, `listCustomer`. Every item must have exactly that type.
 A list cannot hold lists or interfaces. Items are
 copied when they enter and leave a list, so changing an item in a loop does not
-change the list. `Each`, `For`, `ForUpdate`, `Add`, `Length` and `Equals`
+change the list. `Each`, `Add`, `Length` and `Equals`
 work on every list. `Sum` and `Max` need a `listInt` or `listDouble`. A list prints as `[Ann, Bob]`.
 
 A model field can be any type except an interface: `pointFrom;`, `listPointPath;`,
@@ -186,7 +186,7 @@ lambda's name exists only inside the lambda, and hides an outer one with that na
 These actions give one answer: `Length Sum Max Or AtLeast AtMost Abs Sqrt Sin Cos Tan
 Atan2 Floor Ceiling Round`. `Or` cannot follow another call, because an answer is never
 null. `DivMod` gives two answers, and `Int` and `ToDouble` may give null, so they need
-named destinations. They may end a chain. `For` with a result list needs its own line.
+named destinations. They may end a chain. `Each` needs its own line.
 
 Functions cannot read globals, interact with Python, print or read input.
 Within a function, define helpers before calling them. Direct recursion and
@@ -273,7 +273,7 @@ coverage. `&` and `|` are reserved and rejected.
 and stays on the line, so any other ending is printed as text: `print this; print ", ";`.
 `printLine;` only ends the line. `print;` is rejected. The value can be any expression:
 `printLine "Fizz";`, `print this;`, `printLine listIntA;`. Both are statements, also allowed
-in `For(printLine this)` and after `=>`. There is no `Print`
+in `Each(printLine this)` and after `=>`. There is no `Print`
 action. A nullable value must be proven with `HasValue` first.
 
 As a statement, parentheses build a number or text from pieces.
@@ -307,17 +307,34 @@ Loop bodies must remain safe on subsequent iterations. `untilMax` tests before
 each pass and runs at most the given count.
 
 Within an item operation `this` denotes the innermost item. Otherwise a number receiver supplies it in a
-function. Prefer explicit names for outer values. `Each` binds a local item.
-`listIntAEach(printLine this + 1);` prints one value for every item, without a block. `Each(printLine)`
-and `Each(print)` print the item itself.
-`listIntAEach(Twice, listIntB);` calls a function or an action with one answer on every item, by
-its capitalized word. Inputs follow in brackets and calls chain, as in `Each(Withdraw(5)Twice(), listIntB)`. The last place takes the answers: a list, `this` for
-the same list, `print` or `printLine`. It is required.
-`ForUpdate` writes items back, as does `For(this(+5))`. `this.intCents` reads a field
-of a model item. `For(lambda, destination)` produces a new list.
-`For(start, stop, step)` sets persistent inclusive bounds on that list variable.
-`end` and index -1 denote the final item. A zero step fails. Reset with
-`For(0, end, 1)`. Copying list values does not copy range settings.
+function. Prefer explicit names for outer values. `this.intCents` reads a field of a model item.
+
+`Each` is the only loop over a list. It takes one of these:
+
+| Write | What it does |
+| --- | --- |
+| `listIntAEach() { }` | Runs the block for every item, as `this` |
+| `listIntAEach(intPrice) { }` | The same, with a name for the item |
+| `listIntAEach(printLine this + 1);` | Prints one value for every item. `Each(printLine)` prints the item |
+| `listIntAEach(Twice, listIntB);` | Calls a function, or an action with one answer, on every item |
+| `listIntAEach(intP => intP * 2, listIntB);` | Works out a value for every item |
+| `listIntAEach(intP => intTotal(+intP));` | Does one thing for every item |
+
+A function or a lambda with a value needs a last place for its answers: a list, `this` for
+the same list, `print` or `printLine`. All answers are worked out before a list is stored,
+so a lambda that reads the same list sees the old values. A function is named by its
+capitalized word, may take more inputs and may chain, as in `Each(Withdraw(5)Twice(), listIntB)`.
+`this` is rejected inside a lambda and inside the inputs of a function here: use names.
+
+Every form may start with a range: `Each(first, last, step, ...)`, as in
+`Each(end, 0, -1) { }` or `Each(1, 3, 1, printLine);`. Positions count from 0 and both ends
+are included. `end` and -1 are the last item. A step of 0 or a position outside the list is
+an error, except that an empty list has no passes. The range applies to that line only.
+With `this` as the destination, items outside the range keep their value. With a new list,
+only the visited items are in it.
+
+In a block, a variable first set inside belongs to the block. Set it before the loop to
+keep it. `For` and `ForUpdate` are gone, and using them names `Each` instead.
 
 ## 5. Targets and diagnostics
 
