@@ -407,6 +407,16 @@ function suggest(source, offset, read = () => "", auto = "") {
       offer(label, `${lead}${name}(${filled})${at.statement ? stop : ""}`, how.use === "test" ? "test" : how.type?.(on.type) ?? "", rank + order,
         { ...more, again: defs.enums[on.type] && how.in?.includes("value") });
     };
+    // An enum can only be compared, so show its choices at once.
+    const choices = defs.enums[on.type] ?? [];
+    if (isTest) choices.forEach((c, i) => {
+      if ("equals".startsWith(want) || c.toLowerCase().startsWith(want))
+        offer(`${owner}Equals(${on.type}.${c})`, `${lead}Equals(${on.type}.${c})`, "test", rank + i / 100, { kind: "choice" });
+    });
+    if (at.statement && owner && !want && choices.length)
+      offer(`${owner}: if for every choice`, choices.map((c, i) =>
+        `${i ? "elseIf" : "if"}(${lead}Equals(${on.type}.${c})) {\n\t\$${i + 1}\n}`).join("\n"),
+        choices.join(", "), rank, { kind: "word", doc: "One block for each choice, so none is forgotten." });
     const checked = !on.empty || code.slice(0, offset).includes(`${on.name}HasValue`);
     const yours = Object.entries(defs.functions).filter(([, f]) => f.on === on.type && (f.empty || checked));
     for (const [name, f] of yours)

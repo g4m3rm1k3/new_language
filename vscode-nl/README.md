@@ -14,7 +14,7 @@ Colours each part of a name separately, in `.nl` files:
 
 Tests are split the same way: `intPriceOver` is `int`, `Price`, `Over`.
 
-From this directory, run `code --install-extension nl-syntax-0.21.0.vsix`, then
+From this directory, run `code --install-extension nl-syntax-0.22.0.vsix`, then
 reload VS Code.
 
 ## Choosing names instead of typing them
@@ -28,6 +28,8 @@ keys and `Enter`. `Ctrl+Space` opens the list again.
 | `NamesE` | `listStringNamesEach` |
 | `Scores` (a new name) | `listStringScores`, `listIntScores`, `stringScores`, and the other types |
 | `if(Wallet` | `intWallet`, and its tests: `intWalletOver`, `intWalletEquals` |
+| `if(Shirt` | `sizeShirtEquals(size.Small)`, `sizeShirtEquals(size.Large)`: every choice of the enum |
+| `Shirt` on a new line | `sizeShirt: if for every choice`, which writes a block for each one |
 | `sizeShirt = Lar` | `size.Large` |
 | `petRex.` | its fields and functions |
 | `intPrice / 2 \|` | `Round`, `Floor`, `Ceiling` and what else fits a double |
