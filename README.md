@@ -452,6 +452,6 @@ Python and C#, and checks invalid programs and expected contract failures.
 | [python_target.py](python_target.py), [csharp.py](csharp.py) | Target syntax and runtime helpers |
 | [core/helpers.py](core/helpers.py) | Keeping only the runtime helpers a program uses |
 | [test.py](test.py) | Cross-target and diagnostic tests |
-| [vscode-nl](vscode-nl/README.md) | VS Code colours, autocomplete and running programs |
+| [vscode-nl](vscode-nl/README.md) | VS Code colours, autocomplete, underlined mistakes and running programs |
 | [examples](examples) | Small runnable programs |
 | [specification/proposals.md](specification/proposals.md) | Ideas that are not implemented yet |

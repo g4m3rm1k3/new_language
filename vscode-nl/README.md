@@ -14,7 +14,7 @@ Colours each part of a name separately, in `.nl` files:
 
 Tests are split the same way: `intPriceOver` is `int`, `Price`, `Over`.
 
-From this directory, run `code --install-extension nl-syntax-0.22.0.vsix`, then
+From this directory, run `code --install-extension nl-syntax-0.23.0.vsix`, then
 reload VS Code.
 
 ## Choosing names instead of typing them
@@ -41,6 +41,20 @@ the place: `Sum` needs a list of numbers, and tests only show where a test can g
 Each action comes with an explanation. Window words such as `dropdown`, and Python libraries,
 are not completed yet.
 
+## Mistakes are underlined while you type
+
+About half a second after you stop typing, the checker reads the program as it is on
+screen, saved or not. Hover over the underline to see what to write instead.
+
+| Colour | Means |
+| --- | --- |
+| Red | This is wrong, for example `intHalf = 7 / 2;` without rounding |
+| Yellow | Not finished: a variable is set but not used yet. The program won't run until it is |
+
+Only the first mistake shows. When you fix it, the next one appears. A mistake in an
+imported file is shown on the `using` line. The checker is a program in your folder, so
+it only runs in a folder you trust.
+
 ## Running programs
 
 | Do this | To |
@@ -58,7 +72,8 @@ The extension uses the nearest `namelang.py` in the file's folder or above it. S
 and colours them where they are used as actions. Imported files are read from
 disk, so save them to see new names.
 
-`completion.js` decides what to offer. `node vscode-nl/test.js` checks it, and
+`completion.js` decides what to offer, and `problems.js` asks
+`compiler.py --check --json --stdin` what to underline. `node vscode-nl/test.js` checks both, and
 compiles every offer to make sure the language accepts it.
 
 The actions in the grammar and in `completion.js` must match `ACTIONS` in `core/names.py`. Lists, strings

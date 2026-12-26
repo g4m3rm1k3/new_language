@@ -338,9 +338,9 @@ public sealed partial class MainWindow : Window
     return "\n".join(lines + ["}", ""])
 
 
-def render(path: pathlib.Path) -> tuple[Any, ...]:
+def render(path: pathlib.Path, source: str | None = None) -> tuple[Any, ...]:
     path = Path(path)
-    window = WindowParser(tokenize(path.read_text(encoding="utf-8"), path), path.parent)
+    window = WindowParser(tokenize(path.read_text(encoding="utf-8") if source is None else source, path), path.parent)
     window.window()
     window_code = ""
 

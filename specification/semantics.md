@@ -3,6 +3,7 @@
 Read with [the guide by example](../docs/guide.md), [the grammar](grammar.ebnf) and [conformance cases](../test.py).
 The grammar describes forms. These rules restrict which combinations are legal.
 The reference checker is `python compiler.py --check file.nl --json`.
+With `--stdin` it reads the text from stdin and uses `file.nl` only to find imports.
 It parses and generates in memory without executing the program or writing output.
 It checks the listed targets, or Python when there is no target line.
 `--target csharp` or `--target python` overrides that selection for one check.

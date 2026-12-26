@@ -795,6 +795,22 @@ def is_window(source: str) -> bool:
     return any(a[1] == "using" and b[:2] == ("word", "winui") for a, b in zip(tokens, tokens[1:]))
 
 
+def check_source(source: str, path: pathlib.Path, target: str | None = None) -> None:
+    """Raise the first problem in a program, without writing anything. Its imports are next to path."""
+    if is_window(source):
+        from winui import render
+        if target == "python":
+            raise LangError("WinUI windows require the C# target")
+        render(path, source)
+    elif target:
+        compile_source(source, target, path.parent)
+    else:
+        parser = Parser(tokenize(source), path.parent)
+        parser.program()
+        for each in parser.targets or ["python"]:
+            compile_source(source, each, path.parent)
+
+
 def report_examples(path: pathlib.Path) -> int:
     """Print every example of one file. Imported files check their own when loaded."""
     parser = Parser(tokenize(path.read_text(encoding="utf-8"), path), path.parent)
@@ -832,21 +848,12 @@ if __name__ == "__main__":
             cli.add_argument("--check", type=pathlib.Path, required=True, metavar="SOURCE")
             cli.add_argument("--target", choices=TARGETS)
             cli.add_argument("--json", action="store_true")
+            cli.add_argument("--stdin", action="store_true", help="read the program from stdin, as if it were SOURCE")
             options = cli.parse_args()
             path = options.check
-            source = path.read_text(encoding="utf-8")
-            if is_window(source):
-                from winui import render
-                if options.target == "python":
-                    raise LangError("WinUI windows require the C# target")
-                render(path)
-            elif options.target:
-                compile_source(source, options.target, path.parent)
-            else:
-                parser = Parser(tokenize(source), path.parent)
-                parser.program()
-                for target in parser.targets or ["python"]:
-                    compile_source(source, target, path.parent)
+            source = sys.stdin.buffer.read().decode("utf-8").replace("\r\n", "\n") if options.stdin else \
+                path.read_text(encoding="utf-8")
+            check_source(source, path, options.target)
             print(json.dumps({"ok": True, "diagnostics": []}) if "--json" in sys.argv else "ok")
         elif len(sys.argv) == 3 and sys.argv[1] == "--examples":
             sys.exit(1 if report_examples(pathlib.Path(sys.argv[2])) else 0)

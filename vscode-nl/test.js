@@ -1,5 +1,5 @@
 "use strict";
-// Checks autocomplete: node vscode-nl/test.js
+// Checks autocomplete and underlines: node vscode-nl/test.js
 // Each place is a line with | where the cursor is, and ¦ for a | in the program. The first offers must be the ones
 // listed, and every offer must give a program the compiler accepts.
 const { spawnSync } = require("child_process");
@@ -85,6 +85,13 @@ const PLACES = [
   ["printLine \"a\" + stringFriend ¦ |;", ["Length", "Shout"]],
   ["printLine \"a\" + stringFriend ¦ Shout ¦ |;", ["Length", "Shout"]],
   ["intHalf = intWallet * 2 / 3 ¦ F|; printLine intHalf;", ["Floor"]],
+  ["function half(intPart, intOut) { intOut = 1; } Part|", ["stringPart"], ["intPart"]],
+  ["function half(intPart, intOut) {\nexample half(1) = 1;\nPart|", ["stringPart"], ["intPart"]],
+  ["intNew = |; printLine intNew;", ["intWallet"], ["intNew", "sizeShirt", "stringFriend", "listIntPrices"]],
+  ["intNew = Shirt|;", [], ["sizeShirt"]],
+  ["doubleNew = |; printLine doubleNew;", ["doubleLength", "intWallet"], ["sizeShirt"]],
+  ["sizeNew = |; printLine sizeNew;", ["size.Small", "size.Large", "sizeShirt"], ["intWallet", "sizeNew"]],
+  ["sizeShirt = |;", ["size.Small", "size.Large", "sizeShirt"], ["intWallet"]],
   ["// Nam|", []],
   ['printLine "Nam|";', []],
   ['printLine "a"; printLine Nam|;', ["listStringNames"]],
@@ -141,5 +148,35 @@ const [errors, builtin] = JSON.parse(run.stdout);
 errors.forEach((e, i) => e && fail(`${programs[i].line} -> ${programs[i].label}: ${e}`));
 for (const name of builtin) if (!ACTIONS[name]) fail(`${name} is an action, but autocomplete does not know it`);
 for (const name of Object.keys(ACTIONS)) if (!builtin.includes(name)) fail(`autocomplete offers ${name}, which is not an action`);
-console.log(`${PLACES.length} places, ${programs.length} offers compiled, ${failed} failed`);
-process.exit(failed ? 1 : 0);
+
+// [the program, the text underlined, part of the message]
+const { check, place } = require("./problems");
+const PROBLEMS = [
+  ["intA = 5\nprintLine intA;", "5", "end this line with ;"],
+  ["intA = 5 // five\nprintLine intA;", "5", "end this line with ;"],
+  ["intTotal = 5;\nprintLine intTotl;", "intTotl", "does not exist here"],
+  ["intTotal = 5;", "intTotal", "set but never used"],
+  ["intHalf = 7 / 2;\nprintLine intHalf;", "intHalf", "say how to round"],
+  ["printLine \"😀\"; intA(/2);", null, "intA"],
+  ["intA = 5;\r\nprintLine intA | Abs;", "Abs", "as in intAAbs()"],
+  ["intAge = 5;\n  if(intAgeWithin(9, 2)) { printLine 1; }", "intAgeWithin", "Within(2, 9)"],
+  ["function", null, ""],
+  ["using lists;\nlistIntA(1);\nprintLine listIntA;", undefined],
+  ["printLine 1;", undefined],
+  ["target csharp;\nusing winui;\nwindow half {\n", null, ""]
+];
+const file = path.join(root, "unsaved.nl"); // never written: the checker reads the text it is given
+Promise.all(PROBLEMS.map(async ([source, under, part]) => {
+  const problem = await check(process.env.PYTHON || "python", root, file, source).done;
+  if (under === undefined) return problem === null || fail(`${source} should have no problem: ${JSON.stringify(problem)}`);
+  if (!problem) return fail(`${source} should have a problem, got ${problem}`);
+  const { line, from, to, message } = place(problem, source, file);
+  const text = source.split(/\r?\n/)[line].slice(from, to);
+  if (under !== null && text !== under || !message.includes(part) || /^line \d/.test(message))
+    fail(`${JSON.stringify(source)}\n     underlined ${JSON.stringify(text)}: ${message}`);
+})).then(() => {
+  const imported = place({ file: path.join(root, "lists.nl"), line: 3, message: "line 3: wrong" }, "intA = 1;\nusing lists;", file);
+  if (imported.line !== 1 || imported.message !== "lists.nl, line 3: wrong") fail(`imported file: ${JSON.stringify(imported)}`);
+  console.log(`${PLACES.length} places, ${programs.length} offers compiled, ${PROBLEMS.length + 1} underlines, ${failed} failed`);
+  process.exit(failed ? 1 : 0);
+});

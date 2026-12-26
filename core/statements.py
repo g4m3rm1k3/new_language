@@ -62,16 +62,19 @@ class StatementParser:
                 self.actions.append(word)
 
     def peek(self, ahead: int = 0) -> str:
-        return self.t[self.i + ahead][1]
+        return self.t[min(self.i + ahead, len(self.t) - 1)][1]
 
     def next(self) -> Token:
-        tok = self.t[self.i]
-        self.i += 1
+        tok = self.t[min(self.i, len(self.t) - 1)]      # the end of the file stays the end
+        self.i = min(self.i + 1, len(self.t) - 1)
         return tok
 
     def expect(self, text: str) -> None:
+        before = self.t[self.i - 1][2] if self.i else 0
         kind, got, line = self.next()
         if got != text:
+            if text == ";" and before and (line > before or kind == "eof"):
+                raise LangError(f"line {before}: end this line with ;", token=before)
             raise LangError(f"line {line}: expected '{text}' but found '{got or 'end of file'}'", token=line)
 
     def external(self, word: str, line: int) -> Node | None:

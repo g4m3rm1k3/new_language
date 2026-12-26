@@ -5,6 +5,7 @@
 const fs = require("fs");
 const path = require("path");
 const { suggest, definitions } = require("./completion");
+const problems = require("./problems");
 
 // Blank out comments and strings, keeping every offset.
 const mask = text =>
@@ -128,7 +129,8 @@ function completions(vscode) {
       const range = new vscode.Range(document.positionAt(start), position);
       const typed = source.slice(start, offset);
       const ordered = [...items].sort((a, b) => a.rank - b.rank).map((offer, i) => {
-        const item = new vscode.CompletionItem(offer.label, vscode.CompletionItemKind[kinds[offer.kind]]);
+        const item = new vscode.CompletionItem(
+          offer.kind === "new" ? { label: offer.label, description: "new" } : offer.label, vscode.CompletionItemKind[kinds[offer.kind]]);
         item.insertText = new vscode.SnippetString(offer.insert);
         item.detail = offer.detail;
         item.range = range;
@@ -144,6 +146,53 @@ function completions(vscode) {
       return new vscode.CompletionList(ordered, true); // ask again after every letter
     }
   };
+}
+
+/** Underline the first problem of each open NL file, a moment after typing stops. */
+function underlines(vscode, context) {
+  const shown = vscode.languages.createDiagnosticCollection("nl");
+  const waiting = new Map(), checking = new Map(); // by file
+  const forget = document => {
+    const key = document.uri.toString();
+    clearTimeout(waiting.get(key));
+    checking.get(key)?.stop();
+    waiting.delete(key);
+    checking.delete(key);
+  };
+  const check = async document => {
+    const key = document.uri.toString(), file = document.uri.fsPath, version = document.version;
+    const tools = toolFolder(file, (vscode.workspace.workspaceFolders ?? []).map(f => f.uri.fsPath));
+    if (!tools) return;
+    const python = vscode.workspace.getConfiguration("nl").get("python") || "python";
+    const source = document.getText();
+    const running = problems.check(python, tools, file, source);
+    checking.set(key, running);
+    const problem = await running.done;
+    if (checking.get(key) !== running) return; // a newer check has started
+    checking.delete(key);
+    if (document.isClosed || document.version !== version || problem === undefined) return;
+    if (!problem) return shown.delete(document.uri);
+    const { line, from, to, message, unfinished } = problems.place(problem, source, file);
+    const found = new vscode.Diagnostic(new vscode.Range(line, from, line, to), message,
+      unfinished ? vscode.DiagnosticSeverity.Warning : vscode.DiagnosticSeverity.Error);
+    found.source = "NL";
+    found.code = problem.code;
+    shown.set(document.uri, [found]);
+  };
+  const soon = (document, wait) => {
+    // The checker is a program in the folder, so it only runs in a trusted one.
+    if (document.languageId !== "nl" || document.uri.scheme !== "file" || !vscode.workspace.isTrusted) return;
+    forget(document);
+    waiting.set(document.uri.toString(), setTimeout(() => check(document), wait));
+  };
+  const all = () => vscode.workspace.textDocuments.forEach(document => soon(document, 0));
+  context.subscriptions.push(shown,
+    vscode.workspace.onDidOpenTextDocument(document => soon(document, 0)),
+    vscode.workspace.onDidChangeTextDocument(e => { if (e.contentChanges.length) soon(e.document, 300); }),
+    vscode.workspace.onDidSaveTextDocument(document => { if (document.languageId === "nl") all(); }), // others may import it
+    vscode.workspace.onDidCloseTextDocument(document => { forget(document); shown.delete(document.uri); }),
+    vscode.workspace.onDidGrantWorkspaceTrust(all));
+  all();
 }
 
 function activate(context) {
@@ -163,6 +212,7 @@ function activate(context) {
       return builder.build();
     }
   };
+  underlines(vscode, context);
   context.subscriptions.push(
     vscode.commands.registerCommand("nl.run", () => run(vscode, false)),
     vscode.commands.registerCommand("nl.examples", () => run(vscode, true)),
@@ -171,4 +221,4 @@ function activate(context) {
     vscode.languages.registerDocumentSemanticTokensProvider({ language: "nl" }, provider, legend));
 }
 
-module.exports = { activate, completions, functionNames, methodNames, userActions, toolFolder, runArguments };
+module.exports = { activate, completions, underlines, functionNames, methodNames, userActions, toolFolder, runArguments };

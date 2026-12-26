@@ -1,8 +1,8 @@
 {
   "name": "nl-syntax",
   "displayName": "NL Language",
-  "description": "Highlights, completes and runs .nl files.",
-  "version": "0.22.0",
+  "description": "Highlights, completes, checks and runs .nl files.",
+  "version": "0.23.0",
   "publisher": "local",
   "private": true,
   "engines": {
@@ -223,6 +223,7 @@
   "files": [
     "extension.js",
     "completion.js",
+    "problems.js",
     "language-configuration.json",
     "syntaxes",
     "README.md"
@@ -230,7 +231,7 @@
   "capabilities": {
     "untrustedWorkspaces": {
       "supported": "limited",
-      "description": "Running programs needs a trusted folder. Highlighting always works."
+      "description": "Running and checking programs needs a trusted folder. Highlighting always works."
     }
   }
 }

@@ -72,6 +72,14 @@ function closing(code, open) {
   return code.length;
 }
 
+/** The end of a { } block. One still missing its } ends at the next definition at the start of a line. */
+function bodyEnd(code, open) {
+  const end = closing(code, open);
+  if (end < code.length) return end;
+  const next = code.slice(open).search(/\n(?:function|model|enum|interface|example)\b/);
+  return next < 0 ? end : open + next;
+}
+
 /** The bracket that opens the one closed at `close`, or -1. */
 function opening(code, close) {
   let depth = 0;
@@ -170,7 +178,7 @@ function variables(code, offset, types, actions) {
   for (let i = 0; i < code.length; i++)
     if (code[i] === "{") {
       const head = code.slice(Math.max(0, code.lastIndexOf(";", i), code.lastIndexOf("{", i - 1), code.lastIndexOf("}", i)), i);
-      blocks.push([i, closing(code, i), /\bfunction\s+\w+\s*\(/.test(head) ? "function" : /\b(model|interface|enum)\s+[a-z]+/.test(head) ? "type" : ""]);
+      blocks.push([i, bodyEnd(code, i), /\bfunction\s+\w+\s*\(/.test(head) ? "function" : /\b(model|interface|enum)\s+[a-z]+/.test(head) ? "type" : ""]);
     }
   const inside = (at, kind) => blocks.filter(([a, b, k]) => a < at && at <= b && (kind === undefined || k === kind)).at(-1);
   const home = inside(offset, "function");
@@ -212,7 +220,8 @@ function variables(code, offset, types, actions) {
       }
       declare(variable, at, [end, closing(code, open)]);
     } else if (!before || /[;{}]$/.test(before)) {
-      if (!called && /^(=(?!=)|;|\((?!\s*[+*\/%]))/.test(after)) declare(variable, at, m[1] ? null : block);
+      if (!called && /^(=(?!=)|;|\((?!\s*[+*\/%]))/.test(after)
+          && !(after[0] === "=" && !code.slice(end, offset).includes(";"))) declare(variable, at, m[1] ? null : block);
     } else if (/(?:^|[;{}])\s*(?!print\b|printLine\b|return\b|else\b)[a-z]+$/.test(before) && /^[{;(]/.test(after)) {
       declare(variable, at, block); // a window control: numberbox intParts { }
     } else if (/[(,]$/.test(before) && after[0] === ")") {
@@ -277,7 +286,7 @@ function suggest(source, offset, read = () => "", auto = "") {
   // A function cannot print, and can only use the functions above it.
   const heads = [...code.slice(0, offset).matchAll(/\bfunction\s+\w+\s*\(/g)];
   const own = heads.findLast(m => { const open = code.indexOf("{", closing(code, m.index + m[0].length - 1));
-    return open >= 0 && open < offset && offset <= closing(code, open); });
+    return open >= 0 && open < offset && offset <= bodyEnd(code, open); });
   if (own) for (const [name, f] of Object.entries(defs.functions)) if (f.at >= own.index) delete defs.functions[name];
   // A double is never compared exactly, not even inside a model.
   const exact = type => !["double", "listDouble"].includes(type)
@@ -507,7 +516,11 @@ function suggest(source, offset, read = () => "", auto = "") {
   }
 
   // A choice of an enum, by its own name: Rush gives priority.Rush.
-  const compared = /Equals$/.test(at.head) ? base(at.head)?.type : /^\s*([\w?.]+)\s*=\s*$/.exec(at.line)?.[1] && typeOf(/^\s*([\w?.]+)/.exec(at.line)[1])?.type;
+  const target = isSet && (() => {
+    const name = /^\s*([\w?.:]+)/.exec(at.line)[1].split("::").at(-1);
+    return typeOf(name) ?? split(name, types);
+  })();
+  const compared = /Equals$/.test(at.head) ? base(at.head)?.type : target?.type;
   if (!at.statement && !isIf && !eachWhat)
     for (const [type, choices] of Object.entries(defs.enums))
       choices.forEach((c, i) => {
@@ -543,7 +556,12 @@ function suggest(source, offset, read = () => "", auto = "") {
 
   if (at.statement) offerWords();
   // Comparing or setting a choice: before you type, only show what has that type.
-  offerNames(defs.enums[compared] && !typed ? known.filter(v => v.type === compared) : known, "", 100);
+  // After = only what the variable can hold, or what a calculation could start with once you type.
+  const checked = v => !v.empty || target.empty || code.slice(0, offset).includes(`${v.name}HasValue`);
+  const holds = v => checked(v) && (v.type === target.type || target.type === "double" && v.type === "int"
+    || !!defs.models[v.type] && typed || typed && !defs.enums[target.type] && (isList(v.type) || PLAIN.includes(v.type)));
+  offerNames(target && target.type !== "bool" ? known.filter(holds)
+    : defs.enums[compared] && !typed ? known.filter(v => v.type === compared) : known, "", 100);
   if (typed.length > 1)
     for (const v of known)
       for (const f of defs.models[v.type]?.fields ?? [])
@@ -596,11 +614,12 @@ function suggest(source, offset, read = () => "", auto = "") {
       .filter(m => m.index !== at.start).map(m => split(m[0], types)).filter(v => v?.rest === at.word);
     const plain = [...PLAIN, ...types], lists = plain.map(t => "list" + capital(t));
     const many = /[^s]s$/.test(at.word);
-    const order = [...seen.map(v => v.type + (v.empty ? "?" : "")), ...(many ? [...lists, ...plain] : [...plain, ...lists]), ...PLAIN.map(t => t + "?")];
+    const elsewhere = new Set(seen.map(v => v.name)); // a name from another function would look as if it exists here
+    const order = [...(all ? seen : []).map(v => v.type + (v.empty ? "?" : "")), ...(many ? [...lists, ...plain] : [...plain, ...lists]), ...PLAIN.map(t => t + "?")];
     [...new Set(order)].forEach((type, i) => {
       const name = type + at.word;
       if (allowed && !allowed.includes(type)) return;
-      if (!all && known.some(v => v.rest === at.word)) return;
+      if (!all && (known.some(v => v.rest === at.word) || elsewhere.has(name))) return;
       offer(name, name, `new ${say({ type: type.replace("?", ""), empty: type.endsWith("?") })}`, 700 + i, { kind: "new" });
     });
   }

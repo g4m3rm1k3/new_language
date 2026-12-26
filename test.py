@@ -678,6 +678,19 @@ with tempfile.TemporaryDirectory() as d:
               and issue["column"] == 12 and issue["length"] == len("operationKindEquals"), issue)
     x = sh([sys.executable, str(here/"namelang.py"), str(d/"t.nl")])
     check("interpreter rejects missing Grind", x.returncode and "operation.Grind" in x.stderr, x)
+    (d/"t.nl").write_text("printLine 1;")
+    report = subprocess.run([sys.executable, str(here/"compiler.py"), "--check", str(d/"t.nl"), "--json", "--stdin"],
+                            input="using planning;\r\nintA = 5;\r\nprintLine intB;", capture_output=True, text=True)
+    issue = json.loads(report.stdout)["diagnostics"][0]
+    check("unsaved text", "planning.nl" in issue["file"] or issue["line"] == 3, issue)
+    for source, line, message in (("intA = 5\nprintLine intA;", 1, "end this line with ;"), ("function", 1, ""), ("using", 1, ""),
+                                  ("from lists using", 1, ""), ("printLine 1;\nprintLine", 2, ""), ("intA = 1;\nprintLine 99999999999;", 2, "overflow")):
+        try:
+            compile_source(source, "python", d)
+            check("half typed: " + source, False)
+        except LangError as error:
+            found = error.diagnostic("t.nl")
+            check("half typed: " + source, found["line"] == line and message in found["message"], found)
     (d/"t.nl").write_text("using math;")
     for target, expected in (("csharp", 1), ("python", 0)):
         report = sh([sys.executable, str(here/"compiler.py"), "--check", str(d/"t.nl"),

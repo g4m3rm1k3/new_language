@@ -17,6 +17,15 @@ class Parser(StatementParser):
     """A whole file: imports, definitions, examples and statements."""
 
     def program(self) -> Block:
+        try:
+            return self.whole_program()
+        except LangError as error:
+            if re.search(r"line \d+:", str(error)):
+                raise
+            line = self.t[max(self.i - 1, 0)][2]        # where reading stopped
+            raise type(error)(f"line {line}: {error}", code=error.code, token=line, file=error.file) from None
+
+    def whole_program(self) -> Block:
         out: Block = []
         if self.peek() == "target":          # e.g. target csharp, python;
             self.next()
