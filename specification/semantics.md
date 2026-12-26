@@ -308,6 +308,11 @@ each pass and runs at most the given count.
 
 Within an item operation `this` denotes the innermost item. Otherwise a number receiver supplies it in a
 function. Prefer explicit names for outer values. `Each` binds a local item.
+`listIntAEach(printLine this + 1);` prints one value for every item, without a block. `Each(printLine)`
+and `Each(print)` print the item itself.
+`listIntAEach(Twice, listIntB);` calls a function or an action with one answer on every item, by
+its capitalized word. Inputs follow in brackets and calls chain, as in `Each(Withdraw(5)Twice(), listIntB)`. The last place takes the answers: a list, `this` for
+the same list, `print` or `printLine`. It is required.
 `ForUpdate` writes items back, as does `For(this(+5))`. `this.intCents` reads a field
 of a model item. `For(lambda, destination)` produces a new list.
 `For(start, stop, step)` sets persistent inclusive bounds on that list variable.

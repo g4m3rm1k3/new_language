@@ -189,6 +189,14 @@ class StatementParser:
             node = self.changed(ref, word)
             self.expect(";")
             return node
+        if ref.action == "Each" and self.peek() == "(":
+            if self.peek(1) in PRINTS:
+                return self.each_printed(ref, line)
+            if self.peek(1)[:1].isupper():
+                return self.each_called(ref, line)
+            word = self.peek(1)[:1].upper() + self.peek(1)[1:]
+            if word in self.functions and self.peek(2) in (",", ")", "("):
+                raise LangError(f"line {line}: write {word} with a capital here, as in Each({word}, printLine)", token=line)
         args = self.args(PRINTS if ref.action in ("For", "ForUpdate") else ()) if self.peek() == "(" else None
         if ref.action in ("For", "ForUpdate") and args and len(args) == 1 and args[0][0] == "answer":
             args[0] = self.finish_call(args[0], "call")
@@ -261,6 +269,19 @@ class StatementParser:
         ref.loop_item = True            # never reported as unused
         return ref
 
+    def link(self, kind: str, word: str, line: int, last: bool = False) -> Ref:
+        """An action or function used on a value with no name, by its capitalized word alone."""
+        method = kind in self.models and f"{kind}.{word}" in self.functions
+        if not method and (kind in self.models or word not in self.actions
+                           or kind not in ONLY_ON.get(word, (kind,))):
+            raise LangError(f"line {line}: {'an' if kind[0] in 'aeiou' else 'a'} {kind} has no {word}", token=line)
+        if not method and word not in ACTIONS and word not in self.functions:
+            raise LangError(f"line {line}: define {word} above this line before using it here", token=line)
+        effect = last and word in ("DivMod", "Int", "ToDouble")
+        if word == "Or" or not effect and word not in ANSWERS and word not in self.functions and not method:
+            raise LangError(f"line {line}: {word} does not work on an answer; name the answer first", token=line)
+        return self.hidden_ref(kind, line, word)
+
     def chained(self, node: Node, last: bool = False) -> Node:
         """The calls after a call: each works on the answer before it. The last may be an effect."""
         while self.linked() and self.peek() not in CONDITIONS:
@@ -270,16 +291,7 @@ class StatementParser:
                 raise LangError(f"line {line}: define {ref.action} above this line before chaining it", token=line)
             check_answer(ref, args, self.functions)
             kind = answer_type(ref, self.functions)
-            method = kind in self.models and f"{kind}.{word}" in self.functions
-            if not method and (kind in self.models or word not in self.actions
-                               or kind not in ONLY_ON.get(word, (kind,))):
-                raise LangError(f"line {line}: {'an' if kind[0] in 'aeiou' else 'a'} {kind} has no {word}", token=line)
-            if not method and word not in ACTIONS and word not in self.functions:
-                raise LangError(f"line {line}: define {word} above this line before chaining it", token=line)
-            following = self.hidden_ref(kind, line, word)
-            effect = last and word in ("DivMod", "Int", "ToDouble")
-            if word == "Or" or not effect and word not in ANSWERS and word not in self.functions and not method:
-                raise LangError(f"line {line}: {word} does not work on an answer; name the answer first", token=line)
+            following = self.link(kind, word, line, last)
             node = ("answer", following, self.args(), node)
         return node
 
@@ -328,6 +340,56 @@ class StatementParser:
 
     def mentions_this(self, node: Any) -> bool:
         return node == ("this",) or isinstance(node, (list, tuple)) and any(map(self.mentions_this, node))
+
+    def each_printed(self, ref: Ref, line: int) -> Node:
+        """listStringNamesEach(printLine this + "!"); prints something for every item.
+        Without a value, as in Each(printLine), it prints the item."""
+        if not is_list(ref.type):
+            raise LangError(f"line {line}: Each works on lists, not on {ref.type}")
+        self.expect("(")
+        item = self.hidden_item(element(ref.type), line)
+        item.loop_item = True
+        if self.peek(1) == ")":
+            shown: Node = ("print", ("this",), line, self.next()[1] == "printLine")
+        else:
+            self.each_items.append(item)
+            shown = self.print_statement()
+            self.each_items.pop()
+        self.expect(")")
+        self.expect(";")
+        return ("stmt", ref, [("ref", item)], None, None, [shown])
+
+    def each_called(self, ref: Ref, line: int) -> Node:
+        """listStringNamesEach(Shout, listStringLoud); each item goes to Shout.
+        The last place takes the answers: a list, this for the same list, print or printLine."""
+        if not is_list(ref.type):
+            raise LangError(f"line {line}: Each works on lists, not on {ref.type}")
+        self.expect("(")
+        word, at = self.next()[1:]
+        item = self.hidden_item(element(ref.type), line)
+        item.loop_item = True
+        first = self.link(item.type, word, at)
+        first.key = first.path = item.key
+        node = self.chained(("answer", first, self.args() if self.peek() == "(" else [], None))
+        check_answer(node[1], node[2], self.functions)
+        if self.peek() == ")":
+            raise LangError(f"line {line}: say where the answers go, as in Each({word}, printLine) or "
+                            f"Each({word}, listStringNew)", token=line)
+        self.expect(",")
+        word = self.peek()
+        if word in PRINTS:
+            self.next()
+            call: Node = ("stmt", ref, [("ref", item)], None, None, [("print", node, line, word == "printLine")])
+        else:
+            loop = copy.copy(ref)
+            out = self.expr()
+            loop.action = "ForUpdate" if out == ("this",) else "For"
+            if out != ("this",) and (out[0] != "ref" or out[1].action or not is_list(out[1].type)):
+                raise LangError(f"line {line}: the answers go to a list, this, print or printLine", token=line)
+            call = ("stmt", loop, [("lambda", item, node), *([] if out == ("this",) else [out])], None, None, None)
+        self.expect(")")
+        self.expect(";")
+        return call
 
     def hidden_item(self, kind: str, line: int) -> Ref:
         item = Ref(f"{kind}Item", line, (), self.models)

@@ -167,6 +167,10 @@
       "match": "\\b(?:if|elseIf|else|ElseIf|Else)\\b(?=\\s*[({])"
     },
     {
+      "name": "entity.name.function.action.nl",
+      "match": "(?<=Each\\()[A-Z]\\w*"
+    },
+    {
       "match": "(?<=\\))\\s*([A-Z]\\w*)(?=\\s*\\()",
       "captures": {
         "1": {

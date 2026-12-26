@@ -30,6 +30,9 @@ statement    = ref, [ "=", ( expr | tests ) | arguments ], ";"
              | call, ";"              (* the last argument is the destination *)
              | change, ";"
              | ref, arguments, [ "untilMax", "(", expr, ")" ], block
+             | ref, "(", ( "print" | "printLine" ), [ expr ], ")", ";"      (* only after Each *)
+             | ref, "(", capitalName, [ arguments ], { capitalName, arguments }, ",",
+               ( "print" | "printLine" | "this" | ref ), ")", ";"      (* only after Each *)
              | count | chain | ( "this", "=", expr | "this", stepList ), ";"
              | output, ";"
              | "return", expr, ";" ;

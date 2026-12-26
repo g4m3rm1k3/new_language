@@ -1082,6 +1082,105 @@ Ann!
 Bob!
 ```
 
+To print one thing for each item, put it in the brackets. `printLine` alone prints the item.
+
+```nl
+listStringNames("Ann", "Bob");
+listStringNamesEach(printLine);
+listStringNamesEach(printLine this + "!");
+listStringNamesEach(print this + " ");
+printLine;
+listStringNamesEach(printLine thisLength());
+```
+
+```text
+Ann
+Bob
+Ann!
+Bob!
+Ann Bob 
+3
+3
+```
+
+Put a function there and it runs on every item. The last place says where the answers go:
+printed, into a new list, or back into the same list with `this`.
+
+```nl
+function shout(stringText, stringOut) { stringOut = stringText + "!"; }
+listStringNames("Ann", "Bob");
+listStringNamesEach(Shout, printLine);
+listStringNamesEach(Shout, listStringLoud);
+printLine listStringLoud;
+listStringNamesEach(Shout, this);
+printLine listStringNames;
+```
+
+```text
+Ann!
+Bob!
+[Ann!, Bob!]
+[Ann!, Bob!]
+```
+
+The function can take more inputs, calls can follow each other, and built-in actions work
+too.
+
+```nl
+function withdraw(intBalance, intAmount, intResult) { intResult = intBalance - intAmount; }
+listIntWallets(100, 50);
+listIntWalletsEach(Withdraw(5), printLine);
+listIntWalletsEach(Withdraw(5)Withdraw(1), printLine);
+listStringNames("Ann", "Robert");
+listStringNamesEach(Length, listIntSizes);
+printLine listIntSizes;
+```
+
+```text
+95
+45
+94
+44
+[3, 6]
+```
+
+A model's own functions work on a list of that model.
+
+```nl
+model pet { stringName; function label(stringOut) { stringOut = "pet " + petSelf.stringName; } }
+petRex("Rex");
+petTom("Tom");
+listPetAll(petRex, petTom);
+listPetAllEach(Label, printLine);
+```
+
+```text
+pet Rex
+pet Tom
+```
+
+```nl
+function shout(stringText, stringOut) { stringOut = stringText + "!"; }
+listStringNames("Ann", "Bob");
+listStringNamesEach(Shout);
+```
+
+```text
+error: line 3: say where the answers go, as in Each(Shout, printLine) or Each(Shout, listStringNew)
+```
+
+To do more than one thing, use a block.
+
+```nl
+listStringNames("Ann", "Bob");
+listStringNamesEach() { print this; print ": "; printLine thisLength(); }
+```
+
+```text
+Ann: 3
+Bob: 3
+```
+
 ### Until something is true
 
 `untilMax` repeats until the test is true, but never more than the number you give. So a
@@ -1953,7 +2052,7 @@ For windows, see the [Tkinter example](../window.nl) and
 - Lookup tables (find a value by name).
 - Dates and times, except through Python.
 - Carrying on after an error. A broken requirement stops the program.
-- Passing a function by its name. Use a lambda.
+- Passing a function by its name to a function of your own. `Each` on a list can take one.
 - Units, such as mm and inches, as separate types.
 
 Ideas being discussed are in [proposals](../specification/proposals.md).

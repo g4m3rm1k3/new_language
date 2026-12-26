@@ -551,6 +551,14 @@ with tempfile.TemporaryDirectory() as d:
         ('function called else', 'intA = 5; function else(intX, intY) { intY = 1; }', "cannot be called 'else'"),
         ('line of an error without one', 'intA = 5; \nprintLine "n" + intA;', 'line 2: to put a number in text'),
         ('line of an elseIf', 'intA = 5; if(intAOver(9)) { }\nelseIf(stringBOver(2)) { }', 'line 2:'),
+        ("each printed in a function", "function f(listIntA, intB) { listIntAEach(printLine); intB = 1; }", "a function cannot print"),
+        ('each call with nowhere to go', 'function shout(stringText, stringOut) { stringOut = stringText + "!"; } listStringN("Ann"); listStringNEach(Shout);', 'say where the answers go'),
+        ('each call to a missing function', 'function shout(stringText, stringOut) { stringOut = stringText + "!"; } listStringN("Ann"); listStringNEach(Shuot, printLine);', 'a string has no Shuot'),
+        ('each call into one value', 'function shout(stringText, stringOut) { stringOut = stringText + "!"; } listStringN("Ann"); listStringNEach(Shout, stringOne);', 'the answers go to a list'),
+        ('each call into the wrong list', 'function shout(stringText, stringOut) { stringOut = stringText + "!"; } listStringN("Ann"); listStringNEach(Shout, listIntOne); printLine listIntOne;', 'expected an int'),
+        ('each call with too many inputs', 'function shout(stringText, stringOut) { stringOut = stringText + "!"; } listStringN("Ann"); listStringNEach(Shout(1), printLine);', 'takes 0 values'),
+        ('each call without a capital', 'function shout(stringText, stringOut) { stringOut = stringText + "!"; } listStringN("Ann"); listStringNEach(shout, printLine);', 'write Shout with a capital'),
+        ("each printed on text", "stringA = \"a\"; stringAEach(printLine);", "Each works on lists"),
         ("print nothing", "print;", "print needs a value"),
         ("printLine an assignment", "loop(1, 2) { printLine this = 1; }", "printLine shows one value"),
         ("printLine as a value", "intA = printLine 5;", "statement of its own"),
@@ -583,6 +591,16 @@ with tempfile.TemporaryDirectory() as d:
     check("readable C# names", all(part in library for part in (
         "namespace Shop.Logic;", "public record Spot", "public double DoubleX", "public int IntX", "public List<Spot> Places",
         "public string Name", "public Spot Last(Spot spotExtra) => NameLangApi.fn_path_Last(Copy(), spotExtra.Copy());")), library[:900])
+    both("each printed with a value", 'model pet { stringName; intAge; } petA("Rex", 3); petB("Tom", 5); listPetAll(petA, petB); '
+         'listPetAllEach(printLine this.stringName + "!"); listPetAllEach(print this.intAge * 2); printLine; intX = 10; '
+         'listIntL(1, 2); listIntLEach(printLine if(thisOver(1), "big")Else("small")); listIntLEach(printLine this + intX); '
+         'listStringS("a"); listStringSEach(printLine thisLength());',
+         "Rex!\nTom!\n610\nsmall\nbig\n11\n12\n1\n")
+    both("each call", 'function shout(stringText, stringOut) { stringOut = stringText + "!"; }\nfunction withdraw(intA, intB, intOut) { intOut = intA - intB; }\nfunction isBig(intA, boolOut) { boolOut = intAOver(10); }\nmodel pet { stringName; function label(stringOut) { stringOut = "pet " + petSelf.stringName; } }\nlistStringNames("Ann", "Bob");\nlistStringNamesEach(Shout, printLine);\nlistStringNamesEach(Shout, listStringLoud); printLine listStringLoud;\nlistStringNamesEach(Shout()Shout(), print); printLine;\nlistStringNamesEach(Length, listIntSizes); printLine listIntSizes;\nlistStringNamesEach(Shout, this); printLine listStringNames;\nlistIntPrices(5, 12, 20); listIntPricesEach(Withdraw(3), listIntCheaper); printLine listIntCheaper;\nlistIntPricesEach(Withdraw(3)Withdraw(1), printLine); listIntPricesEach(IsBig, listBoolBig); printLine listBoolBig;\npetA("Rex"); listPetAll(petA); listPetAllEach(Label, printLine);\nintOff = 2; loop(1, 2) { listIntPricesEach(Withdraw(intOff), this); } printLine listIntPrices;\n',
+         'Ann!\nBob!\n[Ann!, Bob!]\nAnn!!Bob!!\n[3, 3]\n[Ann!, Bob!]\n[2, 9, 17]\n1\n8\n16\n[false, true, true]\npet Rex\n[1, 8, 16]\n')
+    both("each printed", 'model pet { stringName; } petA("Rex"); listPetAll(petA); listPetAllEach(printLine); listDoubleD(1, 2.5); '
+         'listDoubleDFor(end, 0, -1); listDoubleDEach(print); printLine; loop(1, 2) { listDoubleDEach(print); printLine this; } '
+         'listIntNone; listIntNoneEach(printLine);', "Pet(Name=Rex)\n2.51\n2.511\n2.512\n")
     both("print and printLine", 'loop(1, 3) { print this; if(thisUnder(3)) { print ", "; } } printLine; print 0.5; print true; '
          'listIntL(1, 2); print listIntL; printLine "end"; printLine; listIntLFor(print this); printLine "";',
          "1, 2, 3\n0.5true[1, 2]end\n\n12\n")
