@@ -674,6 +674,162 @@ printLine 'hi';
 error: line 1: write "hi"; single quotes are only for text with a " in it
 ```
 
+### Tidying text
+
+| Write | The answer |
+| --- | --- |
+| `stringRowTrim()` | without the spaces and line ends around it |
+| `stringRowUpper()`, `stringRowLower()` | in capitals, or in small letters |
+| `stringRowRemoveStart("(")` | without `(` at the start. The same text when there is none |
+| `stringRowRemoveEnd(")")` | without `)` at the end. The same text when there is none |
+| `stringRowBefore(":")` | what comes before the first `:` |
+| `stringRowAfter(":")` | what comes after the first `:` |
+
+```nl
+stringRow = "  (Tool: T12)  ";
+printLine stringRowTrim();
+printLine stringRowUpper()Trim();
+printLine stringRowLower()Trim();
+stringRowTrim()RemoveStart("(")RemoveEnd(")", stringNote);
+printLine stringNote;
+printLine stringNoteRemoveStart("%");
+```
+
+```text
+(Tool: T12)
+(TOOL: T12)
+(tool: t12)
+Tool: T12
+Tool: T12
+```
+
+```nl
+stringNote = "Tool: T12: new";
+stringNoteBefore(":", stringKey);
+stringNoteAfter(":")Trim(stringValue);
+printLine stringKey;
+printLine stringValue;
+```
+
+```text
+Tool
+T12: new
+```
+
+When the text isn't there, `Before` and `After` [fail](#17-when-something-fails). `Or` says what to use then:
+
+```nl
+stringRow = "G1 X5";
+printLine stringRowBefore(";")Or(stringRow);
+printLine stringRowAfter(";")Or("no note");
+stringNote = "";
+stringRowAfter(";", stringNote)Failed(stringWhy) { printLine stringWhy; }
+printLine stringNoteLength();
+```
+
+```text
+G1 X5
+no note
+there is no ";" in the text
+0
+```
+
+```nl
+stringRow = "G1 X5";
+printLine stringRowBefore(";");
+```
+
+```text
+stops: line 2: there is no ";" in the text
+```
+
+They give a new text. To change the text itself, send the answer back with `this`:
+
+```nl
+stringName = " Ann ";
+stringNameTrim(this);
+printLine stringNameLength();
+```
+
+```text
+3
+```
+
+A letter that has no single capital stays as it is:
+
+```nl
+stringSize = "maß";
+if(stringSizeUpper()Equals("MAß")) { printLine "the last letter stays"; }
+```
+
+```text
+the last letter stays
+```
+
+### What is in the text?
+
+`StartsWith`, `EndsWith` and `Has` are true or false. Capitals count:
+
+```nl
+stringRow = "G1 X5 ;move";
+if(stringRowStartsWith("G1")) { printLine "a straight line"; }
+if(stringRowHas(";") and stringRowEndsWith("move")) { printLine "has a note"; }
+printLine stringRowHas("x5");
+printLine stringRowLower()Has("x5");
+stringRowHas("Z", boolDown);
+printLine boolDown;
+```
+
+```text
+a straight line
+has a note
+false
+true
+false
+```
+
+They work for every item of a list too:
+
+```nl
+listStringRows(" G0 X1", "(start)", "G1 X5 ");
+listStringRowsEach(Trim, this);
+listStringRowsWhere(StartsWith("G"), listStringMoves);
+printLine listStringMoves;
+printLine listStringRowsAny(Has("start"));
+listStringMovesEach(Lower, printLine);
+```
+
+```text
+[G0 X1, G1 X5]
+true
+g0 x1
+g1 x5
+```
+
+Only text has them:
+
+```nl
+intCount = 5;
+printLine intCountTrim();
+```
+
+```text
+error: line 2: an int has no Trim
+```
+
+```nl
+stringRow = "G1 X5";
+printLine stringRowContains("G1");
+```
+
+```text
+error: line 2: write Has instead of Contains
+```
+
+To cut text into pieces, use [Split](#a-list-from-text).
+
+### Numbers in text, and text to numbers
+
 To put a number in text, add it as a step. The first piece starts the text.
 
 ```nl
@@ -3941,26 +4097,26 @@ TEA, 2
 008
 ```
 
-The dot tells you where a name is from: `.Trim()` is .NET's, `Length()` without a dot is NameLang's.
+The dot tells you where a name is from: `.PadLeft()` is .NET's, `Length()` without a dot is NameLang's.
 
 ```nl csharp
 target csharp;
 using System.IO;
-printLine File.ReadAllText("examples/prices.txt").Trim()Length();
+printLine File.ReadAllText("examples/prices.txt").Trim().PadLeft(30)Length();
 ```
 
 ```text
-24
+30
 ```
 
 ```nl csharp
 target csharp;
 using System.IO;
-printLine File.ReadAllText("examples/prices.txt")Trim();
+printLine File.ReadAllText("examples/prices.txt")PadLeft(30);
 ```
 
 ```text
-error: line 3: write .Trim with a dot, because it is from .NET
+error: line 3: write .PadLeft with a dot, because it is from .NET
 ```
 
 ### Objects
@@ -4348,7 +4504,10 @@ existing app can move to NameLang one file at a time, with its own tests still r
 - Everything is checked before the first file is written. `python nl.py check shop` only checks.
 - A file the app has changed since the last build, such as its database, is kept and named.
 - Text and lists that go in are never changed for the caller.
-- A project file holds definitions. It cannot run by itself, or use another `.nl` file, yet.
+- A `.nl` file may use another one in the same folder: `using pricing;`. In Python that is a normal
+  import, `from .pricing import with_discount`. A folder inside the project is a Python package.
+- What several files need, such as the check that a number still fits, goes in `nl_helpers.py` beside them.
+- A project file holds definitions. It cannot run by itself yet.
 - C# projects are not there yet.
 
 ## 27. Not there yet

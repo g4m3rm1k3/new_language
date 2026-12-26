@@ -10,7 +10,7 @@ from typing import Any, NoReturn
 
 from core import dotnet
 from core.checks import ACTION_RULES, answer_type, check_answer, check_reachable, constant, has_library, type_of, uses
-from core.names import ACTIONS, AFTER_CALL, ANSWERS, BLOCK_ACTIONS, CONDITIONS, ITEM_TESTS, Ref, works_on
+from core.names import ACTIONS, AFTER_CALL, ANSWERS, BLOCK_ACTIONS, CONDITIONS, ITEM_TESTS, misplaced, Ref, works_on
 from core.nodes import BY_ZERO, Calculation, Example, Joined, LOW_FIRST, refs_in, STEPS
 from core.reading import json_models
 from core.source import LangError
@@ -995,12 +995,19 @@ class StatementParser:
         """Numbers and text take steps in parentheses. Lists and models take contents."""
         return not ref.action and ref.type in ("int", "string", "double") and self.peek() == "("
 
+    def not_misplaced(self, ref: Ref) -> None:
+        """Reject intATrim(...), where Trim is only for text."""
+        why = misplaced(ref.type, ref.path.split(".")[-1])
+        if why:
+            raise LangError(f"line {ref.line}: {why}", token=ref.line)
+
     def changed(self, ref: Ref, word: str) -> Node:
         """stringLine("Total: ", +intTotal) starts fresh; intTotal(+5, *2) changes it."""
         first = self.peek(1)
         if first in STEPS:
             return ("change", ref, self.whole_steps(self.steps(("ref", ref), word), ref.type, word, ref.line), first)
         if first == ")":
+            self.not_misplaced(ref)
             raise LangError(f"line {ref.line}: {word}() needs a value, as in {word}(...)", token=ref.line)
         self.expect("(")
         start = self.atom()
@@ -1122,7 +1129,7 @@ class StatementParser:
             raise LangError(f"line {at}: an answer always has a value, so test it with Equals, Over or Under", token=at)
         if len(args) != CONDITIONS[action]:
             raise LangError(f"line {at}: wrong number of values for {action}", token=at)
-        if action == "Equals" and args == [("lit", True)]:
+        if action == "Equals" and kind == "bool" and args == [("lit", True)]:
             raise LangError(f"line {at}: a bool is already a test, so leave out Equals(true)", token=at)
         return Calculation(action, line), [node, *args]
 
@@ -1459,6 +1466,8 @@ class StatementParser:
             if node:
                 return node
             ref = self.ref(text, line)
+            if not ref.action and self.peek() == "(" and self.peek(1) not in STEPS:
+                self.not_misplaced(ref)
             if self.changes(ref):
                 return self.changed(ref, text)
             args = self.call_args(ref) if self.peek() == "(" else None

@@ -41,7 +41,8 @@ Resolve a reference in this order.
    leaving at least one character. Actions comprise `HasValue Equals
    Length Under Read Over Each Int Add Sum Max Or DivMod AtLeast AtMost Abs Sqrt
    Sin Cos Tan Atan2 Floor Ceiling Round Near Within ToDouble FromJson Where Every Any
-   At Split Has Keys Values Remove` and top-level
+   At Split Has Keys Values Remove Trim Upper Lower
+   Before After RemoveStart RemoveEnd StartsWith EndsWith` and top-level
    function names with uppercase initials, including imported names. File-local
    function names are collected before parsing statements. Methods are separate.
    The actions from `DivMod` on count only for the types in the table in section 2,
@@ -108,6 +109,11 @@ is rejected as a second way to write the same thing. `pi` is a double literal.
 | `Every(test, out)` | list | A bool: whether every item passes. An empty list gives true |
 | `Any(test, out)` | list | A bool: whether at least one item passes. An empty list gives false |
 | `ToDouble(out)` | string | A `double?`, null when the text is not a number |
+| `Trim(out)` | string | The text without white space at its start and end |
+| `Upper(out)`, `Lower(out)` | string | Every letter that has one capital or small form in that form. Others stay |
+| `Before(text, out)`, `After(text, out)` | string | What stands before or after the first `text`. It [fails](#failures) when there is none |
+| `RemoveStart(text, out)`, `RemoveEnd(text, out)` | string | Without `text` at that end, once. The same text when it isn't there |
+| `StartsWith(text, out)`, `EndsWith(text, out)`, `Has(text, out)` | string | A bool. Letters are compared as they are, with capitals and small letters apart |
 | `At(key, out)` | map | A copy of the value. It [fails](#failures) when the key isn't there |
 | `Has(key, out)` | map | A bool: whether the key is there |
 | `Keys(out)`, `Values(out)` | map | A list of the keys (`listString`) or of the values, in the map's order |
@@ -157,6 +163,10 @@ filled inside a block must exist before it. `mapIntAEach(stringKey, intValue) { 
 each pair, over the map as it was at the start. It is the only form of `Each` on a map. Values are
 copied when they enter and leave, and a map is copied like a list, also as a field, an input or an
 answer. `Length` counts the keys. Maps are never compared with `Equals`. A map prints as `{x: 1, y: 2}`.
+
+Letters outside English may differ between targets in rare cases: C# gives `Upper` of the Greek letters
+with a small iota below them their single capital and leaves `ı` alone. The control characters U+001C to
+U+001F are white space for `Trim` in Python only.
 
 There are no dates yet.
 
@@ -250,7 +260,8 @@ line that gives its answer nowhere is an error. `this` cannot be an input and th
 destination of one call, unless both are the current item: give the item a name. The
 lambda's name exists only inside the lambda, and hides an outer one with that name.
 
-These actions give one answer: `Length At Has Keys Values Split Sum Max Or AtLeast AtMost Abs Sqrt Sin Cos Tan
+These actions give one answer: `Length At Has Keys Values Trim Upper Lower
+Before After RemoveStart RemoveEnd StartsWith EndsWith Split Sum Max Or AtLeast AtMost Abs Sqrt Sin Cos Tan
 Atan2 Floor Ceiling Round Where Every Any`. After a call, `Or` gives the value to use when it
 [fails](#failures), because an answer is never null. `DivMod` gives two answers, `Int` and `ToDouble` may give null, and `FromJson` needs to know what to fill, so they need
 named destinations. They may end a chain, and so may `Each`:
@@ -468,7 +479,8 @@ gives one list. `newLine` has no other use.
 `target python;`. Each `.nl` file of definitions becomes a module beside the copied files.
 Functions, fields and methods get lowercase names with `_`, models and enums a capital, and enum
 members capitals with their NL name as value. A member is also a Python string. A name Python or the file already uses gets a `_`
-at its end. A `.py` file or folder beside a `.nl` file is found before an installed library.
+at its end. A `.nl` file may use another in the same folder, which becomes an import. The functions all
+of them need are written to `nl_helpers.py` in that folder. A `.py` file or folder beside a `.nl` file is found before an installed library.
 
 `python compiler.py --library file.nl Out.g.cs --namespace Shop.Logic` writes C# for other
 code to call. A type `move` becomes `Move`. A field loses its type, so `doubleSpeed` becomes

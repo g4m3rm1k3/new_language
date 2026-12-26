@@ -9,11 +9,11 @@ from collections.abc import Callable
 from typing import Any
 
 from core.checks import answer_place, bind_arguments, bind_inputs, check_action, check_answer, has_library, made_by, needs_rounding, picked_type
-from core.names import ANSWERS, BLOCK_ACTIONS, ITEM_TESTS, ONLY_ON, Ref
+from core.names import ANSWERS, BLOCK_ACTIONS, ITEM_TESTS, ONLY_ON, Ref, TEXT_ACTIONS
 from core.nodes import BY_ZERO, Calculation, COMPARISONS, FAIL_TEXT, FunctionReturn, Joined, located, LOW_FIRST, NUMBER_IN_TEXT
 from core.reading import read_json
 from core.source import ContractError, LangError
-from core.values import is_map, Map, no_item, no_key, text_lines, text_split, checked, display, element, EnumDef, EnumValue, Fields, holds, Interface, is_list, KINDS, NUMBERS, own, Record, widened
+from core.values import is_map, Map, no_item, no_key, no_text, text_lines, text_lower, text_split, text_upper, checked, display, element, EnumDef, EnumValue, Fields, holds, Interface, is_list, KINDS, NUMBERS, own, Record, widened
 from core.types import Block, Functions, Node, Value
 
 
@@ -552,6 +552,8 @@ class Interpreter:
             found = self.get(ref)
             return own([v for v in found if passes(v)]) if a == "Where" else \
                 all(map(passes, found)) if a == "Every" else any(map(passes, found))
+        if a in TEXT_ACTIONS or a == "Has" and ref.type == "string":
+            return self.worded(ref, [self.fit(self.wanted(n, "string", this), "string") for n in args])
         if a in ("Has", "Keys", "Values") or a == "At" and is_map(ref.type):
             found = self.get(ref)
             if a in ("Keys", "Values"):
@@ -584,6 +586,19 @@ class Interpreter:
         if a == "Max" and not items:
             raise LangError(f"line {ref.line}: Max of an empty list")
         return max(items) if a == "Max" else widened(checked(functools.reduce(operator.add, items, 0)), element(ref.type))
+
+    def worded(self, ref: Ref, args: list[str]) -> str | bool:
+        """The text actions with one answer."""
+        a, text = ref.action, self.get(ref)
+        if a in ("Before", "After"):
+            before, found, after = text.partition(args[0]) if args[0] else ("", True, text)
+            if not found:
+                raise ContractError(f"line {ref.line}: {no_text(args[0])}")
+            return before if a == "Before" else after
+        plain: dict[str, Any] = {"Trim": str.strip, "Upper": text_upper, "Lower": text_lower, "Has": str.__contains__,
+                                 "RemoveStart": str.removeprefix, "RemoveEnd": str.removesuffix,
+                                 "StartsWith": str.startswith, "EndsWith": str.endswith}
+        return plain[a](text, *args)
 
     def maths(self, ref: Ref, args: list[Any]) -> int | float:
         """The number actions with one answer."""

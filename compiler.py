@@ -13,7 +13,7 @@ import sys
 
 import csharp
 import python_target
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Collection, Iterable
 from types import ModuleType
 from typing import Any, NoReturn
 from core.checks import always_sets, answer_place, answer_type, audit, bind_arguments, bind_inputs, check_action, check_answer, has_library, library_read, needs_rounding, one_type, read_before_set, uses
@@ -25,7 +25,7 @@ from core.reading import json_models
 from core.source import LangError, tokenize
 from core.values import element, EnumDef, Fields, Interface, is_group, is_list, is_map, shown, KINDS, NUMBERS
 from core.types import Block, Functions, Models, Node
-from core.names import ANSWERS, ITEM_TESTS, ONLY_ON, Ref
+from core.names import ANSWERS, ITEM_TESTS, ONLY_ON, Ref, TEXT_ACTIONS
 
 TARGETS = {"csharp": csharp, "python": python_target}
 
@@ -39,6 +39,20 @@ class Item(str):
         item = cls(name)
         item.kind = kind
         return item
+
+
+def is_new(code: str) -> bool:
+    """Whether code only makes a value or calls a function. Nothing else has that value, so it needs no copy."""
+    start = re.match(r"M_[a-z]+\(|new [\w.]+ \{|(NameLangApi\.)?fn_\w+\(", code)
+    if not start:
+        return False
+    depth = 0
+    for part in re.finditer(r""""(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|[(){}\[\]]""", code):
+        if len(part[0]) == 1:
+            depth += 1 if part[0] in "([{" else -1
+            if depth == 0:
+                return part.end() == len(code)
+    return False
 
 
 class Compiler:
@@ -321,7 +335,7 @@ class Compiler:
 
     def copied(self, code: str, kind: str) -> str:
         shared = is_group(kind) or isinstance(self.models.get(kind), Fields)
-        return self.to.copy(code, kind) if shared else code
+        return self.to.copy(code, kind) if shared and not is_new(code) else code
 
     def py_set(self, s: Node, this: Any) -> None:
         _, name, node, line = s
@@ -730,7 +744,7 @@ class Compiler:
             if kind == "int" and p.type == "double":
                 code, kind = self.widen(node, code, kind, "double")
             if isinstance(p.fields, Interface) and kind in p.fields.implementations:
-                codes.append(self.to.copy(code, kind))
+                codes.append(code if is_new(code) else self.to.copy(code, kind))
                 continue
             if kind != p.type:
                 self.fail(ref, f"{p.key} needs a {p.type}, got a {kind}")
@@ -755,6 +769,8 @@ class Compiler:
             if each == "item":              # it only lives inside this expression
                 self.used.discard(each)
             return getattr(self.to, a.lower() + "_")(items, each, test), ref.type if a == "Where" else "bool"
+        if a in TEXT_ACTIONS or a == "Has" and ref.type == "string":
+            return self.to.worded(a, self.read(ref), *(self.typed(n, "string", this) for n in args)), answer_type(ref, self.functions)
         if a in ("Keys", "Values"):
             return getattr(self.to, f"map_{a.lower()}")(self.read(ref)), answer_type(ref, self.functions)
         if a == "Has" or a == "At" and is_map(ref.type):
@@ -943,8 +959,10 @@ def compile_source(source: str, target: str, folder: str | pathlib.Path = ".", *
 
 
 def compile_program(parser: Parser, program: Block, target: str, *, library: bool = False, space: str = "",
-                    beside: Callable[[], str] | None = None, trace: str = "") -> str:
-    """Emit a parsed program, including any imported definitions. beside gives code that uses the same helpers."""
+                    beside: Callable[[], str] | None = None, trace: str = "",
+                    outside: Collection[str] = (), shared: str = "") -> str:
+    """Emit a parsed program, including any imported definitions. beside gives code that uses the same helpers.
+    outside names the definitions that another Python module has, and shared the module with the helpers."""
     if library and (program or parser.globals):
         raise LangError("a library needs definitions only, without executable statements")
     to = TARGETS[target]
@@ -966,7 +984,7 @@ def compile_program(parser: Parser, program: Block, target: str, *, library: boo
     compiler.block(program)
     functions = []
     for word, (_, body) in parser.functions.items():
-        if body is not None:
+        if body is not None and word not in outside:
             inner = Compiler([], to, parser.functions, parser.models)
             inner.library, inner.trace = library, trace
             functions.append(inner.function(word))
@@ -974,6 +992,8 @@ def compile_program(parser: Parser, program: Block, target: str, *, library: boo
     audit(parser.functions, program)        # last, so type errors are reported first
     types = []
     for name, definition in parser.models.items():
+        if name in outside:
+            continue
         if isinstance(definition, EnumDef):
             types.append(to.enum_type(name, definition.members, library))
         elif isinstance(definition, Interface):
@@ -985,7 +1005,7 @@ def compile_program(parser: Parser, program: Block, target: str, *, library: boo
             types.append(to.model(name, definition, api, library, methods))
     types += [to.json_reader(name, parser.models[name], parser.models) for name in compiler.json]
     if target == "python":
-        return to.wrap(compiler.lines, functions, types, parser.libs, library)
+        return to.wrap(compiler.lines, functions, types, parser.libs, library, shared)
     return to.wrap(compiler.lines, functions, types, library, space, beside() if beside else "", dotnet_names)
 
 

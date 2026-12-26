@@ -20,7 +20,7 @@ Read [the portable semantics](specification/semantics.md) and
   `dotnet_run.py` builds and runs a program that uses them. The list is kept in `~/.namelang`.
   A guide program that uses .NET starts with ```` ```nl csharp ````.
 - `project.py` builds a folder with a `project.nl`, and `python_module.py` gives its Python
-  normal Python names.
+  normal Python names. Its files share `nl_helpers.py`, which every build writes.
 - `core/reading.py` reads JSON. The interpreter uses it, and generated Python gets a copy of its functions.
 - When changing semantics, update the interpreter and both targets. Add expected
   output and rejection cases to `test.py`. Run `python test.py`. Preserve tests

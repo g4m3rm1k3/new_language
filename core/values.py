@@ -64,6 +64,18 @@ def no_key(key: str) -> str:
     return f'there is no "{key}" in the map'
 
 
+def text_upper(text: str) -> str:
+    return text.upper() if text.isascii() else "".join(c.upper() if len(c.upper()) == 1 else c for c in text)
+
+
+def text_lower(text: str) -> str:
+    return text.lower() if text.isascii() else "".join(c.lower() if len(c.lower()) == 1 else c for c in text)
+
+
+def no_text(part: str) -> str:
+    return f'there is no "{part}" in the text'
+
+
 def no_item(at: int, size: int) -> str:
     return f"there is no item {at} in a list of {size}; the first is 0"
 

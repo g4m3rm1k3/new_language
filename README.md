@@ -299,6 +299,8 @@ writing files. See [resolution rules](specification/semantics.md).
 | `Add` | Append an item to a list |
 | `At` | One item of a list by its place, or one value of a map by its text |
 | `Has`, `Keys`, `Values`, `Remove` | Look in a map, list what it holds, take a value out |
+| `Trim`, `Upper`, `Lower`, `RemoveStart`, `RemoveEnd`, `Before`, `After` | Tidy text, or take a part of it |
+| `StartsWith`, `EndsWith`, `Has` | Test what is in text |
 | `Split` | Cut text into a list: lines, words or letters |
 | `Length`, `Sum`, `Max` | Measure text or a list, total a list or find its maximum |
 | `DivMod`, `Abs`, `AtLeast`, `AtMost` | Divide with a remainder, drop the sign, keep within a limit |

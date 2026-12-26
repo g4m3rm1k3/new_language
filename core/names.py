@@ -12,10 +12,13 @@ from core.types import Models, Value
 ACTIONS = ["HasValue", "Equals", "Length", "Under",
            "Read", "Over", "Each", "Int", "Add", "Sum", "Max", "Or",
            "DivMod", "AtLeast", "AtMost", "Abs", "Sqrt", "Sin", "Cos", "Tan", "Atan2",
-           "Floor", "Ceiling", "Round", "Near", "Within", "ToDouble", "FromJson", "Where", "Every", "Any", "At", "Split", "Has", "Keys", "Values", "Remove"]
+           "Floor", "Ceiling", "Round", "Near", "Within", "ToDouble", "FromJson", "Where", "Every", "Any", "At", "Split", "Has", "Keys", "Values", "Remove",
+           "Trim", "Upper", "Lower", "Before", "After", "RemoveStart", "RemoveEnd", "StartsWith", "EndsWith"]
+# The actions on text with one answer, and how many texts each takes.
+TEXT_ACTIONS = {"Trim": 0, "Upper": 0, "Lower": 0, **dict.fromkeys(("Before", "After", "RemoveStart", "RemoveEnd", "StartsWith", "EndsWith"), 1)}
 # These are only actions on these types, so intFirstRound and stringNear stay ordinary names.
 # "list" stands for every kind of list.
-ONLY_ON = {**dict.fromkeys(("Where", "Every", "Any"), ("list",)), "At": ("list", "map"), **dict.fromkeys(("Has", "Keys", "Values", "Remove"), ("map",)), "Split": ("string", "listString"), "DivMod": ("int",), "Within": NUMBERS, "AtLeast": NUMBERS, "AtMost": NUMBERS, "Abs": NUMBERS, **dict.fromkeys(("ToDouble", "FromJson"), ("string",)),
+ONLY_ON = {**dict.fromkeys(TEXT_ACTIONS, ("string",)), **dict.fromkeys(("Where", "Every", "Any"), ("list",)), "At": ("list", "map"), "Has": ("map", "string"), **dict.fromkeys(("Keys", "Values", "Remove"), ("map",)), "Split": ("string", "listString"), "DivMod": ("int",), "Within": NUMBERS, "AtLeast": NUMBERS, "AtMost": NUMBERS, "Abs": NUMBERS, **dict.fromkeys(("ToDouble", "FromJson"), ("string",)),
            **dict.fromkeys(("Sqrt", "Sin", "Cos", "Tan", "Atan2", "Floor", "Ceiling", "Round", "Near"), ("double",))}
 # These follow a call, so no function can have their name.
 AFTER_CALL = ("Failed",)
@@ -24,16 +27,30 @@ ITEM_TESTS = ("Where", "Every", "Any")
 BLOCK_ACTIONS = ("Equals", "HasValue", "Over", "Under", "Near", "Within", "Each")
 # These give back one answer, so a call to them can be used as a value.
 ANSWERS = ("Length", "Sum", "Max", "Or", "AtLeast", "AtMost", "Abs", "Sqrt", "Sin", "Cos", "Tan", "Atan2",
-           "Floor", "Ceiling", "Round", "At", "Split", "Has", "Keys", "Values", *ITEM_TESTS)
+           "Floor", "Ceiling", "Round", "At", "Split", "Has", "Keys", "Values", *TEXT_ACTIONS, *ITEM_TESTS)
 BUILTIN_TYPES = ("string", "int", "double", "bool")
 # comparison -> how many values it takes
 CONDITIONS = {"Equals": 1, "Over": 1, "Under": 1, "HasValue": 0, "Near": 2, "Within": 2}
+
+
+# What other languages call them.
+ELSEWHERE = {"Contains": "Has", "ContainsKey": "Has", "Includes": "Has", "Strip": "Trim"}
 
 
 def works_on(action: str, kind: str) -> bool:
     """Whether a name of this type can end in the action."""
     kinds = ONLY_ON.get(action, (kind,))
     return kind in kinds or "list" in kinds and is_list(kind) or "map" in kinds and is_map(kind)
+
+
+def misplaced(kind: str, name: str) -> str:
+    """Why a call on a plain name is wrong, when the name ends in an action for another type or from another language."""
+    for word in sorted((*ACTIONS, *ELSEWHERE), key=len, reverse=True):
+        if name.endswith(word) and len(name) > len(word):
+            if word in ELSEWHERE:
+                return f"write {ELSEWHERE[word]} instead of {word}" if works_on(ELSEWHERE[word], kind) else ""
+            return "" if works_on(word, kind) else f"{'an' if kind[0] in 'aeiou' else 'a'} {kind} has no {word}"
+    return ""
 
 
 def name_pattern(models: Iterable[str] = ()) -> re.Pattern[str]:

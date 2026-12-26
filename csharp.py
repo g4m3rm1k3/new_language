@@ -52,6 +52,10 @@ HELPERS = r'''    public static List<int> Indexes(int count, (int Start, int End
         at < 0 || at >= items.Count ? throw new ArgumentOutOfRangeException(null, $"there is no item {at} in a list of {items.Count}; the first is 0") : items[at];
     public static T Find<T>(Dictionary<string, T> items, string key) =>
         items.TryGetValue(key, out var item) ? item : throw new Failure($"there is no \"{key}\" in the map");
+    public static string Before(string text, string part) => text.Contains(part) ? text[..text.IndexOf(part, StringComparison.Ordinal)] : throw new Failure($"there is no \"{part}\" in the text");
+    public static string After(string text, string part) => text.Contains(part) ? text[(text.IndexOf(part, StringComparison.Ordinal) + part.Length)..] : throw new Failure($"there is no \"{part}\" in the text");
+    public static string RemoveStart(string text, string part) => text.StartsWith(part, StringComparison.Ordinal) ? text[part.Length..] : text;
+    public static string RemoveEnd(string text, string part) => text.EndsWith(part, StringComparison.Ordinal) ? text[..^part.Length] : text;
     public static string ShowMap<T>(Dictionary<string, T> items) => "{" + string.Join(", ", items.Select(pair => pair.Key + ": " + Text(pair.Value))) + "}";
     // Put the rest back, because a Dictionary gives a new key the place of a removed one.
     public static void Remove<T>(Dictionary<string, T> items, string key)
@@ -324,6 +328,13 @@ def maths(action: str, values: list[str], kind: str) -> str:
     if action in ("Floor", "Ceiling"):
         return f"checked((int)Math.{action}({inside}))"
     return f"Math.{ {'AtLeast': 'Max', 'AtMost': 'Min'}.get(action, action)}({inside})"
+def worded(action: str, code: str, part: str = "") -> str:
+    """An action on text. part is what it looks for."""
+    if action in ("StartsWith", "EndsWith"):
+        return f"{code}.{action}({part}, StringComparison.Ordinal)"
+    if action in ("Trim", "Upper", "Lower", "Has"):
+        return f"{code}.{ {'Trim': 'Trim', 'Upper': 'ToUpperInvariant', 'Lower': 'ToLowerInvariant', 'Has': 'Contains'}[action]}({part})"
+    return f"Rt.{action}({code}, {part})"
 def item_at(items: str, at: str) -> str: return f"Rt.At({items}, {at})"
 def text_split(code: str, how: str, by: str, many: bool) -> str:
     def split(text: str) -> str:

@@ -419,7 +419,7 @@
       }
     },
     {
-      "match": "\\b(global)(String)(\\?)([A-Z]\\w*?)(HasValue|Equals|Length|Read|Each|Int|Add|Sum|Max|Or|ToDouble|FromJson|Split)?(?!\\w)",
+      "match": "\\b(global)(String)(\\?)([A-Z]\\w*?)(HasValue|Equals|Length|Read|Each|Int|Add|Sum|Max|Or|ToDouble|FromJson|Split|Has|Trim|Upper|Lower|Before|After|RemoveStart|RemoveEnd|StartsWith|EndsWith)?(?!\\w)",
       "captures": {
         "1": {
           "name": "storage.modifier.global.nl"
@@ -490,7 +490,7 @@
       }
     },
     {
-      "match": "\\b(global)(String)([A-Z]\\w*?)(HasValue|Equals|Length|Read|Each|Int|Add|Sum|Max|Or|ToDouble|FromJson|Split)?(?!\\w)",
+      "match": "\\b(global)(String)([A-Z]\\w*?)(HasValue|Equals|Length|Read|Each|Int|Add|Sum|Max|Or|ToDouble|FromJson|Split|Has|Trim|Upper|Lower|Before|After|RemoveStart|RemoveEnd|StartsWith|EndsWith)?(?!\\w)",
       "captures": {
         "1": {
           "name": "storage.modifier.global.nl"
@@ -663,7 +663,7 @@
       }
     },
     {
-      "match": "\\b()(string)(\\?)([A-Z]\\w*?)(HasValue|Equals|Length|Read|Each|Int|Add|Sum|Max|Or|ToDouble|FromJson|Split)?(?!\\w)",
+      "match": "\\b()(string)(\\?)([A-Z]\\w*?)(HasValue|Equals|Length|Read|Each|Int|Add|Sum|Max|Or|ToDouble|FromJson|Split|Has|Trim|Upper|Lower|Before|After|RemoveStart|RemoveEnd|StartsWith|EndsWith)?(?!\\w)",
       "captures": {
         "2": {
           "name": "storage.type.primitive.nl"
@@ -722,7 +722,7 @@
       }
     },
     {
-      "match": "\\b()(string)([A-Z]\\w*?)(HasValue|Equals|Length|Read|Each|Int|Add|Sum|Max|Or|ToDouble|FromJson|Split)?(?!\\w)",
+      "match": "\\b()(string)([A-Z]\\w*?)(HasValue|Equals|Length|Read|Each|Int|Add|Sum|Max|Or|ToDouble|FromJson|Split|Has|Trim|Upper|Lower|Before|After|RemoveStart|RemoveEnd|StartsWith|EndsWith)?(?!\\w)",
       "captures": {
         "2": {
           "name": "storage.type.primitive.nl"

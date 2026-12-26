@@ -42,6 +42,7 @@ EXPECTED = {
     "failures": (here/"tests/failures.txt").read_text(),
     "split": (here/"tests/split.txt").read_text(),
     "map": (here/"tests/map.txt").read_text(),
+    "text": (here/"tests/text.txt").read_text(encoding="utf-8"),
     "json": (here/"tests/json.txt").read_text(encoding="utf-8"),
     "failures example": "Could not withdraw: Not enough money\n100\n0\n70\n50\n[Not enough money]\nIt does not split in two\n",
     "reasons": "none\nlots\n4\nfull\nlots\n4\n",
@@ -89,6 +90,7 @@ CASES = {
  "failures": ((here/"tests/failures.nl").read_text(), ""),
  "split": ((here/"tests/split.nl").read_text(), ""),
  "map": ((here/"tests/map.nl").read_text(), ""),
+ "text": ((here/"tests/text.nl").read_text(encoding="utf-8"), ""),
  "json": ((here/"tests/json.nl").read_text(encoding="utf-8"), ""),
  "failures example": ((here/"examples/failures.nl").read_text(), ""),
  "reasons": ('''
@@ -781,7 +783,7 @@ with tempfile.TemporaryDirectory() as d:
         ('Where with HasValue', 'printLine listIntAWhere(HasValue());', 'always has a value'),
         ('Where with an outer this', 'loop(1, 2) { printLine listIntAWhere(Over(this)); }', "'this' is unclear"),
         ('Where as a test', 'if(listIntAWhere(Over(1))) { printLine 1; }', 'Any, Every or Length'),
-        ('Every on a number', 'intX = 5; printLine intXEvery(Over(1));', 'needs a type'),
+        ('Every on a number', 'intX = 5; printLine intXEvery(Over(1));', 'an int has no Every'),
         ('Equals on doubles in Any', 'printLine listDoubleDAny(Equals(1.5));', 'rarely exact'),
         ('dot through a list', 'printLine listPetAll.stringName;', 'listPetAllEach(this.stringName, ...)'),
         ('Each inside Each with a destination', 'listPetAllEach(this.listIntScoresEach(Twice, listIntB)); printLine listIntB;', 'join the lists'),
@@ -923,6 +925,20 @@ json.loads("x")Failed() { printLine "no"; }""", "[1]\n3\n4\n5\nno\n")
                         ("dict", 'dictIntB("x", 1); printLine dictIntB;'), ("a map made in a loop", "loop(1, 2, intB) { mapIntC(\"x\", intB); } printLine mapIntC;")]:
         rejects(label, 'mapIntA("a", 1); printLine mapIntA; ' + line)
     rejects("a list with brackets as a value", "listIntA(1); printLine listIntA(0);")
+    both("a length of 1 is not true", 'stringA = "a"; if(stringALength()Equals(1)) { printLine "one"; } printLine if(stringATrim()Length()Equals(0), "none")Else("some");', "one\nsome\n")
+    both("a new value and its copy", "model pet { stringName; listIntToys; } function make(stringName, petOut) { petOut(stringName); petOut.listIntToysAdd(1); } "
+         'stringA = "Rex"; stringAMake(petA); petB = petA; petB.listIntToysAdd(2); listPetAll(petA, petB); petA.listIntToysAdd(3); stringAMake(petA); printLine listPetAll; printLine petA;',
+         "[Pet(Name=Rex, Toys=[1]), Pet(Name=Rex, Toys=[1, 2])]\nPet(Name=Rex, Toys=[1])\n")
+    for label, line, why in [("a text action on a number", "intB = 5; printLine intBTrim();", "an int has no Trim"), ("another word for Has", 'printLine stringAContains("a");', "write Has"),
+                             ("text without a place", "stringATrim();", "where the answer goes"), ("looking for a number", "printLine stringAStartsWith(5);", "expected a string"),
+                             ("Or after Trim", 'printLine stringATrim()Or("");', "never fails"), ("a value for Trim", 'printLine stringATrim("a");', "no values"),
+                             ("Before without a text", "printLine stringABefore();", "1 value"), ("a function called trim", "", "already an action")]:
+        source = ("function trim(stringA, stringB) { stringB = stringA; } " if not line else "") + 'stringA = "a"; printLine stringA; ' + line
+        try:
+            compile_source(source, "python", d)
+            check("rejects " + label, False)
+        except LangError as e:
+            check("rejects " + label, why in str(e), e)
     for label, line in [("no key", 'printLine mapIntAAt("b");'), ("no key in a function", 'printLine mapIntAFind("b");')]:
         source = 'function find(mapIntAll, stringKey, intOut) { mapIntAllAt(stringKey, intOut); } mapIntA("a", 1); ' + line
         (d/"t.nl").write_text(source)
@@ -996,6 +1012,45 @@ open("used.db", "a").write("x")
         except LangError as e:
             check("rejects a project: " + label, message in str(e) and (out/"core/price_list.py").read_text() == before, e)
         (shop/name).unlink() if old is None else (shop/name).write_text(old)
+    pair = d/"pair"         # files that use each other
+    (pair/"core").mkdir(parents=True)
+    for name, text in {"project.nl": "target python;", "core/__init__.py": "", "top.nl": "function twice(intA, intB) { intB = intA * 2; }",
+                       "high.nl": "using top; function four(intA, intB) { intATwice()Twice(intB); }",
+                       "core/lines.nl": """enum place { Code, Rest }
+model cut { stringCode; placeNow = place.Rest; function long(intOut) { self.stringCodeLength(intOut); } }
+function cutLine(stringRaw, cutOut) { stringRawBefore(";", stringCode); cutOut(stringCode); }
+function hidden(intA, intB) { intB = intA + 1; }""",
+                       "core/more.nl": """using lines;
+from lines using hidden as shown;
+model row { cutFirst; }
+model part { intCode; stringCode; }
+function partOf(cutA, partB) { partB(1, cutA.stringCode); }
+function readRow(stringRaw, rowOut) { stringRawCutLine(cutNew)Failed(stringWhy) { cutNew(stringWhy); } rowOut(cutNew); }
+function size(cutOne, intOut) { cutOne.long()Shown(intOut); }""",
+                       "core/last.nl": "from more using readRow; function go(stringRaw, intOut) { stringRawReadRow(rowA); rowA.cutFirst.long(intOut); }",
+                       "app.py": """from core.lines import Cut, Place
+from core.more import part_of, read_row, size
+from core.last import go
+from high import four
+print(read_row("G1;x").first, read_row("G1").first.code, size(Cut("abc")), go("abcd;"), four(3), read_row("a;").first.now is Place.REST, part_of(Cut("x")))
+"""}.items():
+        (pair/name).write_text(text)
+    out, kept = project.build(pair)
+    x = subprocess.run([sys.executable, "app.py"], cwd=out, capture_output=True, text=True)
+    check("files of a project use each other", x.stdout == 'Cut(Code=G1, Now=Rest) there is no ";" in the text 4 4 12 True Part(Code=1, Code=x)\n', x)
+    check("the helpers are written once", "def int32" in (out/"core/nl_helpers.py").read_text() and "def " not in (out/"core/last.py").read_text().replace("def go", ""))
+    for label, name, text, message in [
+        ("the name of the helpers", "core/nl_helpers.py", "", "rename yours"),
+        ("a circle", "core/lines.nl", "using more;", "circle"),
+    ]:
+        old = (pair/name).read_text() if (pair/name).exists() else None
+        (pair/name).write_text(text)
+        try:
+            project.build(pair)
+            check("rejects a project: " + label, False)
+        except LangError as e:
+            check("rejects a project: " + label, message in str(e), e)
+        (pair/name).unlink() if old is None else (pair/name).write_text(old)
     (d/"full").mkdir(); (d/"full/a.txt").write_text("mine")
     try:
         project.build(shop, d/"full")
@@ -1031,7 +1086,7 @@ open("used.db", "a").write("x")
         ("unset when it fails", 'netA = StreamReader("a")Failed() { printLine 1; } printLine netA.ReadToEnd();', "netA has no value when this fails"),
         ("read before it is set", 'netA = StreamReader("a")Failed() { printLine netA.ReadToEnd(); netA = StreamReader("b"); }', "has no value yet"),
         ("empty Failed", 'File.Delete("a")Failed() { }', "say what to do when it fails"),
-        ("dot left out", 'printLine File.ReadAllText("a")Trim();', "write .Trim with a dot"),
+        ("dot left out", 'printLine File.ReadAllText("a")PadLeft(9);', "write .PadLeft with a dot"),
         ("needless alias", "using System.Text as t;", "leave out 'as t'"),
         ("py name", 'pyA = FileInfo("a");', "target python"),
         ("object in text", 'stringA = "Now " + DateTime.Now; printLine stringA;', "cannot use + on string and DateTime"),

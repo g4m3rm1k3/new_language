@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from collections.abc import Iterable, Iterator
 from typing import Any, NoReturn
 
-from core.names import ACTIONS, ANSWERS, BLOCK_ACTIONS, Ref
+from core.names import ACTIONS, ANSWERS, BLOCK_ACTIONS, Ref, TEXT_ACTIONS
 from core.nodes import Calculation, Joined, refs_in
 from core.source import LangError
 from core.values import checked, display, element, EnumDef, Fields, is_group, is_list, is_map, own
@@ -25,7 +25,8 @@ ACTION_RULES = {
     "Int": ActionRule((1,), ("string",)),
     "Length": ActionRule((1,), ("string", "list", "map")),
     "At": ActionRule((2,), ("list", "map")),
-    "Has": ActionRule((2,), ("map",)),
+    "Has": ActionRule((2,), ("map", "string")),
+    **{action: ActionRule((takes + 1,), ("string",)) for action, takes in TEXT_ACTIONS.items()},
     **dict.fromkeys(("Keys", "Values", "Remove"), ActionRule((1,), ("map",))),
     "Split": ActionRule((2,), ("string", "listString")),
     "Add": ActionRule((1,), ("list",)),
@@ -66,7 +67,7 @@ def answer_type(ref: Ref, functions: Functions) -> str:
                         token=ref.line)
     if ref.action in ("Or", "Where"):
         return ref.type
-    if ref.action in ("Every", "Any", "Has"):
+    if ref.action in ("Every", "Any", "Has", "StartsWith", "EndsWith"):
         return "bool"
     if ref.action == "Values":
         return "list" + ref.type[3:]
@@ -394,7 +395,7 @@ def check_failures(functions: Functions, code: object) -> None:
     def fails(node: object) -> bool:
         """Whether a failure can leave this code."""
         if isinstance(node, Ref):
-            return node.action == "FromJson" or node.action == "At" and is_map(node.type) or node.action in functions and function_fails(node.action)
+            return node.action in ("FromJson", "Before", "After") or node.action == "At" and is_map(node.type) or node.action in functions and function_fails(node.action)
         if not isinstance(node, (list, tuple)):
             return False
         if node[:1] in (("fail",), ("ext",), ("net",), ("netset",)):

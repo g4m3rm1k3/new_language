@@ -2,14 +2,16 @@
 
 The folder has a project.nl that says what it is: target python;
 """
+import functools
 import hashlib
 import json
 import pathlib
 import re
 
+import python_target
 from core.parser import Parser
 from core.source import LangError, tokenize
-from python_module import snake, write_module
+from python_module import HELPERS, snake, write_module
 
 SETTINGS = "project.nl"
 SKIPPED = {"bin", "obj", "node_modules", "__pycache__"}
@@ -40,16 +42,21 @@ def sources(folder: pathlib.Path) -> list[pathlib.Path]:
             and path.suffix != ".pyc" and path.name not in (".git", RECORD)]
 
 
-def translated(path: pathlib.Path) -> str:
+def translated(path: pathlib.Path, dot: str) -> str:
     """The Python of one .nl file. An error says which file it is in."""
+    @functools.cache
+    def load(source: str) -> Parser:
+        other = path.with_name(source + ".nl")
+        found = Parser(tokenize(other.read_text(encoding="utf-8"), other), path.parent)
+        found.program()
+        return found
+
     try:
         parser = Parser(tokenize(path.read_text(encoding="utf-8"), path), path.parent)
         program = parser.program()
-        if parser.origin:
-            raise LangError("a file in a project cannot use another .nl file yet")
         if program or parser.globals:
             raise LangError("a .nl file in a project holds definitions, which your Python uses; it cannot run by itself yet")
-        return write_module(parser, path.name)
+        return write_module(parser, path.name, dot, load)
     except LangError as error:
         raise LangError(f"{path.name}: {error}", code=error.code, token=error.token, file=error.file or path) from None
 
@@ -58,16 +65,25 @@ def contents(folder: pathlib.Path) -> dict[str, bytes]:
     """What goes in the project: its path, and what it holds. Nothing is written."""
     target_of(folder)
     files: dict[str, bytes] = {}
+    helpers: dict[pathlib.Path, set[str]] = {}       # what the .nl files of each folder use
     for path in sources(folder):
         at = path.relative_to(folder)
         content = path.read_bytes()
         if path.suffix == ".nl":
-            at, content = at.with_name(snake(path.stem) + ".py"), translated(path).encode("utf-8")
+            code = translated(path, "." if at.parent.name else "")      # a folder in the project is a Python package
+            at, content = at.with_name(snake(path.stem) + ".py"), code.encode("utf-8")
+            used = re.search(rf"(?m)^from \.?{HELPERS} import (.*)", code)
+            if used:
+                helpers.setdefault(at.with_name(HELPERS + ".py"), set()).update(used[1].split(", "))
             if not re.fullmatch(r"[a-z_]\w*\.py", at.name):
                 raise LangError(f"{path.name}: use letters and numbers in the name, so Python can import it", file=path)
         if at.as_posix() in files or path.suffix == ".nl" and (folder / at).exists():
             raise LangError(f"{path.name} would become {at.as_posix()}, which is already there", file=path)
         files[at.as_posix()] = content
+    for at, names in helpers.items():
+        if at.as_posix() in files:
+            raise LangError(f"{at.as_posix()} is the name of a file the build writes; rename yours", file=folder / at)
+        files[at.as_posix()] = python_target.helper_module(names).encode("utf-8")
     return files
 
 

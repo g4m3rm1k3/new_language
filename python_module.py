@@ -8,6 +8,7 @@ import io
 import keyword
 import re
 import tokenize
+from collections.abc import Callable
 from typing import Any
 
 import python_target
@@ -16,6 +17,7 @@ from core.parser import Parser
 from core.source import LangError
 from core.values import EnumDef, Fields, label
 
+HELPERS = "nl_helpers"
 IN_FIELDS = {"field", "copy", "str", "int", "float", "bool", "list"}
 IN_MODULE = {*dir(builtins), *python_target.FUNCTIONS, "json", "math", "re", "field", "dataclass", "replace", "Enum", "Protocol", "Failure"}
 
@@ -29,8 +31,10 @@ def free(name: str, taken: set[str]) -> str:
     return name + "_" if keyword.iskeyword(name) or name in taken else name
 
 
-def new_names(parser: Parser) -> tuple[dict[str, str], dict[str, dict[str, str]]]:
-    """The generated names and their Python ones, and those of each enum's members."""
+def new_names(parser: Parser, given: dict[str, str] | None = None) -> tuple[dict[str, str], dict[str, dict[str, str]]]:
+    """The generated names and their Python ones, and those of each enum's members.
+    given holds the names of definitions from other files, which stay as they are there."""
+    given = given or {}
     names: dict[str, str] = {}
     members: dict[str, dict[str, str]] = {}
     fields: dict[str, tuple[str, str]] = {}
@@ -46,6 +50,9 @@ def new_names(parser: Parser) -> tuple[dict[str, str], dict[str, dict[str, str]]
                 fields[f"{kind}.{key}"] = (python_target.prop(key), free(short if own.count(short) == 1 else long, IN_FIELDS))
     # A field is written the same everywhere, so two models that share a field name share its Python name.
     for made, short in fields.values():
+        if made in given:
+            names[made] = given[made]
+            continue
         if names.get(made, short) != short:
             short = free(snake(made[2:]), IN_FIELDS)
         names[made] = short
@@ -58,11 +65,38 @@ def new_names(parser: Parser) -> tuple[dict[str, str], dict[str, dict[str, str]]
     kept = {name for made, name in names.items() if made.startswith("f_")}
     for method in {word.split(".")[1] for word in parser.functions if "." in word}:
         names["." + method] = free(snake(method), kept | {"copy"})
+    names |= {made: name for made, name in given.items() if made in names}
+    for kind, definition in parser.models.items():
+        own = [names[python_target.prop(key)] for key in definition] if isinstance(definition, Fields) else []
+        if len(set(own)) < len(own):
+            raise LangError(f"two fields of {kind} would have one name in Python, because another file here uses the same names; rename one")
     found = [name for made, name in names.items() if not made.startswith(("f_", "_given_", "."))]
     twice = next((name for name in found if found.count(name) > 1), None)
     if twice:
         raise LangError(f"two definitions would both be called {twice} in Python; rename one")
     return names, members
+
+
+def names_of(parser: Parser, load: Callable[[str], Parser]) -> dict[str, str]:
+    """The Python names in a file that may use others itself."""
+    return new_names(parser, names_from(parser, load))[0]
+
+
+def names_from(parser: Parser, load: Callable[[str], Parser]) -> dict[str, str]:
+    """The Python names of what a file uses from other files."""
+    given: dict[str, str] = {}
+    for new, (source, old) in parser.origin.items():
+        theirs = names_of(load(source), load)
+        definition = parser.models.get(new)
+        made = [python_target.prop(key) for key in definition] if isinstance(definition, Fields) else \
+            ["." + new.split(".")[1]] if "." in new else []
+        for one in made:
+            if given.setdefault(one, theirs[one]) != theirs[one]:
+                raise LangError(f"{new} in {source}.nl has a field that another model here has too, "
+                                f"and Python would call it {theirs[one]} and {given[one]}; rename one")
+        if new == old:
+            given[generated(parser, new)] = theirs[generated(parser, new)]
+    return given
 
 
 def renamed(code: str, names: dict[str, str], members: dict[str, dict[str, str]]) -> str:
@@ -87,12 +121,30 @@ def renamed(code: str, names: dict[str, str], members: dict[str, dict[str, str]]
     return "".join(lines)
 
 
-def write_module(parser: Parser, name: str) -> str:
-    """The Python of a parsed file of definitions. name is the .nl file."""
-    code: Any = compile_program(parser, [], "python", library=True)
-    names, members = new_names(parser)
+def generated(parser: Parser, name: str) -> str:
+    """What a definition is called before it gets its Python name."""
+    return f"M_{name}" if name in parser.models else f"fn_{name.replace('.', '_')}"
+
+
+def write_module(parser: Parser, name: str, dot: str, load: Callable[[str], Parser]) -> str:
+    """The Python of a parsed file of definitions. name is the .nl file. Imports from the same folder start with dot,
+    and load parses another .nl file there."""
+    code: Any = compile_program(parser, [], "python", library=True, outside=parser.origin, shared=dot + HELPERS)
+    names, members = new_names(parser, names_from(parser, load))
+    taken: dict[str, list[str]] = {}        # the file, and what comes from it
+    for new, (source, old) in parser.origin.items():
+        if re.search(rf"\b{generated(parser, new)}\b", code):
+            other = load(source)
+            there, here = names_of(other, load)[generated(other, old)], names[generated(parser, new)]
+            taken.setdefault(source, []).append(there if here == there else f"{there} as {here}")
+    if taken:
+        top, _, rest = code.partition("\n\n\n")
+        lines = [f"from {dot}{snake(source)} import {', '.join(sorted(found))}" for source, found in sorted(taken.items())]
+        code = "\n".join([top, *lines]) + "\n\n\n" + rest
     for kind, own in members.items():       # where the members are defined
-        head, _, rest = code.partition(f"class {kind}(str, Enum):\n")
+        head, there, rest = code.partition(f"class {kind}(str, Enum):\n")
+        if not there:                       # another file has it
+            continue
         body, end, rest = rest.partition("    def __str__")
         for member, new in own.items():
             body = re.sub(rf"(?m)^    {member} = ", f"    {new} = ", body)

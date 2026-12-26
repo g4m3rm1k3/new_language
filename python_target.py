@@ -24,6 +24,26 @@ def map_at(items, key):
     return items[key]
 
 
+def text_upper(text):
+    return text.upper() if text.isascii() else "".join(c.upper() if len(c.upper()) == 1 else c for c in text)
+
+
+def text_lower(text):
+    return text.lower() if text.isascii() else "".join(c.lower() if len(c.lower()) == 1 else c for c in text)
+
+
+def text_before(text, part):
+    if part not in text:
+        raise Failure(f'there is no "{part}" in the text')
+    return text[:text.index(part)]
+
+
+def text_after(text, part):
+    if part not in text:
+        raise Failure(f'there is no "{part}" in the text')
+    return text[text.index(part) + len(part):]
+
+
 def show_map(items):
     return "{" + ", ".join(f"{key}: {text(item)}" for key, item in items.items()) + "}"
 
@@ -220,7 +240,9 @@ def model(name: str, fields: Fields, api: Any, library: bool, methods: dict[str,
         else:
             lines.append(f"    {own}: {hint(kind)}{' | None' if default is None else ''} = {default!r}")
         if is_group(kind) or isinstance(default, Record):
-            copies.append(f", {own}={copy('self.' + own, kind)}")
+            copies.append(copy("self." + own, kind))
+        else:
+            copies.append("self." + own)
         shown.append(f"{label(key)}={{{'show_list' if is_list(kind) else 'show_map' if is_map(kind) else 'text'}(self.{own})}}")
     title = name[0].upper() + name[1:]
     if library or api:
@@ -230,7 +252,7 @@ def model(name: str, fields: Fields, api: Any, library: bool, methods: dict[str,
             lines.append(f"    def {method}(self{args}):")
             lines.append(f"        return fn_{name}_{method}(self.copy(){args})")
     return ["@dataclass", f"class {cls(name)}:", *lines, "",
-            "    def copy(self):", f"        return replace(self{''.join(copies)})", "",
+            "    def copy(self):", f"        return {cls(name)}({', '.join(copies)})", "",
             "    def __str__(self):", f'        return f"{title}({", ".join(shown)})"', "", ""]
 def prompt(code: str) -> str: return f'print({code}, end="", flush=True)'
 def handler(name: str) -> str: return f"def {name}(*_):"
@@ -294,6 +316,16 @@ def maths(action: str, values: list[str], kind: str) -> str:
     if action in ("Floor", "Ceiling"):
         return f"int32(math.{'floor' if action == 'Floor' else 'ceil'}({inside}))"
     return f"{ {'Sqrt': 'square_root', 'Round': 'round_half_up'}.get(action, 'math.' + action.lower())}({inside})"
+def worded(action: str, code: str, part: str = "") -> str:
+    """An action on text. part is what it looks for."""
+    if action in ("Upper", "Lower"):
+        return f"text_{action.lower()}({code})"
+    if action in ("Before", "After"):
+        return f"text_{action.lower()}({code}, {part})"
+    if action == "Has":
+        return f"({part} in {code})"
+    names = {"Trim": "strip", "RemoveStart": "removeprefix", "RemoveEnd": "removesuffix"}
+    return f"{code}.{names.get(action, action.lower())}({part})"
 def item_at(items: str, at: str) -> str: return f"item_at({items}, {at})"
 def text_split(code: str, how: str, by: str, many: bool) -> str:
     def split(text: str) -> str:
@@ -359,7 +391,20 @@ def hint(kind: str) -> str:
 def string(text: str) -> str: return repr(text)
 
 
-def wrap(lines: list[str], functions: Functions, types: list[str], libs: dict[str, Any], library: bool = False) -> str:
+# How a program uses a helper. NAME is where its name goes.
+CALLED = r"(?<![\w.])NAME\(|(?<=json_list\()NAME\b|(?<=json_or_null\()NAME\b|(?<=json_map\()NAME\b"
+FAILS = re.compile(r"\b(raise|except) Failure\b")
+def with_failure(helpers: str, code: str) -> str:
+    if not FAILS.search(helpers + code):
+        return helpers
+    return f'class Failure(ValueError):\n    """What a .nl program can handle with Failed or Or."""\n\n\n{helpers}'
+def helper_module(names: set[str]) -> str:
+    """The Python file with the helpers that the files of a project share."""
+    code = with_failure(only_used(FUNCTIONS, "".join(f"{name}(\n" for name in names), CALLED), "raise Failure" if "Failure" in names else "")
+    needed = [f"import {name}\n" for name in ("json", "math", "re") if re.search(rf"(?<![\w.]){name}\.", code)]
+    return "# Used by the files made from .nl files here. Written again by every build.\n" + "".join(needed) + "\n\n" + code.rstrip() + "\n"
+def wrap(lines: list[str], functions: Functions, types: list[str], libs: dict[str, Any], library: bool = False, shared: str = "") -> str:
+    """shared is the module that has the helpers, when they are not written here."""
     imports = []
     for local, (module, member) in libs.items():
         if member:
@@ -370,12 +415,16 @@ def wrap(lines: list[str], functions: Functions, types: list[str], libs: dict[st
                       *[line for f in functions for line in f],
                       *([] if library else ["def main():", *(lines or ["    pass"]), "", "",
                                             'if __name__ == "__main__":', "    main()", ""])])
-    helpers = only_used(FUNCTIONS, code, r"(?<![\w.])NAME\(|(?<=json_list\()NAME\b|(?<=json_or_null\()NAME\b|(?<=json_map\()NAME\b")
-    if re.search(r"\b(raise|except) Failure\b", helpers + code):
-        helpers = f'class Failure(ValueError):\n    """What a .nl program can handle with Failed or Or."""\n\n\n{helpers}'
+    if shared:
+        found = [name for name in FUNCTIONS if re.search(CALLED.replace("NAME", name), code)]
+        found += ["Failure"] if FAILS.search(code) else []
+        imports += [f"from {shared} import {', '.join(sorted(found))}"] if found else []
+        helpers = ""
+    else:
+        helpers = with_failure(only_used(FUNCTIONS, code, CALLED), code)
     needed = [f"import {name}" for name in ("json", "math", "re") if re.search(rf"(?<![\w.]){name}\.", helpers + code)]
     if "@dataclass" in code:
-        used = [name for name in ("dataclass", "field", "replace") if re.search(rf"(?<![\w.]){name}\b", code)]
+        used = [name for name in ("dataclass", "field") if re.search(rf"(?<![\w.]){name}\b", code)]
         needed.append(f"from dataclasses import {', '.join(used)}")
     top = "\n".join(["# Generated from a .nl file. Edit that instead.", *needed, *imports])
     return top + "\n\n\n" + helpers + code

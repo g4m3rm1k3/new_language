@@ -1,0 +1,38 @@
+[g1 x5 ; Move over;]
+18
+G1 X5 ; MOVE OVER;
+g1 x5 ; move over;
+G1 X5 ; MOVE OVER;
+g1 x5 | Move over;
+[g1, x5]
+8
+g1 x5 ; Move over;
+none
+there is no "%" in the text
+!
+x5 ; Move over
+g1 x5 ; Move over;g1 x5 ; Move over;
+x5 ; Move over;
+starts
+ends
+false
+true
+|
+Move over;
+yes
+true
+[(one), two, (three), ]
+[(one), (three)]
+[(one), (three)]
+true
+(three)
+[one, three]
+(ONE)
+TWO
+(THREE)
+
+AB
+one letter stays one
+x
+Row(Text=hi)
+m

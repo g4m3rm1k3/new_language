@@ -31,7 +31,16 @@ const ACTIONS = {
   Every: { on: isList, use: "answer", type: () => "bool", in: ["test"], out: "boolResult", doc: "Does every item pass? An empty list does.", example: "if(listIntPricesEvery(Over(10))) { }" },
   Any: { on: isList, use: "answer", type: () => "bool", in: ["test"], out: "boolResult", doc: "Does at least one item pass?", example: "if(listIntPricesAny(Over(10))) { }" },
   At: { on: t => isList(t) || isMap(t), use: "answer", type: element, in: ["place"], out: "Item", doc: "One item of a list by its place (the first is 0, `end` is the last), or one value of a map by its text.", example: 'printLine listStringNamesAt(0);\nprintLine mapIntAgesAt("Ann")Or(0);' },
-  Has: { on: isMap, use: "answer", type: () => "bool", in: ['"text"'], out: "boolResult", doc: "Is there a value under this text?", example: 'if(mapIntAgesHas("Ann")) { }' },
+  Trim: { on: text, use: "answer", type: same, out: "Tidy", doc: "The text without the spaces and line ends around it.", example: "printLine stringRowTrim();" },
+  Upper: { on: text, use: "answer", type: same, out: "Big", doc: "The text in capitals.", example: "printLine stringRowUpper();" },
+  Lower: { on: text, use: "answer", type: same, out: "Small", doc: "The text in small letters.", example: "printLine stringRowLower();" },
+  Before: { on: text, use: "answer", type: same, in: ['":"'], out: "Start", doc: "What comes before the first one of these. It fails when there is none.", example: 'printLine stringRowBefore(";")Or(stringRow);' },
+  After: { on: text, use: "answer", type: same, in: ['":"'], out: "Rest", doc: "What comes after the first one of these. It fails when there is none.", example: 'printLine stringRowAfter(";")Or("");' },
+  RemoveStart: { on: text, use: "answer", type: same, in: ['"("'], out: "Rest", doc: "The text without this at its start. The same text when it isn't there.", example: 'printLine stringRowRemoveStart("(");' },
+  RemoveEnd: { on: text, use: "answer", type: same, in: ['")"'], out: "Start", doc: "The text without this at its end. The same text when it isn't there.", example: 'printLine stringRowRemoveEnd(")");' },
+  StartsWith: { on: text, use: "answer", type: () => "bool", in: ['"text"'], out: "boolResult", doc: "Does the text start with this?", example: 'if(stringRowStartsWith("G")) { }' },
+  EndsWith: { on: text, use: "answer", type: () => "bool", in: ['"text"'], out: "boolResult", doc: "Does the text end with this?", example: 'if(stringRowEndsWith(".nc")) { }' },
+  Has: { on: t => isMap(t) || text(t), use: "answer", type: () => "bool", in: ['"text"'], out: "boolResult", doc: "Is this in the text, or is there a value under this text in the map?", example: 'if(mapIntAgesHas("Ann")) { }' },
   Keys: { on: isMap, use: "answer", type: () => "listString", out: "listStringKeys", doc: "The texts of a map, in the order they came.", example: "mapIntAgesKeys()Each(printLine);" },
   Values: { on: isMap, use: "answer", type: t => "list" + t.slice(3), out: "All", doc: "The values of a map, in the order they came.", example: "mapIntAgesValues(listIntAges);" },
   Remove: { on: isMap, use: "line", in: ['"text"'], doc: "Take a value out. Nothing happens when it isn't there.", example: 'mapIntAgesRemove("Ann");' },
@@ -148,7 +157,7 @@ function definitions(source, read, loading = []) {
     const close = closing(from, open), block = from.indexOf("{", close), stop = from.indexOf(";", close);
     if (parts(from.slice(open + 1, close)).some(p => /:/.test(p) && (/\?\s*fail\b/.test(p) || !/\?\?\?|[^?]\?(?!\?)/.test(p.slice(p.indexOf(":")))))) return true;
     const inside = block >= 0 && (stop < 0 || block < stop) ? from.slice(block, closing(from, block)) : "";
-    return /\bfail\b/.test(inside) || !/\bFailed\b/.test(inside) && /FromJson\s*\(/.test(inside) || !/\bFailed\b|\)\s*Or\s*\(/.test(inside) && /\bmap[A-Z]\w*At\s*\(/.test(inside) || !/\bFailed\b|\)\s*Or\s*\(/.test(inside)
+    return /\bfail\b/.test(inside) || !/\bFailed\b/.test(inside) && /FromJson\s*\(/.test(inside) || !/\bFailed\b|\)\s*Or\s*\(/.test(inside) && /\bmap[A-Z]\w*At\s*\(|(Before|After)\s*\(/.test(inside) || !/\bFailed\b|\)\s*Or\s*\(/.test(inside)
       && (Object.entries(found.functions).some(([name, f]) => f.fails && new RegExp(`${name}\\s*\\(`).test(inside))
         || Object.entries(methods).some(([name, f]) => f.fails && inside.includes(`.${name}(`)));
   };
@@ -549,7 +558,7 @@ function suggest(source, offset, read = () => "", auto = "") {
       if (from.action === "FromJson" && args.trim()) { fails = placed = true; on = { type: "", rest: "Result" }; continue; }
       if (!type) return none;
       const yours = defs.functions[from.action] ?? defs.models[from.type]?.methods[from.action];
-      fails ||= !!yours?.fails || from.action === "At" && isMap(from.type);
+      fails ||= !!yours?.fails || from.action === "At" && isMap(from.type) || /^(Before|After)$/.test(from.action);
       placed = parts(args).length > (yours?.inputs ?? ACTIONS[from.action].in ?? []).length;
       on = { type, empty: false, rest: "Result" };
     }
@@ -632,7 +641,7 @@ function suggest(source, offset, read = () => "", auto = "") {
     const on = { type: element(itemTest.type), empty: false, rest: "Item" };
     if (/^\s*$/.test(at.args)) {
       if (!defs.models[on.type]) act("", on, at.word, 0);
-      for (const item of items) if (!["test", "bool"].includes(item.detail)) item.rank += 30; // these need a test after them
+      for (const item of items) item.rank += item.detail === "test" ? 0 : item.detail !== "bool" ? 100 : defs.functions[item.label] ? 0 : 50; // these need a test after them
       for (const [name, m] of Object.entries(defs.models[on.type]?.methods ?? {}))
         if (m.type === "bool" && !m.inputs.length && fits(name)) offer(name, name, "bool", 0, { kind: "action", doc: `A function of ${on.type}.` });
       if ("this".startsWith(typed)) offer("this", defs.models[on.type] ? "this." : "this", `the item (${say(on)})`, 50, { kind: "variable", again: true });
