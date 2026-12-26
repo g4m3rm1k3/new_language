@@ -360,7 +360,7 @@ class Compiler:
             ref.type, [(ref.fields.names[key], self.copied(*value)) for key, value in zip(keys, values)])
 
     def show(self, node: Node, this: Any) -> None:
-        self.emit(self.to.show(*self.expr(node[1], this)))
+        self.emit(self.to.show(*self.expr(node[1], this), node[3]))
 
     def condition(self, ref: Ref | Calculation | Joined, args: list[Node], this: Any) -> tuple[Any, ...]:
         """Return (test code, nullable paths the test proves)."""

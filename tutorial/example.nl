@@ -6,8 +6,8 @@ intParts = 8;
 singleStandard;
 fixtureBatch;
 
-print operationKind;                                     // Pocket
+printLine operationKind;                                     // Pocket
 intPartsEstimate(operationKind, singleStandard, intTime);
-print intTime;                                           // 62
+printLine intTime;                                           // 62
 intPartsEstimate(operationKind, fixtureBatch, intTime);
-print intTime;                                           // 50
+printLine intTime;                                           // 50

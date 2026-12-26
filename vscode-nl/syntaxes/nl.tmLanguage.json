@@ -191,7 +191,7 @@
     },
     {
       "name": "keyword.control.nl",
-      "match": "\\b(?:untilMax|return|print|and|or|else|function|handler|model|enum|interface|implements|target|using|from|as)\\b"
+      "match": "\\b(?:untilMax|return|printLine|print|and|or|else|function|handler|model|enum|interface|implements|target|using|from|as)\\b"
     },
     {
       "name": "keyword.control.window.nl",

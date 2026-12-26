@@ -15,8 +15,8 @@ function withdraw(intBalance : > 0, intAmount : > 0 <= intBalance, intResult : >
 
 intWallet = 100;
 intWalletWithdraw(30, intLeft);
-print intLeft;                    // 70
-print intWallet;                  // 100
+printLine intLeft;                // 70
+printLine intWallet;              // 100
 ```
 
 Read the call from left to right. The receiver `intWallet` supplies the first
@@ -105,10 +105,10 @@ function canAfford(intBalance: > 0 ?? -1) {
 
 int?Balance;
 int?BalanceCanAfford(intAnswer);
-print intAnswer;                 // 0
+printLine intAnswer;             // 0
 int?Balance = 25;
 int?BalanceCanAfford(intAnswer);
-print intAnswer;                 // 1
+printLine intAnswer;             // 1
 ```
 
 Here `-1` means “no balance provided”. Only the null path can produce it.
@@ -175,7 +175,7 @@ listIntPrices(5, 12, 20);
 stringText = "42";
 stringTextInt(int?Age);           // null if parsing fails
 ifInt?AgeHasValue() {
-    print int?Age;
+    printLine int?Age;
 }
 int?AgeOr(0, intShown);
 ```
@@ -211,13 +211,13 @@ listIntOrdersEach(intOrder) {
         }
     }
     ifIntTotalHasValue() {
-        print intTotal;             // 25, then 55
+        printLine intTotal;             // 25, then 55
     }
 }
 ```
 
 The first order has no matching prices and prints nothing. Each later order
-starts fresh. `Each()` exposes the current item as `this`. Use `print this;`
+starts fresh. `Each()` exposes the current item as `this`. Use `printLine this;`
 to print it. In nested loops, `this` refers to the innermost item. Give the
 outer loop an explicit item name to use it as an owner.
 
@@ -268,7 +268,7 @@ writing files. See [resolution rules](specification/semantics.md).
 listIntPrices(5, 12, 20);
 listIntPricesEach(intPrice) {
     ifIntPriceOver(10) {
-        print intPrice;
+        printLine intPrice;
     }
 }
 listIntPricesFor(0, end, 1);       // inclusive start, stop and step
@@ -280,7 +280,7 @@ Use `loop` to count. Both ends are included, and `this` is the current number:
 
 ```nl
 loop(1, 15) {
-    ifThis(%5)Equals(0) { print this; }      // 5, 10, 15
+    ifThis(%5)Equals(0) { printLine this; }      // 5, 10, 15
 }
 ```
 
@@ -338,10 +338,10 @@ doubleSide = 3; doubleSide(*1.5);          // 4.5
 doubleSideSqrt(doubleRoot);
 doubleSideRound(intWhole);                 // 5: a double never becomes an int by itself
 boolBig = doubleSideOver(4) and intWholeUnder(10);
-ifBoolBig { print doubleRoot; }
+ifBoolBig { printLine doubleRoot; }
 intSeconds = 3725;
 intSecondsDivMod(60, intMinutes, intLeft); // 62 and 5
-ifDoubleSideNear(4.5, 0.001) { print "close enough"; }
+ifDoubleSideNear(4.5, 0.001) { printLine "close enough"; }
 ```
 
 `doubleX = 5 / 2;` is an error, because `/` between ints drops the fraction. Write
@@ -356,7 +356,7 @@ pointStart(1, 2);
 moveFirst(pointStart, pointStart);
 moveFirst.pointTo.doubleX(+5);
 moveFirst.listPointPathAdd(moveFirst.pointTo);
-print moveFirst.pointTo.doubleX;           // 6, and pointStart is unchanged
+printLine moveFirst.pointTo.doubleX;           // 6, and pointStart is unchanged
 ```
 
 `python compiler.py --library moves.nl Moves.g.cs --namespace Shop.Logic` writes C#
@@ -364,15 +364,23 @@ that other C# can call, with plain names such as `Move.To.X`.
 
 ## Printing and joined tests
 
-`print` shows one value. `and` and `or` join whole tests, each starting from the
+`printLine` shows one value and ends the line. `print` stays on the same line, so you
+choose what comes between values. `printLine;` only ends the line:
+
+```nl
+loop(1, 3) { print this; print " "; }
+printLine;                         // 1 2 3
+```
+
+`and` and `or` join whole tests, each starting from the
 original value:
 
 ```nl
 loop(1, 15) {
-    ifThis(%3)Equals(0) and this(%5)Equals(0) { print "FizzBuzz"; }
-    elseIfThis(%3)Equals(0) { print "Fizz"; }
-    elseIfThis(%5)Equals(0) { print "Buzz"; }
-    else { print this; }
+    ifThis(%3)Equals(0) and this(%5)Equals(0) { printLine "FizzBuzz"; }
+    elseIfThis(%3)Equals(0) { printLine "Fizz"; }
+    elseIfThis(%5)Equals(0) { printLine "Buzz"; }
+    else { printLine this; }
 }
 ```
 

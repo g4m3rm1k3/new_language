@@ -91,32 +91,32 @@ intOrders(+1);
 customerBuyer("Ann", 12);
 customerBuyer.string?Email = "ann@example.com";
 customerBuyer.Visit(customerLoyal);
-print customerBuyer.intVisits;          // 12, original unchanged
-print customerLoyal.intVisits;          // 13
+printLine customerBuyer.intVisits;          // 12, original unchanged
+printLine customerLoyal.intVisits;          // 13
 ifCustomerBuyer.string?EmailHasValue() {
-    print customerBuyer.string?Email;
+    printLine customerBuyer.string?Email;
 } else {
     stringNote = "no email";
-    print stringNote;
+    printLine stringNote;
 }
 
 // PRESSURE: no list of models, so items are bare prices; names would need a
 // parallel structure the language cannot express (no list of strings either).
 listIntPrices(450, 1200, 300, 2500);
 listIntPricesSum(intSubtotal);
-print intSubtotal;                      // 4450
+printLine intSubtotal;                      // 4450
 listIntPricesMax(intPriciest);
-print intPriciest;                      // 2500
+printLine intPriciest;                      // 2500
 listIntPricesLength(intItems);
-print intItems;                         // 4
+printLine intItems;                         // 4
 listIntPricesBigItems(intBigTotal);
-print intBigTotal;                      // 3700
+printLine intBigTotal;                      // 3700
 
 listIntPricesFor(intP => intP * 2, listIntDoubled);
-print listIntDoubled;                   // [900, 2400, 600, 5000]
+printLine listIntDoubled;                   // [900, 2400, 600, 5000]
 listIntPricesForUpdate(intP => intP + 50);
 listIntPricesSum(intSubtotal);
-print intSubtotal;                      // 4650
+printLine intSubtotal;                      // 4650
 
 // Owner-scoped totals per threshold, expiring each iteration.
 listIntThresholds(500, 1500);
@@ -128,13 +128,13 @@ listIntThresholdsEach(intThreshold) {
         } else {}
     }
     ifIntTotalHasValue() {
-        print intTotal;                 // 350, then 2100
+        printLine intTotal;                 // 350, then 2100
         ifListIntMatchesHasValue() {
-            print listIntMatches;       // [350], then [500, 1250, 350]
+            printLine listIntMatches;       // [350], then [500, 1250, 350]
         } else {}
     } else {
         stringNote = "no matches";
-        print stringNote;
+        printLine stringNote;
     }
 }
 
@@ -142,57 +142,57 @@ listIntThresholdsEach(intThreshold) {
 stringText = "24";
 stringTextInt(int?Parsed);
 int?ParsedOr(0, intParsedShown);
-print intParsedShown;                   // 24
+printLine intParsedShown;                   // 24
 stringBad = "many";
 stringBadInt(int?Bad);
 ifInt?BadHasValue() {
-    print int?Bad;
+    printLine int?Bad;
 } else {
     stringNote = "unparsed";
-    print stringNote;
+    printLine stringNote;
 }
 
 // Contract defaults: invalid vs missing.
 intUnitCents = 200;
 intUnitCentsBulkPrice(0, intBulkTotal);
-print intBulkTotal;                     // 200
+printLine intBulkTotal;                     // 200
 intUnitCentsBulkPrice(intBulkTotal);
-print intBulkTotal;                     // 2400
+printLine intBulkTotal;                     // 2400
 
 intSubtotalDiscount(customerBuyer.intVisits, intDiscount);
-print intDiscount;                      // 400 (150 tier + 250 loyalty)
+printLine intDiscount;                      // 400 (150 tier + 250 loyalty)
 
 priorityKind = priority.Rush;
-print priorityKind;                     // Rush
+printLine priorityKind;                     // Rush
 stringLabel = "standard";
 ifPriorityKindEquals(priority.Standard) { stringLabel = "standard"; }
 elseIfPriorityKindEquals(priority.Rush) { stringLabel = "rush"; }
 elseIfPriorityKindEquals(priority.Overnight) { stringLabel = "overnight"; }
-print stringLabel;                      // rush
+printLine stringLabel;                      // rush
 
 counterDesk;
 courierRider;
 intItemsQuote(priorityKind, counterDesk, intCounterFee);
-print intCounterFee;                    // 500
+printLine intCounterFee;                    // 500
 intItemsQuote(priorityKind, courierRider, intCourierFee);
-print intCourierFee;                    // 1100
+printLine intCourierFee;                    // 1100
 
 intTotalDue = intSubtotal - intDiscount + intCourierFee;
-print intTotalDue;                      // 5350
+printLine intTotalDue;                      // 5350
 
 // Bounded loop: runs until the condition holds, at most 5 passes.
 intBatches = 3;
 intBatchesEquals(0) untilMax(5) {
     intBatches(-1);
-    print intBatches;                   // 2, 1, 0
+    printLine intBatches;                   // 2, 1, 0
 }
 
 // Destination aliasing: pay out of the wallet into itself.
 intWallet = 10000;
 intWalletPay(intTotalDue, intWallet);
-print intWallet;                        // 4650
+printLine intWallet;                        // 4650
 
-print intOrders;                        // 1
+printLine intOrders;                        // 1
 stringSummary = customerBuyer.stringName + " paid in cents:";
-print stringSummary;
-print intTotalDue;                      // 5350
+printLine stringSummary;
+printLine intTotalDue;                      // 5350

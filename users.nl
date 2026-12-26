@@ -14,25 +14,25 @@ model user {
 }
 
 userBuyer("Ann", 30);
-print userBuyer;
+printLine userBuyer;
 
 userBuyer.Birthday(userOlder);       // Ann is unchanged, userOlder is 31
-print userOlder.intAge;
-print userBuyer.intAge;
+printLine userOlder.intAge;
+printLine userBuyer.intAge;
 
 userBuyer.Birthday(userBuyer);       // now change Ann herself
 ifUserBuyerEquals(userOlder) {
     stringNote = "same";
-    print stringNote;
+    printLine stringNote;
 }
 
 userBuyer.string?Email = "ann@example.com";
 ifUserBuyer.string?EmailHasValue() {
-    print userBuyer.string?Email;
+    printLine userBuyer.string?Email;
 }
 
 userGuest;
 userGuest.stringName = "Guest";
 userGuest.string?EmailOr("no email", stringShown);
-print stringShown;
-print userGuest;
+printLine stringShown;
+printLine userGuest;

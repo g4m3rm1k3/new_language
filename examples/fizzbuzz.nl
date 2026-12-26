@@ -4,14 +4,14 @@ loop(1, 30) {
     stringWord = "";
     ifThis(%3)Equals(0) { stringWord(+"Fizz"); }
     ifThis(%5)Equals(0) { stringWord(+"Buzz"); }
-    ifStringWordEquals("") { print this; } else { print stringWord; }
+    ifStringWordEquals("") { printLine this; } else { printLine stringWord; }
 }
 
 loop(1, 101){
-    ifThis(%15)Equals(0){print"FizzBuzz";}
-    elseIfThis(%3)Equals(0){print"Fizz";}
-    elseIfThis(%5)Equals(0){print"Buzz";}
-    else { print this; }
+    ifThis(%15)Equals(0){printLine"FizzBuzz";}
+    elseIfThis(%3)Equals(0){printLine"Fizz";}
+    elseIfThis(%5)Equals(0){printLine"Buzz";}
+    else { printLine this; }
 }
 
 /*

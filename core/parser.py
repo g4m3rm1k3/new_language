@@ -8,7 +8,7 @@ from core.checks import matching_signature
 from core.names import ACTIONS, BUILTIN_TYPES, name_pattern, Ref
 from core.nodes import Check, COMPARISONS, Example, refs_in
 from core.source import LangError, tokenize
-from core.statements import number, StatementParser, WORDS
+from core.statements import number, PRINTS, StatementParser, WORDS
 from core.values import element, EnumDef, EnumValue, Fields, holds, Interface, is_list, NUMBERS, own, widened
 from core.types import Block, Value, Node
 
@@ -107,7 +107,7 @@ class Parser(StatementParser):
         if member is None and alias is None and "." in source:
             raise LangError(f"line {line}: give {source} a short name with 'as'")
         local = alias or member or source
-        if local in self.libs or local in ("print", "and", "or") \
+        if local in self.libs or local in (*PRINTS, "and", "or") \
                 or re.match(r"(py|this)([A-Z]|$)", local) \
                 or name_pattern().match(local):
             raise LangError(f"line {line}: '{local}' cannot be used as a library name")
@@ -205,7 +205,7 @@ class Parser(StatementParser):
         if (not re.fullmatch(r"[a-z]+", name) or name in self.models
                 or name in (*BUILTIN_TYPES, "list", "this", "end", "global", "if", "else", "loop",
                             "function", "return", "enum", "interface", "implements", "model",
-                            "print", "and", "or", *WORDS)):
+                            *PRINTS, "and", "or", *WORDS)):
             raise LangError(f"line {line}: a type name must be one new lowercase word")
         return name, line
 
@@ -418,7 +418,7 @@ class Parser(StatementParser):
                 if r.action in self.actions and r.action not in ACTIONS \
                         and r.action not in self.functions:
                     raise LangError(f"line {at}: define {r.action} before using it here")
-            elif text == "print":
+            elif text in PRINTS:
                 raise LangError(f"line {at}: a function cannot print")
         self.next()
         self.finish_owner(body)

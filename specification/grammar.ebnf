@@ -30,7 +30,7 @@ statement    = ref, [ "=", ( expr | test, [ joinedTests ] ) | arguments ], ";"
              | change, ";"
              | ref, arguments, [ "untilMax", "(", expr, ")" ], block
              | count | chain | ( "this", "=", expr | "this", stepList ), ";"
-             | "print", expr, ";"
+             | output, ";"
              | "return", expr, ";" ;
 count        = "loop", "(", expr, ",", expr, [ ",", typedName ], ")", block ;
 chain        = ifHead, ( branch | steps, block | joined ),
@@ -45,8 +45,9 @@ test         = ( ref | "this" ), ( arguments | steps ) | ref ;   (* a ref alone 
 step         = ( "+" | "-" | "*" | "/" | "%" ), atom ;
 branch       = arguments, block | inline ;
 inline       = "(", [ expr, "," ], effect, ")", ";" ;
-effect       = ref, arguments | change | "this", "=", expr | "this", stepList | "print", expr
+effect       = ref, arguments | change | "this", "=", expr | "this", stepList | output
              | "return", expr ;
+output       = "print", expr | "printLine", [ expr ] ;
 arguments    = "(", [ argument, { ",", argument }, [ "," ] ], ")" ;
 argument     = expr | "end" | typedName, "=>", expr | effect ;
 expr         = product, { ( "+" | "-" ), product } ;

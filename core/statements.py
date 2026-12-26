@@ -16,6 +16,7 @@ from core.values import checked, element, EnumDef, EnumValue, Fields, Interface,
 from core.types import Block, Functions, Models, Node, Token
 
 
+PRINTS = ("print", "printLine")        # printLine ends the line, print stays on it
 WORDS = {"true": True, "false": False, "pi": math.pi}
 
 
@@ -129,14 +130,17 @@ class StatementParser:
         return ("return", self.expr(), line)
 
     def print_statement(self) -> Node:
-        """print "Fizz"; or print intTotal; or print this;"""
-        line = self.next()[2]
+        """printLine "Fizz"; or print intTotal; or printLine; to only end the line"""
+        word, line = self.next()[1:]
+        ends = word == "printLine"
         if self.peek() in (";", ")"):
+            if ends:
+                return ("print", ("lit", ""), line, ends)
             raise LangError(f"line {line}: print needs a value, as in print \"hello\";", token=line)
         node = self.expr()
         if node[0] in ("setthis", "lambda", "change", "call", "end"):
-            raise LangError(f"line {line}: print shows one value", token=line)
-        return ("print", node, line)
+            raise LangError(f"line {line}: {word} shows one value", token=line)
+        return ("print", node, line, ends)
 
     def statement(self) -> Node:
         kind, word, line = self.t[self.i]
@@ -145,7 +149,7 @@ class StatementParser:
             if self.peek() != "}":
                 self.expect(";")
             return node
-        if word == "print":
+        if word in PRINTS:
             node = self.print_statement()
             self.expect(";")
             return node
@@ -180,7 +184,7 @@ class StatementParser:
             node = self.changed(ref, word)
             self.expect(";")
             return node
-        args = self.args(("print",) if ref.action in ("For", "ForUpdate") else ()) if self.peek() == "(" else None
+        args = self.args(PRINTS if ref.action in ("For", "ForUpdate") else ()) if self.peek() == "(" else None
         if not ref.action and isinstance(ref.fields, Interface):
             raise LangError(f"line {line}: interfaces are input parameters only")
         if not ref.action and isinstance(ref.fields, EnumDef) and args is not None:
@@ -486,12 +490,12 @@ class StatementParser:
             return node
         if node[0] == "call":
             return ("stmt", node[1], node[2], None, None, None)
-        raise LangError(f"line {line}: run print this, a call, or this = ...")
+        raise LangError(f"line {line}: run printLine this, a call, or this = ...")
 
     def ref(self, word: str, line: int) -> Ref:
         if word.endswith("Print") and self.peek() == "(" and not any(
                 name.endswith("Print") for name in (*self.actions, *self.functions)):
-            raise LangError(f"line {line}: write print {word[:-5].rstrip('.')};", token=line)
+            raise LangError(f"line {line}: write printLine {word[:-5].rstrip('.')};", token=line)
         owner: str | None = None
         if "::" in word:
             owner, word = word.split("::")
@@ -536,7 +540,7 @@ class StatementParser:
                 out.append(self.return_statement())
                 if self.peek() != ")":
                     raise LangError("return must end a one-line condition")
-            elif "print" in effects and self.peek() == "print":
+            elif "print" in effects and self.peek() in PRINTS:
                 out.append(self.print_statement())
             else:
                 out.append(self.expr())
@@ -599,8 +603,8 @@ class StatementParser:
             return ("end",)
         if text in WORDS:
             return ("lit", WORDS[text])
-        if text == "print":
-            raise LangError(f"line {line}: print is a statement of its own, not a value", token=line)
+        if text in PRINTS:
+            raise LangError(f"line {line}: {text} is a statement of its own, not a value", token=line)
         if kind == "word":
             enum, _, member = text.partition(".")
             definition = self.models.get(enum)

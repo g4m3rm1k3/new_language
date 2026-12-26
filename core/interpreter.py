@@ -200,7 +200,7 @@ class Interpreter:
             elif s[0] == "stmt":
                 self.statement(s, this)
             elif s[0] == "print":
-                print(display(self.eval(s[1], this)))
+                print(display(self.eval(s[1], this)), end="\n" if s[3] else "")
             elif s[0] == "if":
                 self.conditional(s, this)
             elif s[0] == "count":
@@ -550,7 +550,7 @@ class Interpreter:
                 if out is None:
                     current[0] = results[-1]
             elif body[0] == "print":
-                print(display(self.eval(body[1], current)))
+                print(display(self.eval(body[1], current)), end="\n" if body[3] else "")
             elif body[0] == "setthis":
                 current[0] = self.fit(checked(self.wanted(body[1], kind, current)), kind)
             elif body[0] == "call":

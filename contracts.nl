@@ -30,39 +30,39 @@ function pack(intSize : > 0, intCount : > 0 ??? 1, intResult) {
 
 intWallet = 100;
 intWalletWithdraw(30, intLeft);
-print intLeft;                 // 70
+printLine intLeft;                 // 70
 
 intTicket = 8;
 intTicketCost(3, intTotal);
-print intTotal;                // 24
+printLine intTotal;                // 24
 intTicketCost(intTotal);
-print intTotal;                // 16
+printLine intTotal;                // 16
 int?Count;
 intTicketCost(int?Count, intTotal);
-print intTotal;                // 16
+printLine intTotal;                // 16
 intTicketCost(0, intTotal);
-print intTotal;                // 8
+printLine intTotal;                // 8
 
 intTicketPack(-1, intTotal);
-print intTotal;                // 8
+printLine intTotal;                // 8
 intTicketPack(int?Count, intTotal);
-print intTotal;                // 8
+printLine intTotal;                // 8
 
 int?Balance;
 int?BalanceCanAfford(intAnswer);
-print intAnswer;               // 0
+printLine intAnswer;               // 0
 int?Balance = 25;
 int?BalanceCanAfford(intAnswer);
-print intAnswer;               // 1
+printLine intAnswer;               // 1
 // int?Balance = -1;            // Uncomment both lines to see the requirement fail.
 // int?BalanceCanAfford(intAnswer);
 
 int?Choice;
 int?ChoiceMenu(stringAction);
-print stringAction;            // Ask again
+printLine stringAction;            // Ask again
 int?Choice = 0;
 int?ChoiceMenu(stringAction);
-print stringAction;            // Quit
+printLine stringAction;            // Quit
 int?Choice = 3;
 int?ChoiceMenu(stringAction);
-print stringAction;            // Continue
+printLine stringAction;            // Continue

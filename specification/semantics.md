@@ -19,10 +19,10 @@ After a requirement, `?`, `??` and `???` introduce defaults.
 
 Keywords are contextual. Declaration heads are `target using from as enum
 interface implements model function example`. Control and expression words include
-`if elseIf else loop untilMax return this print and or end global`. Python additionally
+`if elseIf else loop untilMax return this print printLine and or end global`. Python additionally
 uses `handler` and the `py` prefix. Type names use lowercase ASCII letters.
 The built-in types and `list this end global if else loop function return enum interface
-implements model print and or true false pi` are unavailable as user type names. Avoid contextual keywords
+implements model print printLine and or true false pi` are unavailable as user type names. Avoid contextual keywords
 as identifiers. Use ASCII identifiers for cross-target source.
 
 Resolve a reference in this order.
@@ -232,9 +232,11 @@ a block. `HasValue` joined with `and` proves its path for the later tests and th
 block. Joined with `or` it proves nothing. Joined tests do not count toward enum
 coverage. `&` and `|` are reserved and rejected.
 
-`print value;` writes one value and a line end. The value can be any expression:
-`print "Fizz";`, `print this;`, `print listIntA;`. It is a statement, also allowed as
-the effect of a one-line condition and in `For(print this)`. There is no `Print`
+`printLine value;` writes one value and ends the line. `print value;` writes the value
+and stays on the line, so any other ending is printed as text: `print this; print ", ";`.
+`printLine;` only ends the line. `print;` is rejected. The value can be any expression:
+`printLine "Fizz";`, `print this;`, `printLine listIntA;`. Both are statements, also allowed
+as the effect of a one-line condition and in `For(printLine this)`. There is no `Print`
 action. A nullable value must be proven with `HasValue` first.
 
 As a statement, parentheses build a number or text from pieces.

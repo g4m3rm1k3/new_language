@@ -23,18 +23,18 @@ listItemOrder(itemBread, itemCake);
 
 listItemOrderEach(itemLine) {
     stringLine(itemLine.stringName, +": ", +itemLine.intCents);
-    print stringLine;                   // Bread: 450, then Cake: 1200
+    printLine stringLine;                   // Bread: 450, then Cake: 1200
 }
 
 listItemOrderOrderTotal(intTotal);
-print intTotal;                         // 1650
+printLine intTotal;                         // 1650
 listItemOrderNamesOver(1000, listStringBig);
-print listStringBig;                    // [Cake]
+printLine listStringBig;                    // [Cake]
 
 listStringNames("Ann", "Bob");
 listStringNamesAdd("Cy");
 listStringNamesFor(this(+"!"));
-print listStringNames;                  // [Ann!, Bob!, Cy!]
+printLine listStringNames;                  // [Ann!, Bob!, Cy!]
 
 listStatusHistory(status.Open, status.Paid);
-print listStatusHistory;                // [Open, Paid]
+printLine listStatusHistory;                // [Open, Paid]

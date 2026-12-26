@@ -221,9 +221,9 @@ def text(code: str, kind: str) -> str:
     return f"text({code})" if kind in ("double", "bool") else f"str({code})"
 def has_value(name: str) -> str: return f"{name} is not None"
 def equals(a: str, b: str, kind: str) -> str: return f"{a} == {b}"
-def show(code: str, kind: str) -> str:
-    return f"print(show_list({code}))" if is_list(kind) else \
-        f"print(text({code}))" if kind in ("double", "bool") else f"print({code})"
+def show(code: str, kind: str, ends: bool) -> str:
+    code = f"show_list({code})" if is_list(kind) else f"text({code})" if kind in ("double", "bool") else code
+    return f"print({code})" if ends else f'print({code}, end="")'
 def to_int(code: str) -> str: return f"to_int({code})"
 def or_(name: str, fallback: str) -> str: return f"({fallback} if {name} is None else {name})"
 def length(code: str, kind: str) -> str: return f"len({code})"

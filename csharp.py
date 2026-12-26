@@ -206,9 +206,9 @@ def text(code: str, kind: str) -> str:
     return f"Rt.Text({code})" if kind in ("double", "bool") else f"({code}).ToString()"
 def has_value(name: str) -> str: return f"{name} != null"
 def equals(a: str, b: str, kind: str) -> str: return f"{a}.SequenceEqual({b})" if is_list(kind) else f"{a} == {b}"
-def show(code: str, kind: str) -> str:
+def show(code: str, kind: str, ends: bool) -> str:
     code = f"Rt.Show({code})" if is_list(kind) else f"Rt.Text({code})" if kind in ("double", "bool") else code
-    return f"Console.WriteLine({code});"
+    return f"Console.{'WriteLine' if ends else 'Write'}({code});"
 def to_int(code: str) -> str: return f"Rt.ToInt({code})"
 def or_(name: str, fallback: str) -> str: return f"{name} ?? {fallback}"
 def length(code: str, kind: str) -> str: return f"{code}.Count" if is_list(kind) else f"Rt.Length({code})"
