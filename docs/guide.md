@@ -266,13 +266,13 @@ printLine -7 % 2;
 -3
 10
 0
-3
+3.5
 1
--4
+-3.5
 1
 ```
 
-`/` divides and `%` gives what is left over. Between ints, `/` rounds down.
+`/` divides and keeps the fraction. `%` gives what is left over.
 
 ```nl
 printLine 5.0 / 2;
@@ -300,9 +300,7 @@ intTotal(+5);
 printLine intTotal;
 intTotal(-3, *2);
 printLine intTotal;
-intTotal(/5);
-printLine intTotal;
-intTotal(%3);
+intTotal(%7);
 printLine intTotal;
 intExtra = 4;
 intTotal(+intExtra, *(intExtra - 1));
@@ -312,9 +310,8 @@ printLine intTotal;
 ```text
 15
 24
-4
-1
-15
+3
+21
 ```
 
 A calculation inside a step needs its own brackets, as in `*(intExtra - 1)`.
@@ -371,8 +368,62 @@ printLine intSide;
 ```
 
 ```text
-error: line 1: intSide cannot hold a double; use Round, Floor or Ceiling
+error: line 1: intSide cannot hold a fraction; say how to round, as in doubleSize / 2 | Round, or use Floor or Ceiling
 ```
+
+### Rounding with |
+
+`|` sends a whole calculation into an action. Read it from left to right.
+
+```nl
+intPrice = 995;
+intSale = intPrice * 90 / 100 | Round;
+printLine intSale;
+printLine intPrice * 90 / 100;
+printLine intPrice * 90 / 100 | Floor;
+printLine intPrice * 90 / 100 | Ceiling;
+```
+
+```text
+896
+895.5
+895
+896
+```
+
+A division can give a fraction, so an int needs to know how to round. This is an error
+even when the answer happens to be whole.
+
+```nl
+intHalf = 7 / 2;
+printLine intHalf;
+```
+
+```text
+error: line 1: intHalf cannot hold a fraction; say how to round, as in doubleSize / 2 | Round, or use Floor or Ceiling
+```
+
+```nl
+intTotal = 7;
+intTotal(/2);
+printLine intTotal;
+```
+
+```text
+error: line 2: / can give a fraction, so say how to round: intTotal = intTotal / ... | Round;
+```
+
+```nl
+intTotal = 7;
+intTotal = intTotal / 2 | Round;
+printLine intTotal;
+```
+
+```text
+4
+```
+
+A double keeps the fraction.
 
 ```nl
 doubleHalf = 5 / 2;
@@ -380,7 +431,79 @@ printLine doubleHalf;
 ```
 
 ```text
-error: line 1: / between ints drops the fraction before this becomes a double; make one side a double, as in 5.0 / 2
+2.5
+```
+
+`|` works with every action that gives an answer, and with your own functions. Put one
+after another. Inputs go in brackets.
+
+```nl
+function withdraw(intBalance, intAmount, intResult) { intResult = intBalance - intAmount; }
+intTotal = 7;
+printLine intTotal / 2 | Ceiling | Withdraw(1);
+printLine intTotal - 20 | AtLeast(0);
+printLine "Ann" + " Lee" | Length;
+```
+
+```text
+3
+0
+7
+```
+
+`|` takes everything on its left. To go on calculating, use brackets.
+
+```nl
+intTotal = 7;
+printLine (intTotal / 2 | Floor) * 10;
+```
+
+```text
+30
+```
+
+```nl
+intTotal = 7;
+printLine intTotal / 2 | Floor * 10;
+```
+
+```text
+error: line 2: | takes everything on its left; to go on calculating, put brackets around it, as in (... | Floor) * ...
+```
+
+It works anywhere a value can go.
+
+```nl
+listIntPrices(3, 5);
+listIntPricesEach(intPrice => intPrice / 2 | Round, printLine);
+intLimit = 3;
+if(intLimitOver(5 / 2 | Floor)) { printLine "over"; }
+```
+
+```text
+2
+3
+over
+```
+
+A name doesn't need `|`. Use the action directly.
+
+```nl
+doublePrice = 2.5;
+printLine doublePrice | Round;
+```
+
+```text
+error: line 2: | is for calculations; doublePrice can use Round directly, as in doublePriceRound()
+```
+
+```nl
+doublePrice = 2.5;
+printLine doublePriceRound();
+```
+
+```text
+3
 ```
 
 ### Number actions
@@ -407,7 +530,7 @@ printLine doubleDepthAtMost(1);
 -2.5
 ```
 
-For ints, `DivMod` gives both answers of a division.
+For ints, `DivMod` divides into a whole number and what is left.
 
 ```nl
 intSeconds = 3725;

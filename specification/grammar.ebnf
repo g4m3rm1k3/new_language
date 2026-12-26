@@ -60,7 +60,8 @@ call         = ref, arguments, { link, arguments } ;
 link         = capitalName | ".", identifier ;             (* a dot for a model's own function *)
 arguments    = "(", [ argument, { ",", argument }, [ "," ] ], ")" ;
 argument     = expr | "end" | typedName, "=>", ( expr | effect ) | effect ;
-expr         = product, { ( "+" | "-" ), product } ;
+expr         = sum, { "|", capitalName, [ arguments ] } ;    (* | only after a calculation *)
+sum          = product, { ( "+" | "-" ), product } ;
 product      = atom, { ( "*" | "/" | "%" ), atom } ;
 atom         = integer | double | "pi" | bool | string | ref | call | pick | enumValue | "this" | "-", atom | "(", expr, ")" ;
 

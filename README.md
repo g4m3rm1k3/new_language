@@ -356,8 +356,9 @@ intSecondsDivMod(60, intMinutes, intLeft); // 62 and 5
 if(doubleSideNear(4.5, 0.001)) { printLine "close enough"; }
 ```
 
-`doubleX = 5 / 2;` is an error, because `/` between ints drops the fraction. Write
-`5.0 / 2`. Doubles are compared with `Near`, `Over` and `Under`, never `Equals`.
+`/` keeps the fraction: `5 / 2` is 2.5. For an int, say how to round:
+`intHalf = 5 / 2 | Round;`, or use `Floor` or `Ceiling`. `|` sends a calculation into any
+action or function. Doubles are compared with `Near`, `Over` and `Under`, never `Equals`.
 
 ## Models inside models
 

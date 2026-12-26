@@ -8,7 +8,7 @@ TOKEN = re.compile(r"""
     (?P<skip>[ \t\r]+|//[^\n]*) | (?P<comment>/\*(?s:.*?)\*/) | (?P<unclosed>/\*) |
     (?P<nl>\n) | (?P<num>\d+(?:\.\d+)?(?:[eE][+-]?\d+)?) |
     (?P<str>"[^"\n]*") | (?P<word>(?:[A-Za-z_]\w*::)?[A-Za-z_]\w*(?:\?[A-Z]\w*)?(?:\.[A-Za-z_]\w*(?:\?[A-Z]\w*)?)*|\.[A-Za-z_]\w*) |
-    (?P<sym>=>|<=|>=|==|!=|\?{1,3}|[-+*/%(){},;=:<>]) | (?P<bad>.)""", re.X)
+    (?P<sym>=>|<=|>=|==|!=|\?{1,3}|\|\||[-+*/%(){},;=:<>|]) | (?P<bad>.)""", re.X)
 
 
 class LangError(Exception):
@@ -58,7 +58,7 @@ def tokenize(src: str, file: Any = None) -> list[Token]:
         elif kind == "unclosed":
             raise LangError(f"line {line}: this comment is never closed with */",
                             token=SourceLine(line, m.start() - start + 1, len(text), file))
-        elif text in ("&", "|"):
+        elif text in ("&", "||"):
             raise LangError(f"line {line}: write '{'and' if text == '&' else 'or'}' between two tests, not '{text}'",
                             token=SourceLine(line, m.start() - start + 1, len(text), file))
         elif kind == "bad":

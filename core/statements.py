@@ -8,7 +8,7 @@ import pathlib
 import re
 from typing import Any, NoReturn
 
-from core.checks import answer_type, check_answer, check_reachable, uses
+from core.checks import answer_type, check_answer, check_reachable, type_of, uses
 from core.names import ACTIONS, ANSWERS, BLOCK_ACTIONS, CONDITIONS, ONLY_ON, Ref
 from core.nodes import BY_ZERO, Calculation, Example, Joined, refs_in, STEPS
 from core.source import LangError
@@ -210,7 +210,7 @@ class StatementParser:
             self.next()
             value = self.truth() if ref.type == "bool" and not ref.action else self.expr()
             alone = value[2][0] if value[0] == "is" and getattr(value[1], "action", "") == "True" else value
-            if alone[0] == "answer" and not ref.action:
+            if alone[0] == "answer" and not alone[1].piped and not ref.action:
                 used = alone[1].action.split(".")[-1]
                 inputs = "..., " if alone[2] else ""
                 raise LangError(f"line {line}: put the name last instead of using =, as in "
@@ -325,7 +325,7 @@ class StatementParser:
                 if used.key == param.key and not used.glob and not used.owner:
                     used.key = hidden.key
                     used.path = used.key + (f".{used.field}" if used.field else "")
-            if effect[0] == "answer":
+            if effect[0] == "answer" and not effect[1].piped:
                 effect = self.finish_call(effect)
             if effect[0] not in ("print", "change", "stmt", "bind"):
                 raise LangError(f"line {ref.line}: after => put something to run, such as "
@@ -431,7 +431,7 @@ class StatementParser:
             if body[0] in ("print", "change", "setthis", "lambda"):
                 raise LangError(f"line {line}: after => give a value, or leave out where the answers go", token=line)
             return self.each_answers(ref, item, body, span, f"{item.key} => ...", line)
-        if body[0] == "answer":
+        if body[0] == "answer" and not body[1].piped:
             body = self.finish_call(body)
         if body[0] not in ("print", "change", "stmt", "bind"):
             self.each_answers(ref, item, body, span, f"{item.key} => ...", line)
@@ -500,7 +500,7 @@ class StatementParser:
         """stringLine("Total: ", +intTotal) starts fresh; intTotal(+5, *2) changes it."""
         first = self.peek(1)
         if first in STEPS:
-            return ("change", ref, self.steps(("ref", ref), word), first)
+            return ("change", ref, self.whole_steps(self.steps(("ref", ref), word), ref.type, word, ref.line), first)
         if first == ")":
             raise LangError(f"line {ref.line}: {word}() needs a value, as in {word}(...)", token=ref.line)
         self.expect("(")
@@ -509,7 +509,17 @@ class StatementParser:
             start = ("math", "join", ("lit", ""), start)
         if self.peek() != ")":
             self.expect(",")
-        return ("change", ref, self.steps(start, word, opened=True), None)
+        return ("change", ref, self.whole_steps(self.steps(start, word, opened=True), ref.type, word, ref.line), None)
+
+    def whole_steps(self, node: Node, kind: str, word: str, line: int) -> Node:
+        """An int cannot be divided in place, because the answer may have a fraction."""
+        step = node
+        while kind == "int" and step[0] == "math":
+            if step[1] == "/":
+                raise LangError(f"line {line}: / can give a fraction, so say how to round: "
+                                f"{word} = {word} / ... | Round;", token=line)
+            step = step[2]
+        return node
 
     def steps(self, left: Node, word: str, opened: bool = False) -> Node:
         """(+2, *3, %5) after a value: each step applies to the result so far."""
@@ -548,6 +558,8 @@ class StatementParser:
 
     def exact_test(self, word: str, line: int) -> tuple[Any, list[Node]]:
         ref, args = self.test(word, word, line)
+        if self.peek() == "|":
+            raise LangError(f"line {line}: write 'or' between two tests, not '|'", token=line)
         if not isinstance(ref, Calculation) and ref.action and len(args) != CONDITIONS[ref.action]:
             raise LangError(f"line {line}: wrong number of values for {word}", token=line)
         return ref, args
@@ -811,6 +823,8 @@ class StatementParser:
 
     def expr(self) -> Node:
         left = self.sum()
+        while self.peek() == "|":
+            left = self.piped(left)
         if self.peek() in ("=", "=>"):
             op = self.next()[1]
             right = self.print_statement() if op == "=>" and self.peek() in PRINTS else self.expr()
@@ -822,6 +836,39 @@ class StatementParser:
                 raise LangError("a lambda starts with a name, like intPrice => ...")
             return ("lambda", left[1], right)
         return left
+
+    def piped(self, left: Node) -> Node:
+        """intPrice * 90 / 100 | Round: the whole calculation on the left goes into the action on the right."""
+        self.next()
+        _, word, line = self.next()
+        if left[0] not in ("math", "lit", "pick", "answer", "ref", "this"):
+            raise LangError(f"line {line}: | works on a calculation", token=line)
+        if word in CONDITIONS or not re.fullmatch(r"[A-Za-z]\w*", word):
+            raise LangError(f"line {line}: put an action after |, as in | Round", token=line)
+        if word[0].islower() and re.match(r"(this|[a-z]+\??)[A-Z]", word):
+            raise LangError(f"line {line}: write 'or' between two tests, not '|'", token=line)
+        if word[0].islower():
+            raise LangError(f"line {line}: write {word[0].upper()}{word[1:]} after |, with a capital", token=line)
+        if left[0] in ("ref", "this") or left[0] == "answer" and not left[1].piped:
+            name = "the answer" if left[0] == "answer" else "this" if left[0] == "this" else left[1].path
+            inputs = "" if word in ANSWERS and word not in ("AtLeast", "AtMost", "Atan2", "Or") else "..."
+            direct = "without |" if left[0] == "answer" else f"as in {name}{word}({inputs})"
+            raise LangError(f"line {line}: | is for calculations; {name} can use {word} directly, {direct}", token=line)
+        within = self.each_items[-1].type if self.each_items else self.receiver.type if self.receiver else "int"
+        ref = self.link(type_of(left, self.functions, within), word, line)
+        ref.piped = True
+        args: list[Node] = []
+        if self.peek() == "(":
+            args = self.args()
+            if not args:
+                raise LangError(f"line {line}: write | {word} without brackets when nothing goes in", token=line)
+        check_answer(ref, args, self.functions)
+        if self.peek() in STEPS:
+            raise LangError(f"line {line}: | takes everything on its left; to go on calculating, put brackets around it, "
+                            f"as in (... | {word}) {self.peek()} ...", token=line)
+        if self.linked():
+            raise LangError(f"line {line}: put | before {self.peek()} too", token=line)
+        return ("answer", ref, args, left)
 
     def sum(self) -> Node:
         left = self.term()
@@ -851,6 +898,9 @@ class StatementParser:
         if text == "(":
             inner = self.expr()
             self.expect(")")
+            if self.linked():
+                raise LangError(f"line {line}: write | {self.peek().lstrip('.')} after a calculation, as in "
+                                "intPrice / 2 | Round", token=line)
             return inner
         if text == "this":
             if self.peek() != "(":
@@ -858,7 +908,8 @@ class StatementParser:
             if self.peek(1) not in STEPS:
                 raise LangError(f"line {line}: write this = ...; or start with a step, as in this(+...)",
                                 token=line)
-            return ("setthis", self.steps(("this",), "this"))
+            kind = self.each_items[-1].type if self.each_items else "int"
+            return ("setthis", self.whole_steps(self.steps(("this",), "this"), kind, "this", line))
         if text == "end":
             return ("end",)
         if text == "if":

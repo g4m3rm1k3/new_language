@@ -215,6 +215,17 @@
       "match": "(?<=Each\\()(?!print|loop)[a-z]\\w*(?=\\s*,)"
     },
     {
+      "match": "(\\|)\\s*([A-Z]\\w*)",
+      "captures": {
+        "1": {
+          "name": "keyword.operator.nl"
+        },
+        "2": {
+          "name": "entity.name.function.action.nl"
+        }
+      }
+    },
+    {
       "match": "\\b(this|self)([A-Z]\\w*)?(?!\\w)",
       "captures": {
         "1": {

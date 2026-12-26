@@ -44,6 +44,7 @@ class Ref:
     lazy = False
     lazy_field = False
     loop_item = False
+    piped = False                   # follows a |, so its answer may be set with =
     owner: str | None = None
 
     def __init__(self, word: str, line: int, actions: Sequence[str] = ACTIONS,

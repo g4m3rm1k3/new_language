@@ -82,18 +82,11 @@ def destinations(ref: Ref, args: list[Node]) -> list[Ref]:
     return [node[1] for node in last] if all(node[0] == "ref" for node in last) else []
 
 
-def whole_division(node: Node) -> bool:
-    """Whether an int calculation divides, which drops the fraction."""
-    if node[0] == "pick":
-        return whole_division(node[2]) or any(whole_division(value) for _, _, value in node[1])
-    return node[0] == "math" and (node[1] == "/" or whole_division(node[2]) or whole_division(node[3]))
-
-
-def check_widening(node: Node) -> None:
-    """An int may become a double, but not after it has lost its fraction."""
-    if whole_division(node):
-        raise LangError("/ between ints drops the fraction before this becomes a double; "
-                        "make one side a double, as in 5.0 / 2")
+def needs_rounding(ref: Ref) -> LangError:
+    """A value with a possible fraction cannot go into an int by itself."""
+    name = "a whole number" if ref.key[0] == "_" else ref.key
+    return LangError(f"line {ref.line}: {name} cannot hold a fraction; say how to round, "
+                     "as in doubleSize / 2 | Round, or use Floor or Ceiling", token=ref.line)
 
 
 def type_of(node: Node, functions: Functions, this: str) -> str:
@@ -113,7 +106,7 @@ def type_of(node: Node, functions: Functions, this: str) -> str:
         return picked_type([*(value for _, _, value in node[1]), node[2]], functions, this)
     if kind == "math":
         sides = [type_of(side, functions, this) for side in node[2:]]
-        return "string" if "string" in sides else "double" if "double" in sides else sides[0]
+        return "string" if "string" in sides else "double" if "double" in sides or node[1] == "/" else sides[0]
     return "bool" if kind == "is" else "py"
 
 

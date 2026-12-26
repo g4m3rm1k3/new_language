@@ -8,7 +8,7 @@ import re
 from collections.abc import Callable
 from typing import Any
 
-from core.checks import bind_arguments, bind_inputs, check_action, check_answer, check_widening, picked_type
+from core.checks import bind_arguments, bind_inputs, check_action, check_answer, needs_rounding, picked_type
 from core.names import ANSWERS, BLOCK_ACTIONS, ONLY_ON, Ref
 from core.nodes import BY_ZERO, Calculation, COMPARISONS, FunctionReturn, Joined, located, NUMBER_IN_TEXT
 from core.source import ContractError, LangError
@@ -75,8 +75,12 @@ class Interpreter:
         elif wanted is Record and getattr(value, "model", None) != ref.type:
             raise LangError(f"line {ref.line}: {ref.path} needs a {ref.type}")
         exact = type(value) is wanted if wanted in KINDS.values() else isinstance(value, wanted)
+        if ref.type == "int" and type(value) is float:
+            raise needs_rounding(ref)
         if not (exact or (value is None and ref.nullable)):
             raise LangError(f"line {ref.line}: {ref.key} cannot hold {value!r}")
+        if ref.type == "listInt" and any(type(item) is float for item in value):
+            raise needs_rounding(ref)
         if wanted is list and not holds(value, ref.type):
             raise LangError(f"line {ref.line}: {ref.key} only holds {element(ref.type)} values")
         scope = self.find(ref.key)
@@ -121,23 +125,21 @@ class Interpreter:
             return self.handlers[node[1]]
         if kind == "math":
             _, op, a, b = node
-            left, right = a, b
             a, b = self.eval(a, this), self.eval(b, this)
             if op == "join":
                 if isinstance(a, str) and isinstance(b, (int, float, str, EnumValue)):
                     return a + display(b)
                 op = "+"
             if {type(a), type(b)} == {int, float}:
-                check_widening(left if type(a) is int else right)
                 a, b = float(a), float(b)
             if op == "+" and {type(a), type(b)} in ({int, str}, {float, str}):
                 raise LangError(NUMBER_IN_TEXT)
             if type(a) is not type(b) or type(a) not in (int, float, str) or (isinstance(a, str) and op != "+"):
                 raise LangError(f"cannot do {a!r} {op} {b!r}")
-            if op in BY_ZERO:   # rounds down, so % 3 is always 0, 1 or 2
+            if op in BY_ZERO:   # / keeps the fraction, and % 3 is always 0, 1 or 2
                 if b == 0:
                     raise LangError(BY_ZERO[op])
-                return checked(a % b if op == "%" else a / b if isinstance(a, float) else a // b)
+                return checked(a % b if op == "%" else a / b)
             return checked(a + b if op == "+" else a - b if op == "-" else a * b)
         if kind == "answer":
             _, ref, args, start = node
@@ -163,10 +165,7 @@ class Interpreter:
 
     def wanted(self, node: Node, kind: str, this: Any) -> Value:
         """A value for a place of this type. An int becomes a double there."""
-        value = self.eval(node, this)
-        if kind == "double" and type(value) is int:
-            check_widening(node)
-        return widened(value, kind)
+        return widened(self.eval(node, this), kind)
 
     def external(self, node: Node, this: Any) -> Any:
         _, (kind, name, line), attrs, args, named = node

@@ -1,6 +1,6 @@
 "use strict";
 // Checks autocomplete: node vscode-nl/test.js
-// Each place is a line with | where the cursor is. The first offers must be the ones
+// Each place is a line with | where the cursor is, and ¦ for a | in the program. The first offers must be the ones
 // listed, and every offer must give a program the compiler accepts.
 const { spawnSync } = require("child_process");
 const fs = require("fs");
@@ -14,6 +14,7 @@ function isAdult(intYears, boolOut) { boolOut = intYearsOver(17); }
 enum size { Small, Large }
 model pet { stringName; intAge = 1; sizeCoat = size.Small; function older(intYears, petOut) { petOut = self; petOut.intAge(+intYears); } }
 listStringNames("Ann", "Bob");
+stringFriend = "Eve";
 listIntPrices(5, 12);
 intWallet = 100;
 doubleLength = 2.5;
@@ -22,7 +23,7 @@ petRex("Rex");
 int?Age;
 boolMember = true;
 `;
-const all = `printLine listStringNames; printLine listIntPrices; printLine intWallet; printLine doubleLength;
+const all = `printLine stringFriend; printLine listStringNames; printLine listIntPrices; printLine intWallet; printLine doubleLength;
 printLine sizeShirt; printLine petRex; printLine int?AgeOr(0); printLine boolMember;`;
 
 // [the line, the first offers, labels that must not be there]
@@ -75,6 +76,12 @@ const PLACES = [
   ["pri|", ["printLine", "print"]],
   ["model cat { intAge; function f(intOut) { intOut = 2 * self.|; } }", ["intAge"]],
   ["model cat { intAge; function f(catOut) { catOut = sel|; } }", ["self"], ["catSelf"]],
+  ["printLine intWallet / 2 ¦|;", ["Round", "Floor", "Ceiling"], ["Length", "Withdraw"]],
+  ["printLine intWallet / 2 ¦ Ro|;", ["Round"], ["Floor"]],
+  ["printLine intWallet / 2 ¦ Round ¦ |;", ["AtLeast", "AtMost", "Abs", "Withdraw"], ["Round", "Length"]],
+  ["printLine \"a\" + stringFriend ¦ |;", ["Length", "Shout"]],
+  ["printLine \"a\" + stringFriend ¦ Shout ¦ |;", ["Length", "Shout"]],
+  ["intHalf = intWallet * 2 / 3 ¦ F|; printLine intHalf;", ["Floor"]],
   ["// Nam|", []],
   ['printLine "Nam|";', []],
   ['printLine "a"; printLine Nam|;', ["listStringNames"]],
@@ -87,8 +94,8 @@ const PLACES = [
 
 const read = name => { try { return fs.readFileSync(path.join(root, name + ".nl"), "utf8"); } catch { return ""; } };
 const offers = source => {
-  const at = source.indexOf("|"), whole = source.slice(0, at) + source.slice(at + 1);
-  const { start, items } = suggest(whole, at, read, /[(.]/.test(whole[at - 1]) ? whole[at - 1] : "");
+  const at = source.indexOf("|"), whole = (source.slice(0, at) + source.slice(at + 1)).replace(/¦/g, "|"); // ¦ is a real pipe
+  const { start, items } = suggest(whole, at, read, /[(.|]/.test(whole[at - 1]) ? whole[at - 1] : "");
   return items.sort((a, b) => a.rank - b.rank).map(i => ({ ...i, whole, start, at }));
 };
 let failed = 0;

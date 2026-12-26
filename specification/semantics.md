@@ -70,17 +70,16 @@ Comparisons in signatures are independent constraints on the same parameter.
 They do not produce general boolean expressions. A call to
 a function, or to an action with one answer, may be used as a value (section 3).
 
-`a / b` is a whole number, rounded down: `7 / 2` is 3 and `-7 / 2` is -4.
+`a / b` is always a double: `7 / 2` is 3.5 and `6 / 2` is 3. An int takes it only after
+rounding: `intHalf = 7 / 2 | Round;`. So `intTotal(/2)` is rejected.
 `a % b` is the remainder. A nonzero remainder takes the sign of `b`, so
 `x % 3` is always 0, 1 or 2 and `-7 % 3` is 2, on every target. Dividing
 by 0 with either is an error, reported by the checker when the 0 is literal.
 
 `double` is a 64-bit floating-point number. A literal with a decimal point or exponent
 is a double: `0.5`, `2.0`, `1e-7`. An int is accepted where a double is wanted, and an
-int combined with a double gives a double. Because `/` between ints drops the
-fraction, `doubleX = 5 / 2;` is an error. Write `5.0 / 2`. A double never becomes an
-int by itself. Use `Round`, `Floor` or `Ceiling`. On doubles `/` keeps the fraction,
-and `%` takes the sign of the divisor. Doubles are always finite: overflow, division
+int combined with a double gives a double. A double never becomes an
+int by itself. Use `Round`, `Floor` or `Ceiling`. On doubles `%` takes the sign of the divisor. Doubles are always finite: overflow, division
 by 0 and the square root of a negative number are errors. They print with the
 shortest digits that identify the value, as JavaScript does: `2`, `0.1`, `1e-7`.
 `Equals`, `==` and `!=` reject doubles. Use `Near(value, tolerance)`, `Over` or `Under`.
@@ -94,7 +93,7 @@ is rejected as a second way to write the same thing. `pi` is a double literal.
 
 | Action | On | Gives |
 | --- | --- | --- |
-| `DivMod(by, quotient, rest)` | int | Both answers of a division, as `/` and `%` give them |
+| `DivMod(by, quotient, rest)` | int | The whole number of times, rounded down, and the rest as `%` gives it |
 | `AtLeast(low, out)`, `AtMost(high, out)` | int, double | The larger or smaller of the two |
 | `Abs(out)` | int, double | The value without its sign |
 | `Sqrt` `Sin` `Cos` `Tan` `(out)` | double | Angles are in radians |
@@ -187,6 +186,12 @@ These actions give one answer: `Length Sum Max Or AtLeast AtMost Abs Sqrt Sin Co
 Atan2 Floor Ceiling Round`. `Or` cannot follow another call, because an answer is never
 null. `DivMod` gives two answers, and `Int` and `ToDouble` may give null, so they need
 named destinations. They may end a chain. `Each` needs its own line.
+
+`calculation | Action` uses the value on the left as if it had a name, so its type decides
+which actions fit. `|` binds loosest of all: it takes the whole calculation. Several run from
+left to right. Inputs go in brackets, and without inputs there are none. It works with
+actions that give one answer and with functions. Its answer may be set with `=`. A name, `this`
+or a call uses the action directly, so `intWallet | Abs` is rejected.
 
 Functions cannot read globals, interact with Python, print or read input.
 Within a function, define helpers before calling them. Direct recursion and

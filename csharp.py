@@ -27,7 +27,7 @@ HELPERS = r'''    public static List<int> Indexes(int count, (int Start, int End
         }
         return result;
     }
-    public static int Divide(int a, int b)
+    public static int Quotient(int a, int b)
     {
         if (b == 0) throw new DivideByZeroException("cannot divide by 0");
         return checked((int)(((long)a - Remainder(a, b)) / b));
@@ -48,7 +48,7 @@ HELPERS = r'''    public static List<int> Indexes(int count, (int Start, int End
         && double.IsFinite(n) ? n : null;
     // Doubles are always finite, as ints never wrap around.
     public static double Fin(double x) => double.IsFinite(x) ? x : throw new OverflowException("double overflow");
-    public static double DivideDouble(double a, double b) =>
+    public static double Divide(double a, double b) =>
         b == 0 ? throw new DivideByZeroException("cannot divide by 0") : Fin(a / b);
     public static double RemainderDouble(double a, double b)
     {
@@ -187,9 +187,12 @@ def value(name: str, kind: str) -> str: return name + ("!" if kind == "string" e
 def copy(code: str, kind: str) -> str: return f"new {cs_type(kind)}({code})" if is_list(kind) else f"({code}).Copy()" if " " in code else f"{code}.Copy()"
 def list_of(items: str, kind: str) -> str: return f"new {cs_type(kind)} {{ " + ", ".join(items) + " }"
 def math(op: str, a: str, b: str, kind: str) -> str:
-    if op in ("/", "%"):
-        return f"Rt.{'Divide' if op == '/' else 'Remainder'}{'Double' if kind == 'double' else ''}({a}, {b})"
+    if op == "/":
+        return f"Rt.Divide({a}, {b})"
+    if op == "%":
+        return f"Rt.Remainder{'Double' if kind == 'double' else ''}({a}, {b})"
     return f"Rt.Fin({a} {op} {b})" if kind == "double" else f"({a} {op} {b})"
+def quotient(a: str, b: str) -> str: return f"Rt.Quotient({a}, {b})"
 def widen(code: str) -> str: return f"(double)({code})"
 def truth(value: bool) -> str: return "true" if value else "false"
 def near(value: str, other: str, limit: str) -> str: return f"Math.Abs({value} - {other}) <= {limit}"

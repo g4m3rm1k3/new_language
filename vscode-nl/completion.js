@@ -320,6 +320,47 @@ function suggest(source, offset, read = () => "", auto = "") {
     }
     return null;
   };
+  // After |: what can be done with the calculation on the left.
+  if (!at.path && at.chain === null && /\|\s*$/.test(at.lead)) {
+    const answers = { ...defs.functions, ...ACTIONS };
+    let type = null;
+    for (const [i, piece] of calculation(at.lead).split("|").slice(0, -1).entries()) {
+      const name = /^\s*(\w+)/.exec(piece)?.[1], how = answers[name];
+      type = i ? (typeof how?.type === "function" ? how.type(type) : how?.type) ?? null : kindOf(piece);
+      if (!type) return none;
+    }
+    const space = /\|$/.test(at.lead) ? " " : "";
+    const add = (name, inputs, found, more) => fits(name) && offer(name,
+      `${space}${name}${inputs.length ? `(${inputs.map((p, i) => `\${${i + 1}:${p}}`).join(", ")})` : ""}`, found, items.length, { kind: "action", ...more });
+    for (const name of ["Round", "Floor", "Ceiling", ...Object.keys(ACTIONS)]) {
+      const how = ACTIONS[name];
+      if (how.use === "answer" && how.on(type, false)) add(name, how.in ?? [], how.type(type), { doc: how.doc, example: `printLine intPrice / 2 | ${name}${how.in ? "(1)" : ""};` });
+    }
+    for (const [name, f] of Object.entries(defs.functions))
+      if (f.on === type) add(name, f.inputs.map(p => p.name), f.type, { doc: `Your function ${small(name)}.` });
+    return { start: at.start, items };
+  }
+
+  /** The calculation a line ends with: what follows its last =, comma, bracket or print. */
+  function calculation(lead) {
+    let depth = 0, i = lead.length - 1;
+    for (; i >= 0; i--) {
+      if (lead[i] === ")") depth++;
+      else if (lead[i] === "(" && depth-- === 0) break;
+      else if (!depth && /[=>,;{}]/.test(lead[i])) break;
+    }
+    return lead.slice(i + 1).replace(/^\s*(printLine|print|return)\b/, "");
+  }
+
+  /** The type of a calculation: text, a double when it divides or holds one, otherwise an int. */
+  function kindOf(piece) {
+    const own = [...piece.matchAll(/(?<![\w?.])[a-z][\w?.]*/g)].map(m => base(m[0])).filter(Boolean)
+      .map(v => (v.action ? defs.functions[v.action]?.type ?? ACTIONS[v.action]?.type?.(v.type) : v.type));
+    const from = source.slice(at.lead.length - calculation(at.lead).length).slice(0, piece.length);
+    if (own.includes("string") || /"/.test(from)) return "string";
+    return /\/|\d\.\d|\bpi\b/.test(piece) || own.includes("double") ? "double" : "int";
+  }
+
   let looking = false;
   function thisHere() {
     if (looking) return null;

@@ -23,7 +23,7 @@ def remainder(a, b):
     return a % b
 
 
-def divide(a, b):
+def quotient(a, b):
     if b == 0:
         raise ZeroDivisionError("cannot divide by 0")
     return i32(a // b)
@@ -35,7 +35,7 @@ def fin(x):
     return x
 
 
-def real_divide(a, b):
+def divide(a, b):
     if b == 0:
         raise ZeroDivisionError("cannot divide by 0")
     return fin(a / b)
@@ -201,8 +201,9 @@ def copy(code: str, kind: str) -> str: return f"list({code})" if is_list(kind) e
 def list_of(items: str, kind: str) -> str: return "[" + ", ".join(items) + "]"
 def math(op: str, a: str, b: str, kind: str) -> str:
     if op in ("/", "%"):
-        return f"{'real_' if op + kind == '/double' else ''}{'divide' if op == '/' else 'remainder'}({a}, {b})"
+        return f"{'divide' if op == '/' else 'remainder'}({a}, {b})"
     return f"i32({a} {op} {b})" if kind == "int" else f"fin({a} {op} {b})" if kind == "double" else f"({a} {op} {b})"
+def quotient(a: str, b: str) -> str: return f"quotient({a}, {b})"
 def widen(code: str) -> str: return f"float({code})"
 def truth(value: bool) -> str: return str(value)
 def near(value: str, other: str, limit: str) -> str: return f"abs({value} - {other}) <= {limit}"

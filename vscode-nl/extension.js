@@ -167,7 +167,7 @@ function activate(context) {
     vscode.commands.registerCommand("nl.run", () => run(vscode, false)),
     vscode.commands.registerCommand("nl.examples", () => run(vscode, true)),
     vscode.tasks.onDidEndTask(e => { if (e.execution === running) running = undefined; }),
-    vscode.languages.registerCompletionItemProvider({ language: "nl" }, completions(vscode), ".", "("),
+    vscode.languages.registerCompletionItemProvider({ language: "nl" }, completions(vscode), ".", "(", "|"),
     vscode.languages.registerDocumentSemanticTokensProvider({ language: "nl" }, provider, legend));
 }
 

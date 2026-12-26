@@ -16,7 +16,7 @@ import python_target
 from collections.abc import Callable, Iterable
 from types import ModuleType
 from typing import Any, NoReturn
-from core.checks import audit, bind_arguments, bind_inputs, check_action, check_answer, check_widening, one_type
+from core.checks import audit, bind_arguments, bind_inputs, check_action, check_answer, needs_rounding, one_type
 from core.examples import run_example
 from core.nodes import Calculation, Joined, located, NUMBER_IN_TEXT
 from core.parser import Parser
@@ -131,7 +131,7 @@ class Compiler:
         if ref.type == "double" and kind == "int":
             code, kind = self.to.widen(code), "double"
         if ref.type == "int" and kind == "double":
-            self.fail(ref, f"{ref.key} cannot hold a double; use Round, Floor or Ceiling")
+            raise needs_rounding(ref)
         if kind != ref.type or (maybe_null and not ref.nullable):
             self.fail(ref, f"{ref.key} cannot hold a {kind}{'?' if maybe_null else ''}")
         name = self.place(ref)
@@ -194,7 +194,8 @@ class Compiler:
                 raise LangError(f"cannot add a {tb} to text")
             if ta != tb or ta not in ("int", "double", "string") or (ta == "string" and op != "+"):
                 raise LangError(f"cannot use {op} on {ta} and {tb}")
-            return self.to.math(op, a, b, ta), ta
+            kind = "double" if op == "/" else ta        # 7 / 2 is 3.5
+            return self.to.math(op, a, b, kind), kind
         if kind == "answer":
             _, ref, args, start = node
             check_answer(ref, args, self.functions)
@@ -224,7 +225,6 @@ class Compiler:
         """An int becomes a double where a double is wanted."""
         if kind != "int" or wanted != "double":
             return code, kind
-        check_widening(node)
         return (f"{node[1]}.0" if node[0] == "lit" else self.to.widen(code)), "double"
 
     def wanted(self, node: Node, kind: str, this: Any = None) -> tuple[str, str]:
@@ -234,7 +234,8 @@ class Compiler:
         """The code for a value that must have this type, copied if it could be shared."""
         code, kind = self.wanted(node, wanted, this)
         if kind != wanted:
-            raise LangError(f"expected {'an' if wanted == 'int' else 'a'} {wanted}, got a {kind}")
+            rounding = "; say how to round, as in ... / 2 | Round" if (wanted, kind) == ("int", "double") else ""
+            raise LangError(f"expected {'an' if wanted == 'int' else 'a'} {wanted}, got a {kind}{rounding}")
         return self.copied(code, kind)
 
     def number(self, node: Node, this: Any = None) -> str:
@@ -351,6 +352,8 @@ class Compiler:
             values = [self.wanted(a, element(ref.type) if is_list(ref.type) else "", this) for a in args]
             if isinstance(ref.fields, Fields):
                 return self.store(ref, self.create(ref, values), ref.type)
+            if element(ref.type) == "int" and any(kind == "double" for _, kind in values):
+                raise needs_rounding(ref)
             if any(kind != element(ref.type) for _, kind in values):
                 self.fail(ref, f"{ref.key} only holds {element(ref.type)} values")
             return self.store(ref, self.to.list_of([self.copied(*v) for v in values], ref.type), ref.type)
@@ -694,8 +697,8 @@ class Compiler:
                 self.fail(ref, "DivMod needs two different variables for its answers")
             code, by = self.read(ref), self.number(args[0], this)
             answers = [self.fresh("_quotient"), self.fresh("_rest")]     # an answer may replace an input
-            for answer, op in zip(answers, "/%"):
-                self.emit(self.to.local(answer, self.to.math(op, code, by, "int")))
+            for answer, found in zip(answers, (self.to.quotient(code, by), self.to.math("%", code, by, "int"))):
+                self.emit(self.to.local(answer, found))
             for out, answer in zip(outs, answers):
                 self.store(out, answer, "int")
         elif a in ANSWERS:

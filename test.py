@@ -30,7 +30,7 @@ EXPECTED = {
               "same\n2\nb\na\n[6, 7]\n[a?, b?]\n[1, 2]\nold\n[Fast]\nfast\n[x]\n[Pet(Name=Rex, Age=3)]\n[]\n"),
     "receipt": "3 x Small = 900 cents\nTotal: 1250 cents\n",
     "starts": "5\n-5\n-3\n-8\n8\n9\nTotal: -8\n7\nab\nab!\n1\n1\n6\n4\n9\nn=3\nyes\n2\n",
-    "prices": "1112\n946\n3\n20\n",
+    "prices": "1112\n945\n3\n20\n",
     "divide": "3\n-4\n-4\n3\n-2\n2147483647\n-1073741824\n7\n10\nhalf\n",
     "bakery": "2400\n",
     "fizzbuzz": "1\n2\nFizz\n4\nBuzz\nFizz\n7\n8\nFizz\nBuzz\n11\nFizz\n13\n14\nFizzBuzz\n",
@@ -65,11 +65,11 @@ CASES = {
  "foobar": ((here/"examples/foobar.nl").read_text(), ""),
  "prices": ((here/"examples/prices.nl").read_text(), ""),
  "divide": ("""
-    intM = -7; intR = 7 / 2; printLine intR; intR = intM / 2; printLine intR; intR = 7 / -2; printLine intR;
-    intR = intM / -2; printLine intR; intR = -6 / 3; printLine intR;
-    intLow = -2147483647 - 1; intR = (intLow + 1) / -1; printLine intR; intR = intLow / 2; printLine intR;
-    intR = 1 + 2 * 9 / 3; printLine intR; intA = 7; intA(*3, /2); printLine intA;
-    if(intA(/3)Equals(3)) { stringS = "half"; printLine stringS; }
+    intM = -7; intR = 7 / 2 | Floor; printLine intR; intR = intM / 2 | Floor; printLine intR; intR = 7 / -2 | Floor; printLine intR;
+    intR = intM / -2 | Floor; printLine intR; intR = -6 / 3 | Floor; printLine intR;
+    intLow = -2147483647 - 1; intR = (intLow + 1) / -1 | Floor; printLine intR; intR = intLow / 2 | Floor; printLine intR;
+    intR = 1 + 2 * 9 / 3 | Floor; printLine intR; intA = 7; intA = intA * 3 / 2 | Floor; printLine intA;
+    if(intA(/3)Over(3)) { stringS = "half"; printLine stringS; }
  """, ""),
  "numbers": ((here/"tests/numbers.nl").read_text(), ""),
  "nested": ((here/"tests/nested.nl").read_text(), ""),
@@ -117,8 +117,8 @@ CASES = {
     if(intAOver(9)) { printLine "large"; } else { printLine "small"; }
     listIntLEach(printLine); int?N(7); if(int?NHasValue()) { printLine int?N; }
  """, ""),
- "divide by zero": ("intA = 5; intB = 0; intC = intA / intB; printLine intC;", ""),
- "divide overflow": ("intA = -2147483647 - 1; intB = -1; intC = intA / intB; printLine intC;", ""),
+ "divide by zero": ("intA = 5; intB = 0; intC = intA / intB | Round; printLine intC;", ""),
+ "divide overflow": ("intA = -2147483647 - 1; intB = -1; intC = intA / intB | Round; printLine intC;", ""),
  "receipt": ((here/"examples/receipt.nl").read_text(), ""),
  "starts": ("""
     model box { intWide; stringTag; }
@@ -487,10 +487,25 @@ with tempfile.TemporaryDirectory() as d:
         ("null after replacing the inner model", "model a { int?N; } model b { aInner; } bX; aY; if(bX.aInner.int?NHasValue()) { bX.aInner = aY; printLine bX.aInner.int?N; }", "may be null"),
         ("missing nested enum case", "enum e { One, Two } model a { eKind; } aX; if(aX.eKindEquals(e.One)) { printLine 1; }", "add e.Two"),
         ("interface field", "interface i { function f(intOut); } model a { iThing; }", "cannot be a field"),
-        ("lost fraction", "doubleX = 5 / 2; printLine doubleX;", "drops the fraction"),
-        ("lost fraction in a sum", "intA = 5; doubleX = 1.5 + intA / 2; printLine doubleX;", "drops the fraction"),
-        ("lost fraction in a call", "function f(doubleA, doubleB) { doubleB = doubleA; } doubleX = 1; doubleX.F(doubleY); listDoubleL(7 / 2); printLine listDoubleL; printLine doubleY;", "drops the fraction"),
-        ("double in an int", "intA = 1.5; printLine intA;", "use Round, Floor or Ceiling"),
+        ("fraction in an int", "intA = 5 / 2; printLine intA;", "say how to round"),
+        ("exact division in an int", "intA = 6 / 2; printLine intA;", "say how to round"),
+        ("fraction from a return", "function f(intA) { return this / 2; }", "say how to round"),
+        ("fraction in a list", "listIntL(7 / 2); printLine listIntL;", "say how to round"),
+        ("dividing an int in place", "intA = 5; intA(/2); printLine intA;", "intA = intA / ... | Round;"),
+        ("dividing the item in place", "listIntL(1); listIntLEach() { this(/2); } printLine listIntL;", "this = this / ... | Round;"),
+        ("pipe on a name", "intA = 5; printLine intA | Abs;", "as in intAAbs()"),
+        ("pipe on this", "loop(1, 2) { printLine this | Abs; }", "as in thisAbs()"),
+        ("pipe on an answer", "intA = 5; printLine intAAbs() | Abs;", "without |"),
+        ("pipe with empty brackets", "printLine 5 / 2 | Round();", "without brackets"),
+        ("pipe in lowercase", "printLine 5 / 2 | round;", "with a capital"),
+        ("pipe then a calculation", "printLine 5 / 2 | Round + 1;", "put brackets around it"),
+        ("call after brackets", "printLine (5 / 2)Round();", "write | Round after a calculation"),
+        ("call after a pipe", "printLine 5 / 2 | AtLeast(1)Round();", "put | before Round"),
+        ("pipe to a test", "printLine 5 / 2 | Over(1);", "put an action after |"),
+        ("pipe to the wrong type", "printLine 5 / 2 | Length;", "Length does not work on double"),
+        ("pipe between tests", "intA = 1; if(intAOver(0) | intAUnder(3)) { printLine intA; }", "write 'or' between two tests"),
+        ("pipe going nowhere", "listIntL(1); listIntLEach(intP => intP / 2 | Round);", "say where the answers go"),
+        ("double in an int", "intA = 1.5; printLine intA;", "or use Floor or Ceiling"),
         ("double equals", "doubleA = 1; if(doubleAEquals(1)) { printLine 1; }", "use Near"),
         ("steps double equals", "doubleA = 1; if(doubleA(*2)Equals(2)) { printLine 1; }", "use Near"),
         ("double contract equals", "function f(doubleA : == 1, intB) { intB = 1; }", "rarely exact"),
@@ -539,7 +554,7 @@ with tempfile.TemporaryDirectory() as d:
         ('value if with two types', 'intA = 5; printLine if(intAOver(3), 1)Else("x");', 'must have the same type, not int and string'),
         ('value if in a value if', 'intA = 5; printLine if(intAOver(3), 1)Else(if(intAOver(2), 2)Else(3));', 'cannot hold another'),
         ('value if that changes something', 'intA = 5; intB = if(intAOver(1), intA(+1))Else(2); printLine intB;', 'picks a value'),
-        ('value if losing a fraction', 'intA = 5; doubleX = if(intAOver(1), 5 / 2)Else(1.0); printLine doubleX;', 'drops the fraction'),
+        ('value if with a fraction', 'intA = 5; intB = if(intAOver(1), 5 / 2)Else(1); printLine intB;', 'say how to round'),
         ('never reached: Over', 'intA = 5; if(intAOver(17)) { } elseIf(intAOver(21)) { }', 'never reached, because intAOver(17)'),
         ('never reached: Under', 'intA = 5; if(intAUnder(17)) { } elseIf(intAUnder(3)) { }', 'never reached'),
         ('never reached: Equals', 'intA = 5; if(intAUnder(17)) { } elseIf(intAEquals(3)) { }', 'never reached'),
@@ -769,6 +784,7 @@ with tempfile.TemporaryDirectory() as d:
     rejects("self as a type name", "model self { intA; }")
     both("self", pet.format("boolOut = selfEquals(petOther) and self.intAgeOver(1);") +
          'petA("Rex", 3); printLine petA.f(petA);', "true\n")
+    both("dividing and pipes", open(here/"tests/pipes.nl", encoding="utf-8").read(), open(here/"tests/pipes.txt", encoding="utf-8").read())
     pet = ("function shout(stringText, stringOut) { stringOut = stringText + \"!\"; }\nmodel pet { stringName; "
            "function older(petOut) { petOut = self; petOut.stringName(+\"+\"); } function label(stringOut) { stringOut = self.stringName; } }\n"
            "petA(\"Rex\"); listPetAll(petA);\n")
@@ -783,9 +799,10 @@ with tempfile.TemporaryDirectory() as d:
     # Only the helpers a program uses are written, with the ones those need.
     for source, sharp, py in (
             ("intA = 1; printLine intA;", [], []),
-            ("intA = 7; printLine intA / 2;", ["Divide", "Remainder"], ["i32", "divide"]),
-            ("doubleA = 7; printLine doubleA / 2;", ["Fin", "DivideDouble", "Text", "Number"],
-             ["fin", "real_divide", "number_text", "text"])):
+            ("intA = 7; printLine intA / 2;", ["Fin", "Divide", "Text", "Number"], ["fin", "divide", "number_text", "text"]),
+            ("intA = 7; intADivMod(2, intQ, intR); printLine intQ + intR;", ["Quotient", "Remainder"], ["i32", "remainder", "quotient"]),
+            ("doubleA = 7; printLine doubleA / 2;", ["Fin", "Divide", "Text", "Number"],
+             ["fin", "divide", "number_text", "text"])):
         cs, python = compile_source(source, "csharp"), compile_source(source, "python")
         check("only used C# helpers: " + source,
               [n for n in csharp.METHODS if re.search(rf"static [^(]*\b{n}\(", cs)] == sharp, cs)
@@ -796,13 +813,13 @@ using winui;
 window half {
     numberbox intParts { stringLabel = "Parts"; intDefault = 8; }
     bar intShown("Half", "parts");
-    onChange() { intShown = intParts / 2; }
+    onChange() { intShown = intParts / 2 | Round; }
 }
 """)
     from winui import render
     files = render(window)[1]
     check("window code gets its helpers", "Rt.Divide(" in files["MainWindow.xaml.cs"]
-          and "static int Divide(" in files["Logic.g.cs"] and "ToInt" not in files["Logic.g.cs"], files["Logic.g.cs"])
+          and "static double Divide(" in files["Logic.g.cs"] and "ToInt" not in files["Logic.g.cs"], files["Logic.g.cs"])
     check("no empty helper class", "Rt" not in compile_source("printLine 1;", "csharp"))
     library = compile_source(planning, "csharp", library=True)
     check("WinUI generated source current", library == (here/"tutorial/JobPlanner/Planning.g.cs").read_text(encoding="utf-8"))
