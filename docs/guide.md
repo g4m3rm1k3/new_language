@@ -918,9 +918,7 @@ they don't.
 
 ```nl
 listIntAges(5, 18, 40);
-listIntAgesEach() {
-    printLine if(thisOver(21), "old timer")ElseIf(thisOver(17), "adult")Else("child");
-}
+listIntAgesEach(printLine if(thisOver(21), "old timer")ElseIf(thisOver(17), "adult")Else("child"));
 ```
 
 ```text
@@ -1069,20 +1067,7 @@ printLine intAll;
 
 ### Every item in a list
 
-```nl
-listStringNames("Ann", "Bob");
-listStringNamesEach() { printLine this; }
-listStringNamesEach(stringName) { printLine stringName + "!"; }
-```
-
-```text
-Ann
-Bob
-Ann!
-Bob!
-```
-
-To print one thing for each item, put it in the brackets. `printLine` alone prints the item.
+Put what to do in the brackets. `this` is the current item, and `printLine` alone prints it.
 
 ```nl
 listStringNames("Ann", "Bob");
@@ -1179,6 +1164,20 @@ listStringNamesEach() { print this; print ": "; printLine thisLength(); }
 ```text
 Ann: 3
 Bob: 3
+```
+
+With a loop inside the block, name the item, because `this` is then the inner loop's.
+
+```nl
+listStringNames("Ann", "Bob");
+listStringNamesEach(stringName) {
+    loop(1, 2) { print stringName; print this; print " "; }
+}
+printLine;
+```
+
+```text
+Ann1 Ann2 Bob1 Bob2 
 ```
 
 ### Until something is true
@@ -1925,7 +1924,7 @@ model pet { stringName; intAge; }
 petRex("Rex", 3);
 petTom("Tom", 5);
 listPetAll(petRex, petTom);
-listPetAllEach() { printLine this.stringName; }
+listPetAllEach(printLine this.stringName);
 listPetAllEach(petOne => petOne.intAge, listIntAges);
 printLine listIntAges;
 ```
