@@ -16,7 +16,7 @@ import python_target
 from collections.abc import Callable, Iterable
 from types import ModuleType
 from typing import Any, NoReturn
-from core.checks import always_sets, audit, bind_arguments, bind_inputs, check_action, check_answer, has_library, library_read, needs_rounding, one_type, read_before_set
+from core.checks import always_sets, answer_place, audit, bind_arguments, bind_inputs, check_action, check_answer, has_library, library_read, needs_rounding, one_type, read_before_set, uses
 from core.dotnet import Net
 from core.examples import run_example
 from core.nodes import Calculation, FAIL_TEXT, Joined, line_of, located, NUMBER_IN_TEXT
@@ -95,13 +95,16 @@ class Compiler:
                 return scope[key]
         return None
 
-    def declare(self, ref: Ref) -> str:
+    def declare(self, ref: Ref, first: str | None = None) -> str:
+        """Make a variable, with its first value when there is one."""
         name = self.fresh(ref.key.replace("?", "OrNull"))
         self.scopes[-1][ref.key] = name
         definition = self.models.get(ref.base_type)
         if isinstance(definition, Interface):
             self.fail(ref, "interfaces are input parameters only")
-        if isinstance(definition, EnumDef) and not ref.lazy:
+        if first is not None:
+            code = self.to.start(name, ref.base_type, ref.base_nullable, first)
+        elif isinstance(definition, EnumDef) and not ref.lazy:
             code = self.to.local(name, self.to.enum_value(ref.type, definition.members[0]))
         else:
             code = self.to.declare(name, ref.base_type, ref.base_nullable or ref.lazy)
@@ -151,6 +154,11 @@ class Compiler:
         if name is None:
             if ref.field:
                 self.fail(ref, f"{ref.key} does not exist here")
+            if self.outside is None and not ref.lazy:
+                self.declare(ref, self.copied(code, ref.type))
+                if maybe_null or isinstance(ref.fields, Fields):
+                    self.forget(ref.path)
+                return
             name = self.declare(ref)
         code = self.copied(code, ref.type)
         if maybe_null:
@@ -163,7 +171,7 @@ class Compiler:
 
     def target(self, node: Node, line: int) -> Ref:
         if node[0] != "ref" or node[1].action:
-            raise LangError(f"line {line}: end with where the answer goes: a variable, this or a lambda")
+            raise answer_place(node, line)
         return node[1]
 
     def expr(self, node: Node, this: Any = None) -> tuple[str, str]:
@@ -708,6 +716,12 @@ class Compiler:
             if each == "item":              # it only lives inside this expression
                 self.used.discard(each)
             return getattr(self.to, a.lower() + "_")(items, each, test), ref.type if a == "Where" else "bool"
+        if a == "At":
+            items = self.read(ref)
+            at = f"{self.to.length(items, ref.type)} - 1" if args[0] == ("end",) else self.number(args[0], this)
+            return self.to.item_at(items, at), element(ref.type)
+        if a == "Lines":
+            return self.to.text_lines(self.read(ref)), "listString"
         if a in ONLY_ON:
             values = [self.read(ref), *(self.typed(n, ref.type, this) for n in args)]
             return self.to.maths(a, values, ref.type), "int" if a in ("Floor", "Ceiling", "Round") else ref.type
@@ -755,6 +769,13 @@ class Compiler:
             if optional:
                 fallback, _ = self.wanted(("lit", p.argument_default), p.type)
                 self.emit(self.to.local(p.key, self.to.or_(raw, fallback)))
+        if self.library and self.to is python_target:      # the caller keeps its own lists and models
+            changed: list[Ref] = []
+            uses(body, set(), changed)
+            for key in {ref.key for ref in changed}:
+                for p in inputs:
+                    if p.key == key and (is_list(p.type) or isinstance(p.fields, Fields)):
+                        self.emit(self.to.assign(p.key, self.to.copy(p.key, p.type)))
         bounds = {p.key: self.find(p.key) for p in inputs}
         for p, (raw, _, optional) in zip(inputs, signature):
             if optional and p.checks:
@@ -873,8 +894,8 @@ def compile_source(source: str, target: str, folder: str | pathlib.Path = ".", *
 def compile_program(parser: Parser, program: Block, target: str, *, library: bool = False, space: str = "",
                     beside: Callable[[], str] | None = None, trace: str = "") -> str:
     """Emit a parsed program, including any imported definitions. beside gives code that uses the same helpers."""
-    if library and (target != "csharp" or program or parser.globals):
-        raise LangError("a C# library needs definitions only, without executable statements")
+    if library and (program or parser.globals):
+        raise LangError("a library needs definitions only, without executable statements")
     to = TARGETS[target]
     if target != "python" and (parser.libs or parser.handlers
                                or any(t[1].startswith("py") and t[1][2:3].isupper()
@@ -911,7 +932,7 @@ def compile_program(parser: Parser, program: Block, target: str, *, library: boo
                        if word.startswith(name + ".")}
             types.append(to.model(name, definition, api, library, methods))
     if target == "python":
-        return to.wrap(compiler.lines, functions, types, parser.libs)
+        return to.wrap(compiler.lines, functions, types, parser.libs, library)
     return to.wrap(compiler.lines, functions, types, library, space, beside() if beside else "", dotnet_names)
 
 

@@ -8,11 +8,11 @@ import re
 from collections.abc import Callable
 from typing import Any
 
-from core.checks import bind_arguments, bind_inputs, check_action, check_answer, has_library, made_by, needs_rounding, picked_type
+from core.checks import answer_place, bind_arguments, bind_inputs, check_action, check_answer, has_library, made_by, needs_rounding, picked_type
 from core.names import ANSWERS, BLOCK_ACTIONS, ITEM_TESTS, ONLY_ON, Ref
 from core.nodes import BY_ZERO, Calculation, COMPARISONS, FAIL_TEXT, FunctionReturn, Joined, located, LOW_FIRST, NUMBER_IN_TEXT
 from core.source import ContractError, LangError
-from core.values import checked, display, element, EnumDef, EnumValue, Fields, holds, Interface, is_list, KINDS, NUMBERS, own, Record, widened
+from core.values import no_item, text_lines, checked, display, element, EnumDef, EnumValue, Fields, holds, Interface, is_list, KINDS, NUMBERS, own, Record, widened
 from core.types import Block, Functions, Node, Value
 
 
@@ -99,8 +99,8 @@ class Interpreter:
             (self.scopes[-1] if scope is None else scope)[ref.key] = value
 
     def target(self, node: Node, line: int) -> Ref:
-        if node[0] != "ref":
-            raise LangError(f"line {line}: end with where the answer goes: a variable, this or a lambda")
+        if node[0] != "ref" or node[1].action:
+            raise answer_place(node, line)
         return node[1]
 
     def number(self, node: Node, this: Any = None) -> int:
@@ -530,6 +530,14 @@ class Interpreter:
             found = self.get(ref)
             return own([v for v in found if passes(v)]) if a == "Where" else \
                 all(map(passes, found)) if a == "Every" else any(map(passes, found))
+        if a == "At":
+            found = self.get(ref)
+            at = len(found) - 1 if args[0] == ("end",) else self.number(args[0], this)
+            if not 0 <= at < len(found):
+                raise LangError(f"line {ref.line}: {no_item(at, len(found))}")
+            return own(found[at])
+        if a == "Lines":
+            return text_lines(self.get(ref))
         if a in ONLY_ON:
             return checked(self.maths(ref, [self.wanted(n, ref.type, this) for n in args]))
         if a == "Or":

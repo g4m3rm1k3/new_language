@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from collections.abc import Iterable
 from typing import Any, NoReturn
 
-from core.names import ANSWERS, BLOCK_ACTIONS, Ref
+from core.names import ACTIONS, ANSWERS, BLOCK_ACTIONS, Ref
 from core.nodes import Calculation, Joined, refs_in
 from core.source import LangError
 from core.values import checked, display, element, EnumDef, Fields, is_list, own
@@ -24,6 +24,8 @@ ACTION_RULES = {
     "Read": ActionRule((0, 1), ("string",)),
     "Int": ActionRule((1,), ("string",)),
     "Length": ActionRule((1,), ("string", "list")),
+    "At": ActionRule((2,), ("list",)),
+    "Lines": ActionRule((1,), ("string",)),
     "Add": ActionRule((1,), ("list",)),
     "Sum": ActionRule((1,), ("listInt", "listDouble")),
     "Max": ActionRule((1,), ("listInt", "listDouble")),
@@ -63,6 +65,8 @@ def answer_type(ref: Ref, functions: Functions) -> str:
         return ref.type
     if ref.action in ("Every", "Any"):
         return "bool"
+    if ref.action == "Lines":
+        return "listString"
     if ref.action in ("Length", "Floor", "Ceiling", "Round"):
         return "int"
     return element(ref.type) if is_list(ref.type) else ref.type
@@ -87,6 +91,16 @@ def destinations(ref: Ref, args: list[Node]) -> list[Ref]:
         return []
     last = args[-2:] if ref.action == "DivMod" else args[-1:]
     return [node[1] for node in last] if all(node[0] == "ref" for node in last) else []
+
+
+def answer_place(node: Node, line: int) -> LangError:
+    """An answer needs a variable, and a name that ends in an action is a call instead."""
+    if node[0] == "ref" and node[1].action:
+        ref = node[1]
+        word = ref.action.split(".")[-1]
+        return LangError(f"line {ref.line}: {ref.path}{word} means {word} on {ref.path}, because {word} is "
+                         f"{'an action' if word in ACTIONS else 'a function'}; give the answer another name", token=ref.line)
+    return LangError(f"line {line}: end with where the answer goes: a variable, this or a lambda")
 
 
 def needs_rounding(ref: Ref) -> LangError:

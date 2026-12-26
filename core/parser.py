@@ -115,8 +115,9 @@ class Parser(StatementParser):
             return self.load(source, path, member, alias, line)
         if source[:1].isupper():
             return self.use_dotnet(source, member, alias, line)
-        if importlib.util.find_spec(source.partition(".")[0]) is None:
-            raise LangError(f"line {line}: there is no {source}.nl or Python library '{source}'")
+        own = self.folder.joinpath(*source.split("."))      # your own Python, beside the .nl file
+        if not own.with_suffix(".py").is_file() and not own.is_dir() and importlib.util.find_spec(source.partition(".")[0]) is None:
+            raise LangError(f"line {line}: there is no {source}.nl, {source}.py or Python library '{source}'")
         if member is None and alias is None and "." in source:
             raise LangError(f"line {line}: give {source} a short name with 'as'")
         local = alias or member or source

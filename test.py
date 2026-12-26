@@ -891,6 +891,76 @@ pyData = json.loads("{bad")Failed(stringWhy) { pyData = json.loads("[1]"); } pri
 intA = json.loads("x")Or(3); printLine intA; intA = json.loads("4")Or(3); printLine intA; intA = json.loads("4.5")Or(5); printLine intA;
 json.loads("x")Failed() { printLine "no"; }""", "[1]\n3\n4\n5\nno\n")
     rejects("library value unset when it fails", 'using json; pyData = json.loads("{")Failed() { printLine 1; } printLine pyData;')
+    both("one item", 'model pet { stringName; intAge = 1; } petRex("Rex"); listPetAll(petRex); listPetAllAt(0, petOne); petOne.intAge(+4); printLine petOne.intAge; '
+         'printLine listPetAll; listIntA(5, 6); printLine listIntAAt(end) - listIntAAt(0); stringA = ""; printLine stringALines();',
+         "5\n[Pet(Name=Rex, Age=1)]\n1\n[]\n")
+    for label, source in [("past the end", "listIntA(1); printLine listIntAAt(1);"), ("below 0", "listIntA(1); intB = 0; printLine listIntAAt(intB - 1);"),
+                          ("last of none", "listIntA(); printLine listIntAAt(end);")]:
+        (d/"t.nl").write_text(source)
+        x = sh([sys.executable, str(here/"namelang.py"), str(d/"t.nl")])
+        (d/"t.py").write_text(compile_source(source, "python", d))
+        y = sh([sys.executable, str(d/"t.py")])
+        check("no item " + label, "there is no item" in x.stderr and "there is no item" in y.stderr and x.returncode and y.returncode, (x, y))
+    rejects("text as a place", 'listIntA(1); printLine listIntAAt("a");')
+    try:
+        compile_source("function gone(intA, intB) { intB = intA; } listIntA(1); listIntAAt(0, intIfGone);", "python", d)
+        check("a name that ends in a function", False)
+    except LangError as e:
+        check("a name that ends in a function", "Gone is a function; give the answer another name" in str(e), e)
+    (d/"mine.py").write_text("def double(n):\n    return n * 2\n")
+    both("your own Python", "using mine; intA = mine.double(4); printLine intA;", "8\n")
+
+    # A folder with a project.nl becomes a Python project.
+    import project
+    shop = d/"shop"
+    (shop/"core").mkdir(parents=True)
+    (shop/"project.nl").write_text("target python;")
+    (shop/"core/__init__.py").write_text("")
+    (shop/"core/priceList.nl").write_text("""enum status { Open, NotPaid }
+model order { int?OldPrice; int?NewPrice; statusNow = status.NotPaid; stringText; function label(stringOut) { stringOut = "M_status.Open " + self.stringText; } }
+function withDiscount(intPrice : > 0 ? fail "No price", intOff ?? 10, intOut) { intOut = intPrice - intOff; }
+function addOne(listIntAll, listIntOut) { listIntAllAdd(1); listIntOut = listIntAll; }
+function rename(orderOne, orderOut) { orderOne.stringText = "new"; orderOut = orderOne; }
+function text(intA, intB) { intB = intA; }""")
+    (shop/"app.py").write_text("""from core.price_list import Order, Status, add_one, rename, text_, with_discount
+mine, order = [5], Order(text="a")
+print(with_discount(30), with_discount(30, 5), with_discount(intPrice=9, intOff=1), add_one(mine), mine)
+print(rename(order).text, order.text, order.label(), order.now is Status.NOT_PAID, Status.NOT_PAID.value, order.old_price, text_(3))
+try: with_discount(0)
+except ValueError as e: print(e)
+open("used.db", "a").write("x")
+""")
+    (shop/"used.db").write_text("empty")
+    out, kept = project.build(shop)
+    x = subprocess.run([sys.executable, "app.py"], cwd=out, capture_output=True, text=True)
+    check("a project runs", x.stdout == "20 25 8 [5, 1] [5]\nnew a M_status.Open a True NotPaid None 3\nNo price\n" and not kept, x)
+    (shop/"app.py").rename(shop/"main.py")
+    out, kept = project.build(shop)
+    check("a project keeps what the app changed", kept == ["used.db"] and (out/"used.db").read_text() == "emptyx"
+          and (out/"main.py").is_file() and not (out/"app.py").exists(), kept)
+    before = (out/"core/price_list.py").read_text()
+    for label, name, text, message in [
+        ("mistake", "core/priceList.nl", "function f(intA, intB) { intB = intC; }", "priceList.nl: line 1: intC does not exist"),
+        ("program", "core/priceList.nl", "printLine 1;", "holds definitions"),
+        ("same name twice", "core/price_list.py", "", "already there"),
+        ("other target", "project.nl", "target csharp;", "C# is next"),
+        ("no target", "project.nl", "", "one line"),
+    ]:
+        old = (shop/name).read_text() if (shop/name).exists() else None
+        (shop/name).write_text(text)
+        try:
+            project.build(shop)
+            check("rejects a project: " + label, False)
+        except LangError as e:
+            check("rejects a project: " + label, message in str(e) and (out/"core/price_list.py").read_text() == before, e)
+        (shop/name).unlink() if old is None else (shop/name).write_text(old)
+    (d/"full").mkdir(); (d/"full/a.txt").write_text("mine")
+    try:
+        project.build(shop, d/"full")
+        check("a project leaves other folders alone", False)
+    except LangError as e:
+        check("a project leaves other folders alone", "not from a build" in str(e) and (d/"full/a.txt").read_text() == "mine", e)
+
     for label, source, message in [
         ("without the target", None, "start the file with target csharp;"),
         ("unknown namespace", "using System.OI;", "did you mean System.IO?"),

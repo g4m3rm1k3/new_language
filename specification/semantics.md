@@ -220,7 +220,7 @@ line that gives its answer nowhere is an error. `this` cannot be an input and th
 destination of one call, unless both are the current item: give the item a name. The
 lambda's name exists only inside the lambda, and hides an outer one with that name.
 
-These actions give one answer: `Length Sum Max Or AtLeast AtMost Abs Sqrt Sin Cos Tan
+These actions give one answer: `Length At Lines Sum Max Or AtLeast AtMost Abs Sqrt Sin Cos Tan
 Atan2 Floor Ceiling Round Where Every Any`. After a call, `Or` gives the value to use when it
 [fails](#failures), because an answer is never null. `DivMod` gives two answers, and `Int` and `ToDouble` may give null, so they need
 named destinations. They may end a chain, and so may `Each`:
@@ -424,6 +424,16 @@ in one type. These rules hold:
 - Functions stay pure, so they cannot use libraries. Libraries and models cannot share a C# name.
 - Not there: types in `< >`, events, `ref` and `out` inputs, operators on objects, lists of objects,
   packages from NuGet, and .NET names in WinUI windows.
+
+`listXAt(place)` copies the item at a place, from 0. `end` is the last item. Any other place
+stops the program, as an overflow does. `stringXLines()` cuts at `\r\n`, `\n` and `\r`, and an end
+of line at the very end starts no new line.
+
+`python nl.py build folder` builds a folder with a `project.nl` that holds one line,
+`target python;`. Each `.nl` file of definitions becomes a module beside the copied files.
+Functions, fields and methods get lowercase names with `_`, models and enums a capital, and enum
+members capitals with their NL name as value. A name Python or the file already uses gets a `_`
+at its end. A `.py` file or folder beside a `.nl` file is found before an installed library.
 
 `python compiler.py --library file.nl Out.g.cs --namespace Shop.Logic` writes C# for other
 code to call. A type `move` becomes `Move`. A field loses its type, so `doubleSpeed` becomes

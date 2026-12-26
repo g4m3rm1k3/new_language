@@ -19,6 +19,8 @@ Read [the portable semantics](specification/semantics.md) and
 - `core/dotnet_names.cs` lists the names of .NET, `core/dotnet.py` picks from them, and
   `dotnet_run.py` builds and runs a program that uses them. The list is kept in `~/.namelang`.
   A guide program that uses .NET starts with ```` ```nl csharp ````.
+- `project.py` builds a folder with a `project.nl`, and `python_module.py` gives its Python
+  normal Python names.
 - When changing semantics, update the interpreter and both targets. Add expected
   output and rejection cases to `test.py`. Run `python test.py`. Preserve tests
   for invalid versus missing defaults, aliases, scoped values and ambiguous names.

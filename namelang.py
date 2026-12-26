@@ -20,6 +20,8 @@ def run(source: str, folder: str | pathlib.Path = ".", name: str = "program.nl")
         from dotnet_run import run_csharp
         return run_csharp(parser, program, name)
     audit(parser.functions, program)
+    if parser.libs:         # your own Python beside the file comes first, as it does for python itself
+        sys.path.insert(0, str(pathlib.Path(folder).resolve()))
     Interpreter(parser.globals, parser.functions, parser.libs).run(program)
 
 

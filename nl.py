@@ -1,4 +1,4 @@
-"""Generate, check, build or run a NameLang WinUI application."""
+"""Generate, check, build or run a NameLang WinUI application, or build a folder with a project.nl."""
 import argparse
 import json
 from pathlib import Path
@@ -42,6 +42,19 @@ def main() -> int:
     if args.json and args.command != "check":
         cli.error("--json is available with check")
     try:
+        if args.source.is_dir():
+            import project as folders
+            if args.command == "check":
+                folders.contents(args.source.resolve())
+                print(json.dumps({"ok": True, "diagnostics": []}) if args.json else "ok")
+                return 0
+            if args.command == "run":
+                raise LangError("build the project, then start its own program, such as python app.py")
+            place, kept = folders.build(args.source, args.output)
+            print("Built", place)
+            for name in kept:
+                print(f"Kept {name}, because it changed since the last build")
+            return 0
         if args.command == "check":
             render(args.source)
             print(json.dumps({"ok": True, "diagnostics": []}) if args.json else "ok")

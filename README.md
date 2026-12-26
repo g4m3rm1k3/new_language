@@ -347,6 +347,8 @@ Keep reusable definitions in sibling NL files without a target or executable
 statements. Import all definitions with `using lists;` or one with
 `from lists using keepOver as keepBig;`. Python imports, `py` variables and
 event handlers require the Python target. Run only trusted code with Python imports.
+Your own `.py` file beside the program works the same way. To put `.nl` files in an existing
+Python app, see [projects](docs/guide.md#25-projects): `python nl.py build folder`.
 With `target csharp;`, `using System.IO;` brings in .NET, with
 [its own names](docs/guide.md#23-net) and `net` variables. `python namelang.py` builds and runs
 such a program. The first time, it reads the names of the installed .NET into `~/.namelang`.

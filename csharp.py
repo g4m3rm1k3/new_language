@@ -47,6 +47,14 @@ HELPERS = r'''    public static List<int> Indexes(int count, (int Start, int End
     {
         try { return call(); } catch (Exception) { return fallback(); }
     }
+    public static T At<T>(List<T> items, int at) =>
+        at < 0 || at >= items.Count ? throw new ArgumentOutOfRangeException(null, $"there is no item {at} in a list of {items.Count}; the first is 0") : items[at];
+    public static List<string> Lines(string text)
+    {
+        var found = new List<string>(System.Text.RegularExpressions.Regex.Split(text, "\r\n|\n|\r"));
+        if (found[^1] == "") found.RemoveAt(found.Count - 1);
+        return found;
+    }
     public static int? ToInt(string text) =>
         System.Text.RegularExpressions.Regex.IsMatch(text.Trim(), @"^[+-]?[0-9]+\z")
         && int.TryParse(text.Trim(), out var n) ? n : null;
@@ -117,6 +125,10 @@ def declare(name: str, kind: str, nullable: bool) -> str:
     if nullable:
         return f"{cs_type(kind)}? {name} = null;"
     return f"{cs_type(kind)} {name} = {DEFAULT.get(kind, f'new {cs_type(kind)}()')};"
+
+
+def start(name: str, kind: str, nullable: bool, code: str) -> str:
+    return f"{cs_type(kind)}{'?' if nullable else ''} {name} = {code};"
 
 
 def create(model: str, values: list[Any]) -> str:
@@ -228,6 +240,8 @@ def maths(action: str, values: list[str], kind: str) -> str:
     if action in ("Floor", "Ceiling"):
         return f"checked((int)Math.{action}({inside}))"
     return f"Math.{ {'AtLeast': 'Max', 'AtMost': 'Min'}.get(action, action)}({inside})"
+def item_at(items: str, at: str) -> str: return f"Rt.At({items}, {at})"
+def text_lines(code: str) -> str: return f"Rt.Lines({code})"
 def to_double(code: str) -> str: return f"Rt.ToDouble({code})"
 def text(code: str, kind: str) -> str:
     return f"Rt.Text({code})" if kind in ("double", "bool") else f"({code}).ToString()"

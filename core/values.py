@@ -50,6 +50,16 @@ def number_text(value: float) -> str:
     return f"{sign}{digits[0]}{fraction}e{point - 1:+d}"
 
 
+def no_item(at: int, size: int) -> str:
+    return f"there is no item {at} in a list of {size}; the first is 0"
+
+
+def text_lines(text: str) -> list[str]:
+    """The lines of a text. An end of line at the very end starts no new line."""
+    found = re.split("\r\n|\n|\r", text)
+    return found[:-1] if found[-1] == "" else found
+
+
 def shown(value: Value) -> str:
     if isinstance(value, EnumValue):
         return f"{value.type}.{value.name}"

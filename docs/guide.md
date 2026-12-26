@@ -32,7 +32,8 @@ differently. For the exact rules, see [semantics](../specification/semantics.md)
 [Other files](#22-other-files) ·
 [.NET](#23-net) ·
 [Python only](#24-python-only) ·
-[Not there yet](#25-not-there-yet)
+[Projects](#25-projects) ·
+[Not there yet](#26-not-there-yet)
 
 ## 1. How to read a name
 
@@ -1511,6 +1512,96 @@ listIntPricesEach(intP => this * 2, listIntDouble);
 
 ```text
 error: line 2: 'this' is unclear here; use intP, the lambda's own name
+```
+
+### One item
+
+`At` gives the item at a place. The first is 0, and `end` is the last:
+
+```nl
+listStringNames("Ann", "Bob", "Cy");
+printLine listStringNamesAt(0);
+printLine listStringNamesAt(end);
+listStringNamesAt(1, stringSecond);
+printLine stringSecond;
+if(listStringNamesAt(0)Equals("Ann")) { printLine "Ann is first"; }
+```
+
+```text
+Ann
+Cy
+Bob
+Ann is first
+```
+
+A place that isn't there stops the program. That goes for -1 too, because it is usually a
+calculation that went wrong:
+
+```nl
+listIntPrices(5, 12);
+printLine listIntPricesAt(2);
+```
+
+```text
+stops: line 2: there is no item 2 in a list of 2; the first is 0
+```
+
+```nl
+listIntPrices(5, 12);
+intPlace = 0;
+printLine listIntPricesAt(intPlace - 1);
+```
+
+```text
+stops: line 3: there is no item -1 in a list of 2; the first is 0
+```
+
+You get a copy, so changing it leaves the list as it was:
+
+```nl
+model pet { stringName; intAge = 1; }
+petRex("Rex");
+listPetAll(petRex);
+listPetAllAt(0, petFirst);
+petFirst.intAge(+4);
+printLine petFirst;
+printLine listPetAll;
+```
+
+```text
+Pet(Name=Rex, Age=5)
+[Pet(Name=Rex, Age=1)]
+```
+
+### The lines of a text
+
+`Lines` cuts a text at every new line. A file you read is the usual place to use it:
+
+```nl csharp
+target csharp;
+using System.IO;
+stringText = File.ReadAllText("examples/prices.txt");
+stringTextLines(listStringRows);
+printLine listStringRowsLength();
+printLine listStringRowsAt(1);
+```
+
+```text
+3
+Cake, 12
+```
+
+An empty text has no lines:
+
+```nl
+stringText = "";
+printLine stringTextLines();
+printLine "one line" | Lines;
+```
+
+```text
+[]
+[one line]
 ```
 
 ### Changing every item
@@ -3531,10 +3622,70 @@ printLine pyData;
 error: line 3: pyData has no value when this fails; give it one above this line or in the Failed block
 ```
 
+### Your own Python
+
+A Python file beside your program is used by its name, like a library. In `examples`,
+`shop.py` holds `def with_tax(price): return price * 1.25`:
+
+```nl python
+target python;
+using examples.shop as shop;
+doublePrice = shop.with_tax(100.0);
+printLine doublePrice;
+```
+
+```text
+125
+```
+
+If neither exists, you are told:
+
+```nl python
+target python;
+using shopp;
+```
+
+```text
+error: line 2: there is no shopp.nl, shopp.py or Python library 'shopp'
+```
+
+For the other way around, Python that uses your NameLang, see [projects](#25-projects).
+
 For windows, see the [Tkinter example](../window.nl) and
 [WinUI windows](../specification/winui.md).
 
-## 25. Not there yet
+## 25. Projects
+
+A project is a folder where `.nl` files sit between the files you already have. A `project.nl`
+with one line says what to build:
+
+```text
+shop/
+    project.nl          target python;
+    app.py              your Python, web pages and data stay as they are
+    pricing.nl          function withDiscount(intPrice, intOut) { ... }
+```
+
+`python nl.py build shop` writes a normal Python project in `shop/bin/shop`. There `pricing.nl`
+has become `pricing.py`, with the names Python people use:
+
+| NameLang | Python |
+| --- | --- |
+| `function withDiscount(intPrice, intOut)` | `def with_discount(intPrice: int) -> int` |
+| `model orderline { int?OldPrice; }` | `class Orderline`, with `old_price` |
+| `enum status { Open }` | `Status.OPEN`, whose value is `"Open"` |
+| `fail "No price";` | a `Failure`, which is a `ValueError` |
+
+So your Python uses it like any other file: `from pricing import with_discount`. This way an
+existing app can move to NameLang one file at a time, with its own tests still running.
+
+- Everything is checked before the first file is written. `python nl.py check shop` only checks.
+- A file the app has changed since the last build, such as its database, is kept and named.
+- Text and lists that go in are never changed for the caller.
+- A project file holds definitions. It cannot run by itself, or use another `.nl` file, yet.
+- C# projects are not there yet.
+
+## 26. Not there yet
 
 - Lookup tables (find a value by name).
 - Dates and times, except through .NET or Python.

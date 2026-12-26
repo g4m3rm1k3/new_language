@@ -4,14 +4,25 @@ import inspect
 import re
 from typing import Any
 from core.helpers import only_used
-from core.values import EnumValue, Fields, is_list, KINDS, label, number_text, Record
+from core.values import element, EnumValue, Fields, is_list, KINDS, label, number_text, Record
 from core.types import Functions, Value
 
 DEFAULT = {"int": "0", "string": '""', "double": "0.0", "bool": "False"}
 null = "None"
 
 # Only the ones a program uses are written.
-HELPERS = '''def or_any(call, fallback):
+HELPERS = '''def item_at(items, at):
+    if not 0 <= at < len(items):
+        raise IndexError(f"there is no item {at} in a list of {len(items)}; the first is 0")
+    return items[at]
+
+
+def text_lines(text):
+    found = re.split("\\r\\n|\\n|\\r", text)
+    return found[:-1] if found[-1] == "" else found
+
+
+def or_any(call, fallback):
     try:
         return call()
     except Exception:
@@ -153,6 +164,9 @@ def declare(name: str, kind: str, nullable: bool) -> str:
     return f"{name} = {'None' if nullable else default(kind)}"
 
 
+def start(name: str, kind: str, nullable: bool, code: str) -> str: return f"{name} = {code}"
+
+
 def create(model: str, values: list[Any]) -> str:
     return f"{cls(model)}({', '.join(f'{k}={v}' for k, v in values)})"
 
@@ -163,8 +177,8 @@ def enum_value(name: str, member: str) -> str:
 
 def enum_type(name: str, members: tuple[str, ...], library: bool = False) -> list[str]:
     return ["from enum import Enum", f"class {cls(name)}(Enum):",
-            *[f"    {m} = {i}" for i, m in enumerate(members)],
-            "    def __str__(self): return self.name", ""]
+            *[f"    {m} = {string(m) if library else i}" for i, m in enumerate(members)],
+            f"    def __str__(self): return self.{'value' if library else 'name'}", ""]
 
 
 def interface(name: str, methods: Any, library: bool = False) -> list[str]:
@@ -184,13 +198,14 @@ def model(name: str, fields: Fields, api: Any, library: bool, methods: dict[str,
         elif isinstance(default, EnumValue):
             lines.append(f"    {own}: {cls(kind)} = {enum_value(kind, default.name)}")
         else:
-            lines.append(f"    {own}: {KINDS[kind].__name__} = {default!r}")
+            lines.append(f"    {own}: {KINDS[kind].__name__}{' | None' if default is None else ''} = {default!r}")
         if is_list(kind) or isinstance(default, Record):
             copies.append(f", {own}={copy('self.' + own, kind)}")
         shown.append(f"{label(key)}={{{'show_list' if is_list(kind) else 'text'}(self.{own})}}")
     title = name[0].upper() + name[1:]
-    if api:
-        for method, params in api.methods.items():
+    if library or api:
+        for method, params in methods.items() if library else api.methods.items():
+            params = params[1:] if library else params
             args = "".join(", " + p.key for p in params[:-1])
             lines.append(f"    def {method}(self{args}):")
             lines.append(f"        return fn_{name}_{method}(self.copy(){args})")
@@ -248,6 +263,8 @@ def maths(action: str, values: list[str], kind: str) -> str:
     if action in ("Floor", "Ceiling"):
         return f"int32(math.{'floor' if action == 'Floor' else 'ceil'}({inside}))"
     return f"{ {'Sqrt': 'square_root', 'Round': 'round_half_up'}.get(action, 'math.' + action.lower())}({inside})"
+def item_at(items: str, at: str) -> str: return f"item_at({items}, {at})"
+def text_lines(code: str) -> str: return f"text_lines({code})"
 def to_double(code: str) -> str: return f"to_double({code})"
 def text(code: str, kind: str) -> str:
     return f"text({code})" if kind in ("double", "bool") else f"str({code})"
@@ -278,11 +295,16 @@ def any_failed(tests: list[str]) -> str: return " or ".join(tests)
 
 
 def function(name: str, params: list[tuple[str, str, bool]], result: Any, lines: list[str], library: bool = False) -> list[str]:
+    if library:         # other Python calls it, so say what goes in and out
+        head = ", ".join(f"{p}: {hint(kind)}{' | None = None' if optional else ''}" for p, kind, optional in params)
+        return [f"def {name}({head}) -> {hint(result)}:", *lines, "", ""]
     return [f"def {name}({', '.join(p for p, _, _ in params)}):", *lines, ""]
+def hint(kind: str) -> str:
+    return f"list[{hint(element(kind))}]" if is_list(kind) else KINDS[kind].__name__ if kind in KINDS else cls(kind)
 def string(text: str) -> str: return repr(text)
 
 
-def wrap(lines: list[str], functions: Functions, types: list[str], libs: dict[str, Any]) -> str:
+def wrap(lines: list[str], functions: Functions, types: list[str], libs: dict[str, Any], library: bool = False) -> str:
     imports = []
     for local, (module, member) in libs.items():
         if member:
@@ -291,8 +313,8 @@ def wrap(lines: list[str], functions: Functions, types: list[str], libs: dict[st
             imports.append(f"import {module} as {local}")
     code = "\n".join([*[line for t in types for line in t],
                       *[line for f in functions for line in f],
-                      "def main():", *(lines or ["    pass"]), "", "",
-                      'if __name__ == "__main__":', "    main()", ""])
+                      *([] if library else ["def main():", *(lines or ["    pass"]), "", "",
+                                            'if __name__ == "__main__":', "    main()", ""])])
     helpers = only_used(FUNCTIONS, code, r"(?<![\w.])NAME\(")
     if re.search(r"\b(raise|except) Failure\b", helpers + code):
         helpers = f'class Failure(ValueError):\n    """What a .nl program can handle with Failed or Or."""\n\n\n{helpers}'
