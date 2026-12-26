@@ -12,6 +12,7 @@ from core.values import display, shown
 
 NUMBER_IN_TEXT = 'to put a number in text, write it as a step: stringName("Total: ", +intTotal);'
 STEPS = ("+", "-", "*", "/", "%")
+LOW_FIRST = "Within takes the lower value first"
 BY_ZERO = {"/": "cannot divide by 0", "%": "cannot take a remainder by 0"}
 
 

@@ -56,6 +56,8 @@ HELPERS = r'''    public static List<int> Indexes(int count, (int Start, int End
         double r = a % b;
         return r != 0 && r < 0 != b < 0 ? r + b : r;
     }
+    public static bool Within(double value, double low, double high) =>
+        low > high ? throw new ArgumentException("Within takes the lower value first") : low <= value && value <= high;
     public static double Sqrt(double x) =>
         x < 0 ? throw new ArgumentException("cannot take the square root of a negative number") : Math.Sqrt(x);
     public static int Round(double x) => checked((int)(Math.Floor(x) + (x - Math.Floor(x) >= 0.5 ? 1 : 0)));
@@ -195,6 +197,7 @@ def math(op: str, a: str, b: str, kind: str) -> str:
 def quotient(a: str, b: str) -> str: return f"Rt.Quotient({a}, {b})"
 def widen(code: str) -> str: return f"(double)({code})"
 def truth(value: bool) -> str: return "true" if value else "false"
+def within(value: str, low: str, high: str) -> str: return f"Rt.Within({value}, {low}, {high})"
 def near(value: str, other: str, limit: str) -> str: return f"Math.Abs({value} - {other}) <= {limit}"
 def maths(action: str, values: list[str], kind: str) -> str:
     inside = ", ".join(values)

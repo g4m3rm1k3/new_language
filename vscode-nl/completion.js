@@ -27,7 +27,8 @@ const ACTIONS = {
   Over: { on: number, use: "test", in: ["0"], doc: "Is it more than this?", example: "if(intAgeOver(17)) { }" },
   Under: { on: number, use: "test", in: ["0"], doc: "Is it less than this?", example: "if(intAgeUnder(18)) { }" },
   Equals: { on: t => !real(t) && t !== "listDouble", use: "test", in: ["value"], doc: "Is it exactly this?", example: "if(intAgeEquals(18)) { }" },
-  Near: { on: real, use: "test", in: ["value", "0.001"], doc: "Is it this, give or take a little?", example: "if(doubleSizeNear(4.5, 0.01)) { }" },
+  Near: { on: real, use: "test", in: ["value", "0.001"], doc: "Is it the first value, plus or minus the second?", example: "if(doubleSizeNear(4.5, 0.01)) { }" },
+  Within: { on: number, use: "test", in: ["0", "100"], doc: "Is it from the first value up to the second? Both count.", example: "if(intAgeWithin(13, 19)) { }" },
   HasValue: { on: (t, empty) => empty, use: "test", doc: "Is there a value?", example: "if(int?AgeHasValue()) { }" },
   Or: { on: (t, empty) => empty, use: "answer", type: same, in: ["value"], out: "Value", doc: "The value, or this one when it is empty.", example: 'printLine string?NameOr("Guest");' },
   AtLeast: { on: number, use: "answer", type: same, in: ["0"], out: "Result", doc: "The number, but never lower than this.", example: "printLine intSpeedAtLeast(10);" },
@@ -477,8 +478,8 @@ function suggest(source, offset, read = () => "", auto = "") {
       on = { type, empty: false, rest: "Result" };
     }
     if (on.steps) { // steps can only be followed by a test
-      for (const test of isTest ? ["Equals", "Over", "Under"] : [])
-        if (fits(test) && ACTIONS[test].on(on.type)) offer(test, `${test}(\${1:0})`, "test", 0, { kind: "action", ...ACTIONS[test], in: undefined });
+      for (const test of isTest ? ["Equals", "Over", "Under", "Within", "Near"] : [])
+        if (fits(test) && ACTIONS[test].on(on.type)) offer(test, `${test}(${ACTIONS[test].in.map((p, i) => `\${${i + 1}:${/^\d/.test(p) ? p : "0"}}`).join(", ")})`, "test", 0, { kind: "action", ...ACTIONS[test], in: undefined });
     } else {
       const methods = Object.entries(defs.models[on.type]?.methods ?? {}).filter(([name]) => fits(name));
       if (at.own || !typed) offerOwn(methods, at.own ? "" : ".", on.type, 0);

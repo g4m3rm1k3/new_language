@@ -54,6 +54,7 @@ const PLACES = [
   ["printLine intWalletWithdraw(1)|;", ["Withdraw"], ["Over"]],
   ["if(Wallet|) { printLine 1; }", ["intWallet", "intWalletWithdraw", "intWalletIsAdult"]],
   ["if(intWalletO|) { printLine 1; }", ["intWalletOver"]],
+  ["if(intWalletWi|) { printLine 1; }", ["intWalletWithdraw", "intWalletWithin"]],
   ["if(int?Age|) { printLine 1; }", ["int?Age", "int?AgeHasValue"]],
   ["if(Rex|) { printLine 1; }", ["petRex"]],
   ["if(length|) { printLine 1; }", ["doubleLength"], ["doubleLengthEquals"]],

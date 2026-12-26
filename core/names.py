@@ -12,17 +12,17 @@ from core.types import Models, Value
 ACTIONS = ["HasValue", "Equals", "Length", "Under",
            "Read", "Over", "Each", "Int", "Add", "Sum", "Max", "Or",
            "DivMod", "AtLeast", "AtMost", "Abs", "Sqrt", "Sin", "Cos", "Tan", "Atan2",
-           "Floor", "Ceiling", "Round", "Near", "ToDouble"]
+           "Floor", "Ceiling", "Round", "Near", "Within", "ToDouble"]
 # These are only actions on these types, so intFirstRound and stringNear stay ordinary names.
-ONLY_ON = {"DivMod": ("int",), "AtLeast": NUMBERS, "AtMost": NUMBERS, "Abs": NUMBERS, "ToDouble": ("string",),
+ONLY_ON = {"DivMod": ("int",), "Within": NUMBERS, "AtLeast": NUMBERS, "AtMost": NUMBERS, "Abs": NUMBERS, "ToDouble": ("string",),
            **dict.fromkeys(("Sqrt", "Sin", "Cos", "Tan", "Atan2", "Floor", "Ceiling", "Round", "Near"), ("double",))}
-BLOCK_ACTIONS = ("Equals", "HasValue", "Over", "Under", "Near", "Each")
+BLOCK_ACTIONS = ("Equals", "HasValue", "Over", "Under", "Near", "Within", "Each")
 # These give back one answer, so a call to them can be used as a value.
 ANSWERS = ("Length", "Sum", "Max", "Or", "AtLeast", "AtMost", "Abs", "Sqrt", "Sin", "Cos", "Tan", "Atan2",
            "Floor", "Ceiling", "Round")
 BUILTIN_TYPES = ("string", "int", "double", "bool")
 # comparison -> how many values it takes
-CONDITIONS = {"Equals": 1, "Over": 1, "Under": 1, "HasValue": 0, "Near": 2}
+CONDITIONS = {"Equals": 1, "Over": 1, "Under": 1, "HasValue": 0, "Near": 2, "Within": 2}
 
 
 def name_pattern(models: Iterable[str] = ()) -> re.Pattern[str]:

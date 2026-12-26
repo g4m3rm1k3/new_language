@@ -41,6 +41,12 @@ def divide(a, b):
     return fin(a / b)
 
 
+def within(value, low, high):
+    if low > high:
+        raise ValueError("Within takes the lower value first")
+    return low <= value <= high
+
+
 def square_root(x):
     if x < 0:
         raise ValueError("cannot take the square root of a negative number")
@@ -206,6 +212,7 @@ def math(op: str, a: str, b: str, kind: str) -> str:
 def quotient(a: str, b: str) -> str: return f"quotient({a}, {b})"
 def widen(code: str) -> str: return f"float({code})"
 def truth(value: bool) -> str: return str(value)
+def within(value: str, low: str, high: str) -> str: return f"within({value}, {low}, {high})"
 def near(value: str, other: str, limit: str) -> str: return f"abs({value} - {other}) <= {limit}"
 def maths(action: str, values: list[str], kind: str) -> str:
     inside = ", ".join(values)

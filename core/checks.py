@@ -124,6 +124,15 @@ def one_type(found: list[str]) -> str:
     return kinds[0]
 
 
+def constant(node: Node) -> Any:
+    """The number a value always is, such as 5 or -5, or None."""
+    if node[0] == "lit" and type(node[1]) in (int, float):
+        return node[1]
+    if node[0] == "math" and node[1] == "-" and node[2] == ("lit", 0) and node[3][0] == "lit":
+        return -node[3][1]
+    return None
+
+
 def check_reachable(branches: list[Any]) -> None:
     """Reject a test that an earlier one always beats, such as Over(21) after Over(17)."""
     def plain(node: Any) -> Any:
@@ -132,13 +141,6 @@ def check_reachable(branches: list[Any]) -> None:
         if isinstance(node, (list, tuple)):
             return tuple(map(plain, node))
         return node
-
-    def constant(node: Node) -> Any:
-        if node[0] == "lit" and type(node[1]) in (int, float):
-            return node[1]
-        if node[0] == "math" and node[1] == "-" and node[2] == ("lit", 0) and node[3][0] == "lit":
-            return -node[3][1]
-        return None
 
     def split(ref: Any, args: list[Node]) -> tuple[Any, Any, list[Node]]:
         """The value tested, the kind of test and what it is compared with."""
@@ -152,6 +154,11 @@ def check_reachable(branches: list[Any]) -> None:
             return None
         by, rest = constant(args[0][3]), constant(args[1])
         return (plain(args[0][2]), by, rest) if type(by) is type(rest) is int and by > 0 else None
+
+    def ends(action: str, values: list[Node]) -> tuple[Any, Any] | None:
+        """The lowest and highest value that Equals or Within lets through."""
+        found = [constant(v) for v in values] if action in ("Equals", "Within") else [None]
+        return None if None in found else (found[0], found[-1])
 
     def implies(later: Any, earlier: Any) -> bool:
         """Whether the earlier test holds every time the later one does."""
@@ -174,6 +181,11 @@ def check_reachable(branches: list[Any]) -> None:
                         and narrow[2] % wide[1] == wide[2])
         if action == tested and plain(values) == plain(bounds):
             return True
+        inner, outer = ends(action, values), ends(tested, bounds)
+        if inner and tested == "Within" and outer:
+            return outer[0] <= inner[0] and inner[1] <= outer[1]
+        if inner and action == "Within" and tested in ("Over", "Under") and constant(bounds[0]) is not None:
+            return inner[0] > constant(bounds[0]) if tested == "Over" else inner[1] < constant(bounds[0])
         a, b = (constant(v[0]) if len(v) == 1 else None for v in (values, bounds))
         if a is None or b is None:
             return False

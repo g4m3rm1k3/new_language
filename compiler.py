@@ -412,8 +412,8 @@ class Compiler:
         if isinstance(ref, Calculation):
             if ref.action == "True":
                 return self.expr(args[0], this)[0], []
-            if ref.action == "Near":
-                return self.to.near(*(self.typed(a, "double", this) for a in args)), []
+            if ref.action in ("Near", "Within"):
+                return getattr(self.to, ref.action.lower())(*(self.typed(a, "double", this) for a in args)), []
             (left, kind), (right, other) = (self.expr(a, this) for a in args)
             self.comparable(ref, kind, other)
             if ref.action == "Equals":
@@ -426,8 +426,8 @@ class Compiler:
             return self.to.has_value(name), [ref.key if ref.lazy else ref.path]
         if ref.type == "bool" and not ref.action:
             return self.read(ref), []
-        if ref.action == "Near":
-            return self.to.near(self.read(ref), *(self.typed(a, "double", this) for a in args)), []
+        if ref.action in ("Near", "Within"):
+            return getattr(self.to, ref.action.lower())(self.read(ref), *(self.typed(a, "double", this) for a in args)), []
         if len(args) != 1:
             self.fail(ref, f"{ref.action} takes one value")
         left, (right, kind) = self.read(ref), self.expr(args[0], this)

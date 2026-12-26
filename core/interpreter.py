@@ -10,7 +10,7 @@ from typing import Any
 
 from core.checks import bind_arguments, bind_inputs, check_action, check_answer, needs_rounding, picked_type
 from core.names import ANSWERS, BLOCK_ACTIONS, ONLY_ON, Ref
-from core.nodes import BY_ZERO, Calculation, COMPARISONS, FunctionReturn, Joined, located, NUMBER_IN_TEXT
+from core.nodes import BY_ZERO, Calculation, COMPARISONS, FunctionReturn, Joined, located, LOW_FIRST, NUMBER_IN_TEXT
 from core.source import ContractError, LangError
 from core.values import checked, display, element, EnumDef, EnumValue, Fields, holds, Interface, is_list, KINDS, NUMBERS, own, Record, widened
 from core.types import Block, Functions, Node, Value
@@ -312,11 +312,8 @@ class Interpreter:
         if isinstance(ref, Calculation):
             if ref.action == "True":
                 return self.eval(args[0], this)
-            if ref.action == "Near":
-                value, other, limit = (self.wanted(a, "double", this) for a in args)
-                if not all(isinstance(v, float) for v in (value, other, limit)):
-                    raise LangError(f"line {ref.line}: Near takes numbers")
-                return abs(value - other) <= limit
+            if ref.action in ("Near", "Within"):
+                return self.measured(ref, *(self.wanted(a, "double", this) for a in args))
             left, right = (self.eval(a, this) for a in args)
             self.exact(ref, left, right)
             if type(left) is not type(right) and not {type(left), type(right)} == {int, float} \
@@ -328,11 +325,8 @@ class Interpreter:
             return self.get(ref, allow_null=True) is not None
         if ref.type == "bool" and not ref.action:
             return self.get(ref)
-        if ref.action == "Near":
-            left, right, limit = self.get(ref), *(self.wanted(a, "double", this) for a in args)
-            if not isinstance(right, float) or not isinstance(limit, float):
-                raise LangError(f"line {ref.line}: Near takes numbers")
-            return abs(left - right) <= limit
+        if ref.action in ("Near", "Within"):
+            return self.measured(ref, widened(self.get(ref), "double"), *(self.wanted(a, "double", this) for a in args))
         if len(args) != 1:
             raise LangError(f"line {ref.line}: {ref.action} takes one value")
         if ref.action == "Equals":
@@ -348,6 +342,17 @@ class Interpreter:
         if type(other) not in (int, float):
             raise LangError(f"line {ref.line}: expected a number, got {display(other)}")
         return self.get(ref) > other if ref.action == "Over" else self.get(ref) < other
+
+    @staticmethod
+    def measured(ref: Any, value: Value, first: Value, second: Value) -> bool:
+        """Near(target, tolerance) or Within(low, high). Both ends count."""
+        if not all(isinstance(v, float) for v in (value, first, second)):
+            raise LangError(f"line {ref.line}: {ref.action} takes numbers")
+        if ref.action == "Near":
+            return abs(value - first) <= second
+        if first > second:
+            raise LangError(f"line {ref.line}: {LOW_FIRST}")
+        return first <= value <= second
 
     @staticmethod
     def exact(ref: Any, *values: Value) -> None:

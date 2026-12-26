@@ -8,11 +8,11 @@ import pathlib
 import re
 from typing import Any, NoReturn
 
-from core.checks import answer_type, check_answer, check_reachable, type_of, uses
+from core.checks import answer_type, check_answer, check_reachable, constant, type_of, uses
 from core.names import ACTIONS, ANSWERS, BLOCK_ACTIONS, CONDITIONS, ONLY_ON, Ref
-from core.nodes import BY_ZERO, Calculation, Example, Joined, refs_in, STEPS
+from core.nodes import BY_ZERO, Calculation, Example, Joined, LOW_FIRST, refs_in, STEPS
 from core.source import LangError
-from core.values import checked, element, EnumDef, EnumValue, Fields, Interface, is_list, shown
+from core.values import checked, display, element, EnumDef, EnumValue, Fields, Interface, is_list, shown
 from core.types import Block, Functions, Models, Node, Token
 
 
@@ -562,6 +562,10 @@ class StatementParser:
             raise LangError(f"line {line}: write 'or' between two tests, not '|'", token=line)
         if not isinstance(ref, Calculation) and ref.action and len(args) != CONDITIONS[ref.action]:
             raise LangError(f"line {line}: wrong number of values for {word}", token=line)
+        if ref.action == "Within":
+            low, high = map(constant, args[-2:])
+            if low is not None and high is not None and low > high:
+                raise LangError(f"line {line}: {LOW_FIRST}, as in Within({display(high)}, {display(low)})", token=line)
         return ref, args
 
     def test(self, word: str, name: str, line: int) -> tuple[Any, list[Node]]:
@@ -597,7 +601,7 @@ class StatementParser:
             return Calculation("True", line), [node]
         _, action, at = self.next()
         args = self.args()
-        if action not in ("Equals", "Over", "Under", "Near"):
+        if action not in ("Equals", "Over", "Under", "Near", "Within"):
             raise LangError(f"line {at}: an answer always has a value, so test it with Equals, Over or Under", token=at)
         if len(args) != CONDITIONS[action]:
             raise LangError(f"line {at}: wrong number of values for {action}", token=at)
@@ -610,15 +614,15 @@ class StatementParser:
         subject = None if name == "this" else self.ref(name, line)
         left = self.steps(("ref", subject) if subject else ("this",), word)
         action = self.next()[1]
-        if action not in ("Equals", "Over", "Under"):
+        if action not in ("Equals", "Over", "Under", "Near", "Within"):
             raise LangError(f"line {line}: follow the steps with Equals, Over or Under, "
                             f"as in {word}(%3)Equals(0)", token=line)
         if left[0] != "math":
             raise LangError(f"line {line}: there are no steps, so write {word}{action}(...)", token=line)
         args = self.args()
-        if len(args) != 1:
-            raise LangError(f"line {line}: {action} takes one value after steps, then a {{ }} block",
-                            token=line)
+        if len(args) != CONDITIONS[action]:
+            raise LangError(f"line {line}: {action} takes {'one value' if CONDITIONS[action] == 1 else 'two values'} "
+                            "after steps, then a { } block", token=line)
         return Calculation(action, line), [left, *args]
 
     def joined(self, ref: Any, args: list[Node]) -> tuple[Joined, list[Node]]:

@@ -270,6 +270,7 @@ writing files. See [resolution rules](specification/semantics.md).
 | `Read` | Read text with an optional prompt |
 | `Int`, `ToDouble`, `HasValue`, `Or` | Parse text, test for a value or choose a fallback |
 | `Equals`, `Over`, `Under` | Compare for equality, greater than or less than |
+| `Within` | Test from a low value up to a high one, both included |
 | `Add` | Append an item to a list |
 | `Length`, `Sum`, `Max` | Measure text or a list, total a list or find its maximum |
 | `DivMod`, `Abs`, `AtLeast`, `AtMost` | Divide with a remainder, drop the sign, keep within a limit |
@@ -358,7 +359,7 @@ if(doubleSideNear(4.5, 0.001)) { printLine "close enough"; }
 
 `/` keeps the fraction: `5 / 2` is 2.5. For an int, say how to round:
 `intHalf = 5 / 2 | Round;`, or use `Floor` or `Ceiling`. `|` sends a calculation into any
-action or function. Doubles are compared with `Near`, `Over` and `Under`, never `Equals`.
+action or function. Doubles are compared with `Near`, `Within`, `Over` and `Under`, never `Equals`.
 
 ## Models inside models
 

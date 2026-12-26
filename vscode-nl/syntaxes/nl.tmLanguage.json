@@ -296,7 +296,7 @@
       }
     },
     {
-      "match": "\\b(global)(Double)(\\?)([A-Z]\\w*?)(HasValue|Equals|Length|Under|Read|Over|Each|Int|Add|Sum|Max|Or|AtLeast|AtMost|Abs|Sqrt|Sin|Cos|Tan|Atan2|Floor|Ceiling|Round|Near)?(?!\\w)",
+      "match": "\\b(global)(Double)(\\?)([A-Z]\\w*?)(HasValue|Equals|Length|Under|Read|Over|Each|Int|Add|Sum|Max|Or|AtLeast|AtMost|Abs|Sqrt|Sin|Cos|Tan|Atan2|Floor|Ceiling|Round|Near|Within)?(?!\\w)",
       "captures": {
         "1": {
           "name": "storage.modifier.global.nl"
@@ -316,7 +316,7 @@
       }
     },
     {
-      "match": "\\b(global)(Int)(\\?)([A-Z]\\w*?)(HasValue|Equals|Length|Under|Read|Over|Each|Int|Add|Sum|Max|Or|DivMod|AtLeast|AtMost|Abs|String(?=\\())?(?!\\w)",
+      "match": "\\b(global)(Int)(\\?)([A-Z]\\w*?)(HasValue|Equals|Length|Under|Read|Over|Each|Int|Add|Sum|Max|Or|DivMod|AtLeast|AtMost|Abs|Within|String(?=\\())?(?!\\w)",
       "captures": {
         "1": {
           "name": "storage.modifier.global.nl"
@@ -376,7 +376,7 @@
       }
     },
     {
-      "match": "\\b(global)(Double)([A-Z]\\w*?)(HasValue|Equals|Length|Under|Read|Over|Each|Int|Add|Sum|Max|Or|AtLeast|AtMost|Abs|Sqrt|Sin|Cos|Tan|Atan2|Floor|Ceiling|Round|Near)?(?!\\w)",
+      "match": "\\b(global)(Double)([A-Z]\\w*?)(HasValue|Equals|Length|Under|Read|Over|Each|Int|Add|Sum|Max|Or|AtLeast|AtMost|Abs|Sqrt|Sin|Cos|Tan|Atan2|Floor|Ceiling|Round|Near|Within)?(?!\\w)",
       "captures": {
         "1": {
           "name": "storage.modifier.global.nl"
@@ -393,7 +393,7 @@
       }
     },
     {
-      "match": "\\b(global)(Int)([A-Z]\\w*?)(HasValue|Equals|Length|Under|Read|Over|Each|Int|Add|Sum|Max|Or|DivMod|AtLeast|AtMost|Abs|String(?=\\())?(?!\\w)",
+      "match": "\\b(global)(Int)([A-Z]\\w*?)(HasValue|Equals|Length|Under|Read|Over|Each|Int|Add|Sum|Max|Or|DivMod|AtLeast|AtMost|Abs|Within|String(?=\\())?(?!\\w)",
       "captures": {
         "1": {
           "name": "storage.modifier.global.nl"
@@ -495,7 +495,7 @@
       }
     },
     {
-      "match": "\\b()(double)(\\?)([A-Z]\\w*?)(HasValue|Equals|Length|Under|Read|Over|Each|Int|Add|Sum|Max|Or|AtLeast|AtMost|Abs|Sqrt|Sin|Cos|Tan|Atan2|Floor|Ceiling|Round|Near)?(?!\\w)",
+      "match": "\\b()(double)(\\?)([A-Z]\\w*?)(HasValue|Equals|Length|Under|Read|Over|Each|Int|Add|Sum|Max|Or|AtLeast|AtMost|Abs|Sqrt|Sin|Cos|Tan|Atan2|Floor|Ceiling|Round|Near|Within)?(?!\\w)",
       "captures": {
         "2": {
           "name": "storage.type.primitive.nl"
@@ -512,7 +512,7 @@
       }
     },
     {
-      "match": "\\b()(int)(\\?)([A-Z]\\w*?)(HasValue|Equals|Length|Under|Read|Over|Each|Int|Add|Sum|Max|Or|DivMod|AtLeast|AtMost|Abs|String(?=\\())?(?!\\w)",
+      "match": "\\b()(int)(\\?)([A-Z]\\w*?)(HasValue|Equals|Length|Under|Read|Over|Each|Int|Add|Sum|Max|Or|DivMod|AtLeast|AtMost|Abs|Within|String(?=\\())?(?!\\w)",
       "captures": {
         "2": {
           "name": "storage.type.primitive.nl"
@@ -563,7 +563,7 @@
       }
     },
     {
-      "match": "\\b()(double)([A-Z]\\w*?)(HasValue|Equals|Length|Under|Read|Over|Each|Int|Add|Sum|Max|Or|AtLeast|AtMost|Abs|Sqrt|Sin|Cos|Tan|Atan2|Floor|Ceiling|Round|Near)?(?!\\w)",
+      "match": "\\b()(double)([A-Z]\\w*?)(HasValue|Equals|Length|Under|Read|Over|Each|Int|Add|Sum|Max|Or|AtLeast|AtMost|Abs|Sqrt|Sin|Cos|Tan|Atan2|Floor|Ceiling|Round|Near|Within)?(?!\\w)",
       "captures": {
         "2": {
           "name": "storage.type.primitive.nl"
@@ -577,7 +577,7 @@
       }
     },
     {
-      "match": "\\b()(int)([A-Z]\\w*?)(HasValue|Equals|Length|Under|Read|Over|Each|Int|Add|Sum|Max|Or|DivMod|AtLeast|AtMost|Abs|String(?=\\())?(?!\\w)",
+      "match": "\\b()(int)([A-Z]\\w*?)(HasValue|Equals|Length|Under|Read|Over|Each|Int|Add|Sum|Max|Or|DivMod|AtLeast|AtMost|Abs|Within|String(?=\\())?(?!\\w)",
       "captures": {
         "2": {
           "name": "storage.type.primitive.nl"

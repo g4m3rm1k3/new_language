@@ -46,13 +46,13 @@ pick         = "if", "(", tests, ",", expr, ")", { "ElseIf", "(", tests, ",", ex
                "Else", "(", expr, ")" ;              (* a value; expr may not hold another pick *)
 change       = ref, ( stepList | "(", atom, { ",", step }, ")" ) ;   (* int or string reference without an action *)
 stepList     = "(", step, { ",", step }, ")" ;
-steps        = stepList, ( "Equals" | "Over" | "Under" ),
-               "(", expr, ")" ;
+steps        = stepList, ( ( "Equals" | "Over" | "Under" ), "(", expr, ")"
+               | ( "Near" | "Within" ), "(", expr, ",", expr, ")" ) ;
 tests        = test, [ joinedTests ] ;
 joinedTests ], block ;
 joinedTests  = "and", test, { "and", test } | "or", test, { "or", test } ;
 test         = ( ref | "this" ), ( arguments | steps ) | ref   (* a ref alone must be a bool *)
-             | call, [ ( "Equals" | "Over" | "Under" | "Near" ), arguments ] ;
+             | call, [ ( "Equals" | "Over" | "Under" | "Near" | "Within" ), arguments ] ;
 step         = ( "+" | "-" | "*" | "/" | "%" ), atom ;
 effect       = call | change | "this", "=", expr | "this", stepList | output ;
 output       = "print", expr | "printLine", [ expr ] ;

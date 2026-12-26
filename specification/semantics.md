@@ -38,7 +38,7 @@ Resolve a reference in this order.
 3. For an undelimited stem, collect every visible action that is a suffix
    leaving at least one character. Actions comprise `HasValue Equals
    Length Under Read Over Each Int Add Sum Max Or DivMod AtLeast AtMost Abs Sqrt
-   Sin Cos Tan Atan2 Floor Ceiling Round Near ToDouble` and top-level
+   Sin Cos Tan Atan2 Floor Ceiling Round Near Within ToDouble` and top-level
    function names with uppercase initials, including imported names. File-local
    function names are collected before parsing statements. Methods are separate.
    The actions from `DivMod` on count only for the types in the table in section 2,
@@ -99,7 +99,8 @@ is rejected as a second way to write the same thing. `pi` is a double literal.
 | `Sqrt` `Sin` `Cos` `Tan` `(out)` | double | Angles are in radians |
 | `Atan2(x, out)` | double, the y | The angle of the point (x, y) |
 | `Round` `Floor` `Ceiling` `(out)` | double | An int. `Round` sends halves up |
-| `Near(value, tolerance)` | double | A test, true within the tolerance |
+| `Near(value, tolerance)` | double | A test: `value` plus or minus `tolerance`, both ends included |
+| `Within(low, high)` | int, double | A test: from `low` up to `high`, both included. `low` above `high` is an error |
 | `ToDouble(out)` | string | A `double?`, null when the text is not a number |
 
 Integers are signed 32-bit. Overflow is an error. Strings have Unicode

@@ -782,7 +782,8 @@ A test is true or false.
 | `intAgeOver(17)` | it is more than 17 |
 | `intAgeUnder(18)` | it is less than 18 |
 | `intAgeEquals(18)` | it is exactly 18 |
-| `doubleSizeNear(4.5, 0.01)` | it is within 0.01 of 4.5 |
+| `intAgeWithin(13, 19)` | it is from 13 up to 19, and both count |
+| `doubleSizeNear(4.5, 0.01)` | it is 4.5, plus or minus 0.01 |
 | `int?AgeHasValue()` | it isn't empty |
 | `boolMember` | it is true |
 | `boolMemberEquals(false)` | it is false |
@@ -813,9 +814,50 @@ not a member
 
 `Over(17)` means 18 or more for a whole number, so there is no "at least" test.
 
+### Within a range
+
+`Within(low, high)` is true from the first value up to the second. Both ends count.
+
+```nl
+listIntAges(12, 13, 19, 20);
+listIntAgesEach() { if(thisWithin(13, 19)) { printLine this; } }
+doubleSize = 2.5;
+if(doubleSizeWithin(2, 3)) { printLine "fits"; }
+if(doubleSize(*2)Within(2, 3)) { printLine "fits twice"; } else { printLine "too big twice"; }
+```
+
+```text
+13
+19
+fits
+too big twice
+```
+
+```nl
+intAge = 15;
+if(intAgeWithin(19, 13)) { printLine "teenager"; }
+```
+
+```text
+error: line 2: Within takes the lower value first, as in Within(13, 19)
+```
+
+A narrower range after a wider one is never reached.
+
+```nl
+intAge = 15;
+if(intAgeWithin(0, 19)) { printLine "young"; }
+elseIf(intAgeWithin(13, 19)) { printLine "teenager"; }
+```
+
+```text
+error: line 3: this test is never reached, because the test on line 2 above it already covers it; put the narrower test first
+```
+
 ### Doubles use Near
 
-A double is rarely exact: `0.1 + 0.2` isn't quite `0.3`.
+`Near(value, difference)` is the first value, plus or minus the second. A double is rarely
+exact: `0.1 + 0.2` isn't quite `0.3`.
 
 ```nl
 doubleSum = 0.1 + 0.2;
@@ -833,6 +875,20 @@ if(doubleSumEquals(0.3)) { printLine "equal"; }
 
 ```text
 error: line 2: a double is rarely exact, so use Near(value, 0.001), Over or Under
+```
+
+`Near` and `Within` are different questions. `Near(0, 0.005)` goes both ways from 0.
+`Within(0, 0.005)` starts at 0.
+
+```nl
+doubleTurn = -0.003;
+if(doubleTurnNear(0, 0.005)) { printLine "near 0"; }
+if(doubleTurnWithin(0, 0.005)) { printLine "within"; } else { printLine "not within"; }
+```
+
+```text
+near 0
+not within
 ```
 
 ### Testing a calculation

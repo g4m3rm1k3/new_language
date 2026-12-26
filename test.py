@@ -60,6 +60,7 @@ RUNTIME = {
     "double divide by zero": "cannot divide by 0",
     "divmod by zero": "cannot divide by 0",
     "divide overflow": "overflow",
+    "within wrong way round": "Within takes the lower value first",
 }
 CASES = {
  "foobar": ((here/"examples/foobar.nl").read_text(), ""),
@@ -118,6 +119,7 @@ CASES = {
     listIntLEach(printLine); int?N(7); if(int?NHasValue()) { printLine int?N; }
  """, ""),
  "divide by zero": ("intA = 5; intB = 0; intC = intA / intB | Round; printLine intC;", ""),
+ "within wrong way round": ("intA = 5; intB = 1; if(intAWithin(intA, intB)) { printLine 1; }", ""),
  "divide overflow": ("intA = -2147483647 - 1; intB = -1; intC = intA / intB | Round; printLine intC;", ""),
  "receipt": ((here/"examples/receipt.nl").read_text(), ""),
  "starts": ("""
@@ -509,6 +511,11 @@ with tempfile.TemporaryDirectory() as d:
         ("double equals", "doubleA = 1; if(doubleAEquals(1)) { printLine 1; }", "use Near"),
         ("steps double equals", "doubleA = 1; if(doubleA(*2)Equals(2)) { printLine 1; }", "use Near"),
         ("double contract equals", "function f(doubleA : == 1, intB) { intB = 1; }", "rarely exact"),
+        ("within the wrong way round", "intA = 1; if(intAWithin(5, -2)) { printLine 1; }", "as in Within(-2, 5)"),
+        ("within one value", "intA = 1; if(intAWithin(5)) { printLine 1; }", "wrong number of values"),
+        ("within on text", 'stringA = "a"; if(stringAWithin(1, 2)) { printLine 1; }', ""),
+        ("equals after within", "intA = 1; if(intAWithin(1, 5)) { printLine 1; } elseIf(intAEquals(5)) { printLine 2; }", "never reached"),
+        ("within after over", "intA = 1; if(intAOver(1)) { printLine 1; } elseIf(intAWithin(2, 5)) { printLine 2; }", "never reached"),
         ("near without tolerance", "doubleA = 1; if(doubleANear(1)) { printLine 1; }", "wrong number of values"),
         ("bool equals true", "boolA = true; if(boolAEquals(true)) { printLine 1; }", "write boolA"),
         ("bool from an int", "boolA = 1; printLine boolA;", "cannot hold a int"),
@@ -785,6 +792,10 @@ with tempfile.TemporaryDirectory() as d:
     both("self", pet.format("boolOut = selfEquals(petOther) and self.intAgeOver(1);") +
          'petA("Rex", 3); printLine petA.f(petA);', "true\n")
     both("dividing and pipes", open(here/"tests/pipes.nl", encoding="utf-8").read(), open(here/"tests/pipes.txt", encoding="utf-8").read())
+    both("within", "function twice(intA) { return this * 2; }\nlistIntA(-1, 0, 5, 6); listIntAEach() { if(thisWithin(0, 5)) { printLine this; } }\n"
+         "intB = 3; if(intBTwice()Within(6, 7)) { printLine 1; } if(intB(+1)Within(5, 9)) { printLine 2; } else { printLine 3; }\n"
+         "doubleC = 0.3; if(doubleC(*3)Near(0.9, 0.001) and doubleCWithin(0.1, intB)) { printLine 4; } boolD = intBWithin(1, 3); printLine boolD;\n"
+         "if(intBOver(3)) { printLine 5; } elseIf(intBWithin(3, 5)) { printLine 6; }\n", "0\n5\n1\n3\n4\ntrue\n6\n")
     pet = ("function shout(stringText, stringOut) { stringOut = stringText + \"!\"; }\nmodel pet { stringName; "
            "function older(petOut) { petOut = self; petOut.stringName(+\"+\"); } function label(stringOut) { stringOut = self.stringName; } }\n"
            "petA(\"Rex\"); listPetAll(petA);\n")
