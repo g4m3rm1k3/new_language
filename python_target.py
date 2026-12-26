@@ -2,7 +2,7 @@
 
 import inspect
 from typing import Any
-from core.values import is_list, key_type, KINDS, number_text
+from core.values import EnumValue, Fields, is_list, KINDS, label, number_text, Record
 from core.types import Functions, Value
 
 DEFAULT = {"int": "0", "string": '""', "double": "0.0", "bool": "False"}
@@ -10,7 +10,7 @@ null = "None"
 
 HELPERS = '''import math
 import re
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 
 
 def i32(n):
@@ -126,45 +126,55 @@ read_line = "read_line()"
 def cls(kind: str) -> str: return "M_" + kind
 def default(kind: str) -> str: return "[]" if is_list(kind) else DEFAULT.get(kind, f"{cls(kind)}()")
 def prop(key: str) -> str: return "f_" + key.replace("?", "OrNull")
-def field(name: str, key: str) -> str: return f"{name}.{prop(key)}"
+def property_names(model: str, fields: Fields, methods: list[str]) -> dict[str, str]:
+    return {key: prop(key) for key in fields}
 def declare(name: str, kind: str, nullable: bool) -> str:
     return f"{name} = {'None' if nullable else default(kind)}"
 
 
 def create(model: str, values: list[Any]) -> str:
-    return f"{cls(model)}({', '.join(f'{prop(k)}={v}' for k, v in values)})"
+    return f"{cls(model)}({', '.join(f'{k}={v}' for k, v in values)})"
 
 
 def enum_value(name: str, member: str) -> str:
     return f"{cls(name)}.{member}"
 
 
-def enum_type(name: str, members: tuple[str, ...]) -> list[str]:
+def enum_type(name: str, members: tuple[str, ...], library: bool = False) -> list[str]:
     return ["from enum import Enum", f"class {cls(name)}(Enum):",
             *[f"    {m} = {i}" for i, m in enumerate(members)],
             "    def __str__(self): return self.name", ""]
 
 
-def interface(name: str, methods: Any) -> list[str]:
+def interface(name: str, methods: Any, library: bool = False) -> list[str]:
     return ["from typing import Protocol", f"class {cls(name)}(Protocol):",
             *[f"    def {m}(self{''.join(', ' + p.key for p in ps[:-1])}): ..."
               for m, ps in methods.items()], ""]
 
 
-def model(name: str, fields: Any, api: Any, library: bool) -> list[str]:
-    lines, shown = [], []
+def model(name: str, fields: Fields, api: Any, library: bool, methods: dict[str, Any]) -> list[str]:
+    lines, shown, copies = [], [], []
     for key, (default, _) in fields.items():
-        kind = KINDS[key_type(key)].__name__
-        lines.append(f"    {prop(key)}: {kind} = {default!r}")
-        label = key.split("?")[-1] if "?" in key else key[len(key_type(key)):]
-        shown.append(f"{label}={{text(self.{prop(key)})}}" if kind in ("float", "bool") else f"{label}={{'null' if self.{prop(key)} is None else self.{prop(key)}}}")
+        kind, own = fields.types[key], fields.names[key]
+        if is_list(kind):
+            lines.append(f"    {own}: list = field(default_factory=list)")
+        elif isinstance(default, Record):
+            lines.append(f"    {own}: {cls(kind)} = field(default_factory={cls(kind)})")
+        elif isinstance(default, EnumValue):
+            lines.append(f"    {own}: {cls(kind)} = {enum_value(kind, default.name)}")
+        else:
+            lines.append(f"    {own}: {KINDS[kind].__name__} = {default!r}")
+        if is_list(kind) or isinstance(default, Record):
+            copies.append(f", {own}={copy('self.' + own, kind)}")
+        shown.append(f"{label(key)}={{{'show_list' if is_list(kind) else 'text'}(self.{own})}}")
     title = name[0].upper() + name[1:]
     if api:
         for method, params in api.methods.items():
             args = "".join(", " + p.key for p in params[:-1])
             lines.append(f"    def {method}(self{args}):")
-            lines.append(f"        return fn_{name}_{method}(replace(self){args})")
+            lines.append(f"        return fn_{name}_{method}(self.copy(){args})")
     return ["@dataclass", f"class {cls(name)}:", *lines, "",
+            "    def copy(self):", f"        return replace(self{''.join(copies)})", "",
             "    def __str__(self):", f'        return f"{title}({", ".join(shown)})"', "", ""]
 def prompt(code: str) -> str: return f'print({code}, end="", flush=True)'
 def handler(name: str) -> str: return f"def {name}(*_):"
@@ -182,11 +192,13 @@ def else_if(test: str) -> str: return f"elif {test}:"
 else_ = "else:"
 def until_header(n: str, count: str, test: str) -> str: return f"for tries{n} in range({count}):"
 def until_check(test: str) -> list[str]: return [f"if {test}:", "    break"]
-def loop(i: str, items: str) -> str: return f"for {i} in indexes(len({items}), {items}_range):"
+def loop(i: str, items: str) -> str:
+    bounds = "(0, -1, 1)" if "." in items else f"{items}_range"     # a field has no range of its own
+    return f"for {i} in indexes(len({items}), {bounds}):"
 def count(n: str, first: str, last: str) -> str: return f"for i{n} in range({first}, {last} + 1):"
 def count_item(n: str) -> str: return f"i{n}"
 def value(name: str, kind: str) -> str: return name
-def copy(code: str, kind: str) -> str: return f"list({code})" if is_list(kind) else f"replace({code})"
+def copy(code: str, kind: str) -> str: return f"list({code})" if is_list(kind) else f"{code}.copy()"
 def list_of(items: str, kind: str) -> str: return "[" + ", ".join(items) + "]"
 def math(op: str, a: str, b: str, kind: str) -> str:
     if op in ("/", "%"):
@@ -223,7 +235,7 @@ def joined(word: str, tests: list[str]) -> str: return f" {word} ".join(tests)
 def any_failed(tests: list[str]) -> str: return " or ".join(tests)
 
 
-def function(name: str, params: list[tuple[str, str, bool]], result: Any, lines: list[str]) -> list[str]:
+def function(name: str, params: list[tuple[str, str, bool]], result: Any, lines: list[str], library: bool = False) -> list[str]:
     return [f"def {name}({', '.join(p for p, _, _ in params)}):", *lines, ""]
 def string(text: str) -> str: return repr(text)
 

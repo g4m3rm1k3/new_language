@@ -21,11 +21,6 @@ KINDS = {"int": int, "string": str, "double": float, "bool": bool}
 NUMBERS = ("int", "double")
 
 
-def key_type(key: str) -> str:
-    """The type a field name starts with: doubleRadius -> double."""
-    return next(kind for kind in KINDS if key.startswith(kind))
-
-
 def kind_of(value: Value) -> str:
     """The NL type of a value."""
     if isinstance(value, list):
@@ -92,7 +87,13 @@ class Interface:
 
 
 class Fields(dict):
+    """A model's fields: name -> (default, may be left out)."""
     implements: str | None = None
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.types: dict[str, str] = {}     # name -> type
+        self.names: dict[str, str] = {}     # name -> its name in the code being written
 
 
 class Record(dict):
@@ -102,16 +103,17 @@ class Record(dict):
         self.model = model
 
     def copy(self) -> "Record":
-        return Record(self.model, {k: list(v) if isinstance(v, list) else v
-                                   for k, v in self.items()})
+        return Record(self.model, {k: own(v) for k, v in self.items()})
 
     def __str__(self) -> str:
-        parts = ", ".join(f"{NAME_LABEL.sub('', k)}={display(v)}"
+        parts = ", ".join(f"{label(k)}={display(v)}"
                           for k, v in self.items())
         return f"{self.model[0].upper()}{self.model[1:]}({parts})"
 
 
-NAME_LABEL = re.compile(r"^(string|int|double|bool)\??")
+def label(key: str) -> str:
+    """A name without its type: doubleSpeed -> Speed, listPointPath -> Path."""
+    return re.sub(r"^(list[A-Z])?[a-z]+\??", "", key)
 
 
 def holds(value: Value, kind: str) -> bool:

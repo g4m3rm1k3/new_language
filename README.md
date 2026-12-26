@@ -347,6 +347,21 @@ ifDoubleSideNear(4.5, 0.001) { print "close enough"; }
 `doubleX = 5 / 2;` is an error, because `/` between ints drops the fraction. Write
 `5.0 / 2`. Doubles are compared with `Near`, `Over` and `Under`, never `Equals`.
 
+## Models inside models
+
+```nl
+model point { doubleX; doubleY = 0; }
+model move { pointFrom; pointTo; listPointPath; }
+pointStart(1, 2);
+moveFirst(pointStart, pointStart);
+moveFirst.pointTo.doubleX(+5);
+moveFirst.listPointPathAdd(moveFirst.pointTo);
+print moveFirst.pointTo.doubleX;           // 6, and pointStart is unchanged
+```
+
+`python compiler.py --library moves.nl Moves.g.cs --namespace Shop.Logic` writes C#
+that other C# can call, with plain names such as `Move.To.X`.
+
 ## Printing and joined tests
 
 `print` shows one value. `and` and `or` join whole tests, each starting from the

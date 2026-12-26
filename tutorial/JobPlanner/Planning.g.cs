@@ -5,13 +5,13 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Text;
 
-internal static class NameLangApi
+public static class NameLangApi
 {
-    internal static int fn_single_Minutes(M_single singleSelf, M_operation operationKind, int intParts)
+    public static int fn_single_Minutes(Single singleSelf, Operation operationKind, int intParts)
     {
         checked
         {
-            if (!Enum.IsDefined(typeof(M_operation), operationKind)) throw new ArgumentOutOfRangeException(nameof(operationKind));
+            if (!Enum.IsDefined(typeof(Operation), operationKind)) throw new ArgumentOutOfRangeException(nameof(operationKind));
             if (intParts <= 0)
             {
                 throw new ArgumentException("line 12: contract failed: intParts > 0");
@@ -22,19 +22,19 @@ internal static class NameLangApi
             }
             int intResult = 0;
             int intCycle = 0;
-            if (operationKind == M_operation.Profile)
+            if (operationKind == Operation.Profile)
             {
                 intCycle = 4;
             }
-            else if (operationKind == M_operation.Pocket)
+            else if (operationKind == Operation.Pocket)
             {
                 intCycle = 7;
             }
-            else if (operationKind == M_operation.Drill)
+            else if (operationKind == Operation.Drill)
             {
                 intCycle = 2;
             }
-            intResult = (singleSelf.f_intSetup + (intCycle * intParts));
+            intResult = (singleSelf.Setup + (intCycle * intParts));
             if (intResult <= 0)
             {
                 throw new ArgumentException("line 12: contract failed: intResult > 0");
@@ -42,11 +42,11 @@ internal static class NameLangApi
             return intResult;
         }
     }
-    internal static int fn_fixture_Minutes(M_fixture fixtureSelf, M_operation operationKind, int intParts)
+    public static int fn_fixture_Minutes(Fixture fixtureSelf, Operation operationKind, int intParts)
     {
         checked
         {
-            if (!Enum.IsDefined(typeof(M_operation), operationKind)) throw new ArgumentOutOfRangeException(nameof(operationKind));
+            if (!Enum.IsDefined(typeof(Operation), operationKind)) throw new ArgumentOutOfRangeException(nameof(operationKind));
             if (intParts <= 0)
             {
                 throw new ArgumentException("line 25: contract failed: intParts > 0");
@@ -57,19 +57,19 @@ internal static class NameLangApi
             }
             int intResult = 0;
             int intCycle = 0;
-            if (operationKind == M_operation.Profile)
+            if (operationKind == Operation.Profile)
             {
                 intCycle = 2;
             }
-            else if (operationKind == M_operation.Pocket)
+            else if (operationKind == Operation.Pocket)
             {
                 intCycle = 4;
             }
-            else if (operationKind == M_operation.Drill)
+            else if (operationKind == Operation.Drill)
             {
                 intCycle = 1;
             }
-            intResult = (fixtureSelf.f_intSetup + (intCycle * intParts));
+            intResult = (fixtureSelf.Setup + (intCycle * intParts));
             if (intResult <= 0)
             {
                 throw new ArgumentException("line 25: contract failed: intResult > 0");
@@ -77,11 +77,11 @@ internal static class NameLangApi
             return intResult;
         }
     }
-    internal static int fn_Estimate(int intParts, M_operation operationKind, M_timing timingPlan)
+    public static int fn_Estimate(int intParts, Operation operationKind, Timing timingPlan)
     {
         checked
         {
-            if (!Enum.IsDefined(typeof(M_operation), operationKind)) throw new ArgumentOutOfRangeException(nameof(operationKind));
+            if (!Enum.IsDefined(typeof(Operation), operationKind)) throw new ArgumentOutOfRangeException(nameof(operationKind));
             if (intParts <= 0)
             {
                 throw new ArgumentException("line 34: contract failed: intParts > 0");
@@ -100,22 +100,24 @@ internal static class NameLangApi
         }
     }
 }
-enum M_operation { Profile, Pocket, Drill }
-interface M_timing
+public enum Operation { Profile, Pocket, Drill }
+public interface Timing
 {
-    int Minutes(M_operation operationKind, int intParts);
+    int Minutes(Operation operationKind, int intParts);
 }
-record M_single : M_timing
+public record Single : Timing
 {
-    public int f_intSetup { get; set; } = 6;
-    public int Minutes(M_operation operationKind, int intParts) => NameLangApi.fn_single_Minutes(this with { }, operationKind, intParts);
-    public override string ToString() => "Single(" + "Setup=" + f_intSetup + ")";
+    public int Setup { get; set; } = 6;
+    public int Minutes(Operation operationKind, int intParts) => NameLangApi.fn_single_Minutes(Copy(), operationKind, intParts);
+    public Single Copy() => this with {  };
+    public override string ToString() => "Single(" + "Setup=" + Setup + ")";
 }
-record M_fixture : M_timing
+public record Fixture : Timing
 {
-    public int f_intSetup { get; set; } = 18;
-    public int Minutes(M_operation operationKind, int intParts) => NameLangApi.fn_fixture_Minutes(this with { }, operationKind, intParts);
-    public override string ToString() => "Fixture(" + "Setup=" + f_intSetup + ")";
+    public int Setup { get; set; } = 18;
+    public int Minutes(Operation operationKind, int intParts) => NameLangApi.fn_fixture_Minutes(Copy(), operationKind, intParts);
+    public Fixture Copy() => this with {  };
+    public override string ToString() => "Fixture(" + "Setup=" + Setup + ")";
 }
 
 static class Rt

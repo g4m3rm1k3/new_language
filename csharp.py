@@ -1,11 +1,13 @@
 """Writes C#. The rules are checked in compiler.py."""
 
 from typing import Any
-from core.values import element, is_list, key_type
+from core.values import element, EnumValue, Fields, is_list, label
 from core.types import Functions
 
 CS_TYPE = {"int": "int", "string": "string", "double": "double", "bool": "bool"}
 null = "null"
+# Names the generated code needs itself.
+USED = ("Console", "Exception", "Math", "Program", "Rt", "System")
 DEFAULT = {"int": "0", "string": '""', "double": "0.0", "bool": "false"}
 
 HELPERS = r'''
@@ -90,9 +92,13 @@ read_line = 'Console.ReadLine() ?? ""'
 def cs_type(kind: str) -> str:
     if is_list(kind):
         return f"List<{cs_type(element(kind))}>"
-    return CS_TYPE.get(kind, "M_" + kind)
-def prop(key: str) -> str: return "f_" + key.replace("?", "OrNull")
-def field(name: str, key: str) -> str: return f"{name}.{prop(key)}"
+    title = kind[0].upper() + kind[1:]
+    return CS_TYPE.get(kind, title + "Type" if title in USED else title)
+def property_names(model: str, fields: Fields, methods: list[str]) -> dict[str, str]:
+    """doubleSpeed becomes Speed, unless the record already uses that name for something else."""
+    taken = [cs_type(model), *methods, "Copy", "ToString", "Equals", "GetHashCode", "GetType", *map(label, fields)]
+    return {key: label(key) if taken.count(label(key)) == 1 else key[0].upper() + key[1:].replace("?", "OrNull")
+            for key in fields}
 
 
 def declare(name: str, kind: str, nullable: bool) -> str:
@@ -102,7 +108,7 @@ def declare(name: str, kind: str, nullable: bool) -> str:
 
 
 def create(model: str, values: list[Any]) -> str:
-    inside = ", ".join(f"{prop(k)} = {v}" for k, v in values)
+    inside = ", ".join(f"{k} = {v}" for k, v in values)
     return f"new {cs_type(model)} {{ {inside} }}"
 
 
@@ -115,8 +121,8 @@ def check_enum(name: str, kind: str) -> str:
             f"throw new ArgumentOutOfRangeException(nameof({name}));")
 
 
-def enum_type(name: str, members: tuple[str, ...]) -> list[str]:
-    return [f"enum {cs_type(name)} {{ {', '.join(members)} }}"]
+def enum_type(name: str, members: tuple[str, ...], library: bool = False) -> list[str]:
+    return [f"{'public ' if library else ''}enum {cs_type(name)} {{ {', '.join(members)} }}"]
 
 
 def method_header(method: str, params: list[Any]) -> str:
@@ -125,38 +131,36 @@ def method_header(method: str, params: list[Any]) -> str:
     return f"{cs_type(params[-1].type)} {method}({args})"
 
 
-def interface(name: str, methods: Any) -> list[str]:
-    return [f"interface {cs_type(name)}", "{",
+def interface(name: str, methods: Any, library: bool = False) -> list[str]:
+    return [f"{'public ' if library else ''}interface {cs_type(name)}", "{",
             *[f"    {method_header(m, ps)};" for m, ps in methods.items()], "}"]
 
 
-def model(name: str, fields: Any, api: Any, library: bool) -> list[str]:
-    lines, shown = [], []
+def model(name: str, fields: Fields, api: Any, library: bool, methods: dict[str, Any]) -> list[str]:
+    lines, shown, copies = [], [], []
+    access = "public " if library else ""
     for key, (default, _) in fields.items():
-        kind = key_type(key)
-        value = "null" if default is None else string(default) if kind == "string" else \
-            truth(default) if kind == "bool" else repr(default)
-        q = "?" if "?" in key else ""
-        lines.append(f"    public {kind}{q} {prop(key)} {{ get; set; }} = {value};")
-        label = key.split("?")[-1] if q else key[len(kind):]
-        part = f'(({prop(key)}){".ToString()" if q and kind == "int" else ""} ?? "null")'
-        if q and kind == "int":
-            part = f'({prop(key)}?.ToString() ?? "null")'
-        elif kind in ("double", "bool"):
-            part = f"Rt.Text({prop(key)})"
-        elif not q:
-            part = prop(key)
-        shown.append(f'"{label}=" + {part}')
+        kind, own = fields.types[key], fields.names[key]
+        value = "null" if default is None else string(default) if isinstance(default, str) else \
+            truth(default) if isinstance(default, bool) else enum_value(kind, default.name) if isinstance(default, EnumValue) else \
+            repr(default) if isinstance(default, (int, float)) and kind in CS_TYPE else f"new {cs_type(kind)}()"
+        lines.append(f"    public {cs_type(kind)}{'?' if '?' in key else ''} {own} {{ get; set; }} = {value};")
+        if is_list(kind) or value.startswith("new "):
+            copies.append(f"{own} = {copy(own, kind)}")
+        part = f"Rt.Show({own})" if is_list(kind) else own if kind in ("int", "string") and "?" not in key else \
+            f"Rt.Text({own})"
+        shown.append(f'"{label(key)}=" + {part}')
     title = name[0].upper() + name[1:]
-    text = ' + ", " + '.join(shown)
-    parent = ""
-    if api:
-        parent = " : " + cs_type(fields.implements)
-        host = "NameLangApi" if library else "Program"
-        for method, params in api.methods.items():
-            args = ", ".join(["this with { }", *[p.key for p in params[:-1]]])
-            lines.append(f"    public {method_header(method, params)} => {host}.fn_{name}_{method}({args});")
-    return [f"record {cs_type(name)}{parent}", "{", *lines,
+    text = ' + ", " + '.join(shown) or '""'
+    parent = " : " + cs_type(fields.implements) if fields.implements else ""
+    host = "NameLangApi" if library else "Program"
+    for method, params in methods.items():
+        if library or api and method in api.methods:
+            args = ", ".join(["Copy()", *[copy(p.key, p.type) if is_list(p.type) or isinstance(p.fields, Fields) else p.key
+                                          for p in params[1:-1]]])     # the caller's values stay its own
+            lines.append(f"    public {method_header(method, params[1:])} => {host}.fn_{name}_{method}({args});")
+    return [f"{access}record {cs_type(name)}{parent}", "{", *lines,
+            f"    public {cs_type(name)} Copy() => this with {{ {', '.join(copies)} }};",
             f'    public override string ToString() => "{title}(" + {text} + ")";', "}"]
 
 
@@ -174,12 +178,14 @@ else_ = "else"
 def until_header(n: str, count: str, test: str) -> str:
     return f"for (int tries{n} = 0, max{n} = {count}; tries{n} < max{n} && !({test}); tries{n}++)"
 def until_check(test: str) -> list[str]: return []
-def loop(i: str, items: str) -> str: return f"foreach (var {i} in Rt.Indexes({items}.Count, {items}_range))"
+def loop(i: str, items: str) -> str:
+    bounds = "(0, -1, 1)" if "." in items else f"{items}_range"     # a field has no range of its own
+    return f"foreach (var {i} in Rt.Indexes({items}.Count, {bounds}))"
 def count(n: str, first: str, last: str) -> str:
     return f"for (long i{n} = {first}, last{n} = {last}; i{n} <= last{n}; i{n}++)"
 def count_item(n: str) -> str: return f"(int)i{n}"
 def value(name: str, kind: str) -> str: return name + ("!" if kind == "string" else ".Value")
-def copy(code: str, kind: str) -> str: return f"new {cs_type(kind)}({code})" if is_list(kind) else f"({code} with {{ }})"
+def copy(code: str, kind: str) -> str: return f"new {cs_type(kind)}({code})" if is_list(kind) else f"({code}).Copy()" if " " in code else f"{code}.Copy()"
 def list_of(items: str, kind: str) -> str: return f"new {cs_type(kind)} {{ " + ", ".join(items) + " }"
 def math(op: str, a: str, b: str, kind: str) -> str:
     if op in ("/", "%"):
@@ -214,10 +220,10 @@ def joined(word: str, tests: list[str]) -> str: return {"and": " && ", "or": " |
 def any_failed(tests: list[str]) -> str: return " || ".join(tests)
 
 
-def function(name: str, params: list[tuple[str, str, bool]], result: Any, lines: list[str]) -> list[str]:
+def function(name: str, params: list[tuple[str, str, bool]], result: Any, lines: list[str], library: bool = False) -> list[str]:
     head = ", ".join(f"{cs_type(kind)}{'?' if optional else ''} {p}"
                      for p, kind, optional in params)
-    return [f"    internal static {cs_type(result)} {name}({head})", "    {",
+    return [f"    {'public' if library else 'internal'} static {cs_type(result)} {name}({head})", "    {",
             "        checked", "        {", *["    " + line for line in lines],
             "        }", "    }"]
 
@@ -228,8 +234,8 @@ def string(text: str) -> str:
         for c in text) + '"'
 
 
-def wrap(lines: list[str], functions: Functions, types: list[str], library: bool = False) -> str:
-    entry = ["internal static class NameLangApi", "{"] if library else [
+def wrap(lines: list[str], functions: Functions, types: list[str], library: bool = False, space: str = "") -> str:
+    entry = ["public static class NameLangApi", "{"] if library else [
         "class Program", "{", "    static void Main()", "    {",
         "        checked", "        {", *["    " + line for line in lines], "        }", "    }"]
     return "\n".join([
@@ -237,6 +243,7 @@ def wrap(lines: list[str], functions: Functions, types: list[str], library: bool
         "#nullable enable",
         "using System;", "using System.Collections.Generic;",
         "using System.Linq;", "using System.Text;", "",
+        *([f"namespace {space};", ""] if space else []),
         *entry,
         *[line for f in functions for line in f],
         "}", *[line for t in types for line in t], HELPERS])

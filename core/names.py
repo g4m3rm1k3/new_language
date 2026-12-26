@@ -4,7 +4,7 @@ from collections.abc import Container, Iterable, Sequence
 from typing import Any
 
 from core.source import LangError
-from core.values import element, EnumDef, EnumValue, holds, Interface, is_list, NUMBERS, Record
+from core.values import element, EnumDef, EnumValue, holds, Interface, is_list, NUMBERS, own, Record
 from core.types import Models, Value
 
 
@@ -32,7 +32,8 @@ def name_pattern(models: Iterable[str] = ()) -> re.Pattern[str]:
 class Ref:
     """A name split into scope, type, variable and action."""
     action: Any                     # None for a plain variable
-    fields: Any                     # set for enum, model and interface variables
+    fields: Any                     # the definition of an enum, model or interface type
+    base_fields: Any                # the same for the variable before any dot
     field: str | None
     checks: tuple[Any, ...] = ()    # the contract's Checks
     invalid_default: Value = None
@@ -55,6 +56,7 @@ class Ref:
             raise LangError(f"line {line}: bad type in '{word}'")
         self.type = self.type[0].lower() + self.type[1:]
         self.glob, self.nullable, self.action = bool(scope), bool(q), None
+        every = actions
         actions = [a for a in actions if self.type in ONLY_ON.get(a, (self.type,))]
         if dot and (self.type in BUILTIN_TYPES or is_list(self.type)) and member in actions:
             self.action = member
@@ -80,11 +82,11 @@ class Ref:
         self.line = line
         self.field = None
         self.base_type, self.base_nullable = self.type, self.nullable
-        self.fields = models.get(self.type)         # set for model variables
+        self.fields = self.base_fields = models.get(self.type)
         if self.fields is not None and self.nullable:
             raise LangError(f"line {line}: a model cannot be nullable")
         if dot:
-            self.member(member, actions, models, functions)
+            self.member(member, every, models, functions)
         self.path = self.key + (f".{self.field}" if self.field else "")
 
     def member(self, member: str, actions: Sequence[str], models: Models, functions: Container[str]) -> None:
@@ -98,23 +100,24 @@ class Ref:
             return
         if isinstance(self.fields, Interface):
             raise LangError(f"line {line}: unknown interface method {member}")
-        if not name_pattern().match(member):
+        if not name_pattern(models).match(member.partition(".")[0]):
             raise LangError(f"line {line}: {self.type} has no field or method '{member}'")
-        inner = Ref(member, line, ACTIONS)
+        inner = Ref(member, line, actions, models, functions)
         if inner.glob or inner.key not in self.fields and not inner.action:
             raise LangError(f"line {line}: {self.type} has no field or method '{member}'")
         if inner.key not in self.fields:
             raise LangError(f"line {line}: {self.type} has no field '{inner.key}'")
-        self.field, self.action = inner.key, inner.action
+        self.field, self.action = inner.key + (f".{inner.field}" if inner.field else ""), inner.action
         self.type, self.nullable = inner.type, inner.nullable
+        self.fields = models.get(self.type)
 
     def base_default(self) -> Value:
-        if isinstance(self.fields, EnumDef):
-            return EnumValue(self.type, self.fields.members[0])
-        if isinstance(self.fields, Interface):
+        if isinstance(self.base_fields, EnumDef):
+            return EnumValue(self.base_type, self.base_fields.members[0])
+        if isinstance(self.base_fields, Interface):
             raise LangError(f"line {self.line}: interfaces are input parameters only")
-        if self.fields is not None:
-            return Record(self.base_type, {k: f[0] for k, f in self.fields.items()})
+        if self.base_fields is not None:
+            return Record(self.base_type, {k: own(f[0]) for k, f in self.base_fields.items()})
         if self.base_nullable:
             return None
         return [] if is_list(self.base_type) else {"int": 0, "string": "", "double": 0.0, "bool": False}[self.base_type]

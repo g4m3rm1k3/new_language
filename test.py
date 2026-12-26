@@ -36,6 +36,7 @@ EXPECTED = {
     "loop": "11\n12\n21\n22\n1\n2\n3\n2147483646\n2147483647\n6\n1\n3\n10\n",
     "changes": "15\n40\n80\nFizzBuzz!\n9\n6\n3\n1\n3\n7\n-5\n30\n",
     "numbers": (here/"tests/numbers.txt").read_text(),
+    "nested": (here/"tests/nested.txt").read_text(),
     "joined": "either 3\neither 5\nboth 15\neither 15\nset\nnot set\nin\n10\nfunction\n",
     "print": "hi\n7\n-2\n3\n[1, 2]\nTwo\nBox(Wide=4)\n4\nab\nsmall\n1\n2\n7\n",
     "steps": "1\n4\nneg\nvars\nfield\nfunction\n3\n",
@@ -68,6 +69,7 @@ CASES = {
     ifIntA(/3)Equals(3) { stringS = "half"; print stringS; }
  """, ""),
  "numbers": ((here/"tests/numbers.nl").read_text(), ""),
+ "nested": ((here/"tests/nested.nl").read_text(), ""),
  "sqrt of negative": ("doubleX = -1; doubleXSqrt(doubleY); print doubleY;", ""),
  "double overflow": ("doubleX = 1e300; print doubleX * doubleX;", ""),
  "double divide by zero": ("doubleX = 1; doubleY = 0; print doubleX / doubleY;", ""),
@@ -391,7 +393,6 @@ with tempfile.TemporaryDirectory() as d:
                       "list of unknown type": "listThingA(); print listThingA;",
                       "list of an interface": "interface api { function f(intX); } function g(listApiAll, intX) { intX = 1; }",
                       "nullable list": "listString?A;",
-                      "list as a field": "model a { listStringB; }",
                       "list as a type name": "model list { intX; }",
                       "wrong lambda type": 'listStringA("a"); listStringAFor(stringX => 1, listStringB); print listStringB;',
                       "wrong update type": 'listStringA("a"); listStringAFor(this = 1); print listStringA;',
@@ -461,6 +462,18 @@ with tempfile.TemporaryDirectory() as d:
         except Exception as e:
             check("rejects " + label, type(e).__name__ == "LangError", e)
     for label, source, message in [
+        ("model in itself", "model a { aInner; intN; }", "needs a type"),
+        ("default on a model field", "model a { intN = 1; } model b { aInner = 5; }", "cannot have a default here"),
+        ("missing nested field", "model a { intN = 1; } model b { aInner; } bX; print bX.aInner.intM;", "a has no field"),
+        ("wrong nested type", "model a { intN = 1; } model b { aInner; } bX(5); print bX;", "cannot hold a int"),
+        ("wrong item in a list field", "model b { listIntL; } bX; bX.listIntLAdd(\"x\"); print bX;", "expected an int"),
+        ("range on a list field", "model b { listIntL; } bX; bX.listIntLFor(1, 2, 1); print bX;", "copy bX.listIntL to a list variable"),
+        ("equal models with a double", "model a { doubleN = 1; } aX; aY; ifAXEquals(aY) { print 1; }", "use Near"),
+        ("equal models with a list", "model a { listIntN; } aX; aY; ifAXEquals(aY) { print 1; }", "compare its fields one by one"),
+        ("nested null", "model a { int?N; } model b { aInner; } bX; print bX.aInner.int?N;", "may be null"),
+        ("null after replacing the inner model", "model a { int?N; } model b { aInner; } bX; aY; ifBX.aInner.int?NHasValue() { bX.aInner = aY; print bX.aInner.int?N; }", "may be null"),
+        ("missing nested enum case", "enum e { One, Two } model a { eKind; } aX; ifAX.eKindEquals(e.One) { print 1; }", "add e.Two"),
+        ("interface field", "interface i { function f(intOut); } model a { iThing; }", "cannot be a field"),
         ("lost fraction", "doubleX = 5 / 2; print doubleX;", "drops the fraction"),
         ("lost fraction in a sum", "intA = 5; doubleX = 1.5 + intA / 2; print doubleX;", "drops the fraction"),
         ("lost fraction in a call", "function f(doubleA, doubleB) { doubleB = doubleA; } doubleX = 1; doubleX.F(doubleY); listDoubleL(7 / 2); print listDoubleL; print doubleY;", "drops the fraction"),
@@ -510,6 +523,11 @@ with tempfile.TemporaryDirectory() as d:
         except LangError as e:
             check("rejects " + label, message in str(e), e)
     both("remainder of a remainder", "intA = 27; ifIntA(%10, %5)Equals(2) { print intA; }", "27\n")
+    library = compile_source("model spot { doubleX; intX; } model path { listSpotPlaces; stringName = \"p\"; "
+                             "function last(spotExtra, spotOut) { spotOut = spotExtra; } }", "csharp", d, library=True, space="Shop.Logic")
+    check("readable C# names", all(part in library for part in (
+        "namespace Shop.Logic;", "public record Spot", "public double DoubleX", "public int IntX", "public List<Spot> Places",
+        "public string Name", "public Spot Last(Spot spotExtra) => NameLangApi.fn_path_Last(Copy(), spotExtra.Copy());")), library[:900])
     both("block comments", "/* one\n two // x\n*/ intA /* in */ = 1 /**/ + 2; // y /* z\nprint intA; /* end */", "3\n")
     both("comment marks in text", 'stringA = "/* a */ // b"; print stringA;', "/* a */ // b\n")
     for label, source, line, column, message in [
@@ -657,17 +675,17 @@ with tempfile.TemporaryDirectory() as d:
     (d/"Planning.g.cs").write_text(library, encoding="utf-8")
     (d/"Program.cs").write_text("""
 using System;
-foreach (M_timing plan in new M_timing[] { new M_single(), new M_fixture() })
+foreach (Timing plan in new Timing[] { new Single(), new Fixture() })
 {
     foreach (int count in new[] { -10, 0, 1001 })
     {
-        try { plan.Minutes(M_operation.Pocket, count); return 1; }
+        try { plan.Minutes(Operation.Pocket, count); return 1; }
         catch (ArgumentException e) when (e.Message.Contains("intParts")) { }
     }
-    try { plan.Minutes((M_operation)999, 8); return 2; }
+    try { plan.Minutes((Operation)999, 8); return 2; }
     catch (ArgumentOutOfRangeException) { }
     foreach (int count in new[] { 1, 4, 8, 1000 })
-        Console.WriteLine(plan.Minutes(M_operation.Pocket, count));
+        Console.WriteLine(plan.Minutes(Operation.Pocket, count));
 }
 return 0;
 """)

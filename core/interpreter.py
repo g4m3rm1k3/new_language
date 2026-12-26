@@ -12,7 +12,7 @@ from core.checks import bind_arguments, check_action, check_widening
 from core.names import BLOCK_ACTIONS, ONLY_ON, Ref
 from core.nodes import BY_ZERO, Calculation, COMPARISONS, FunctionReturn, Joined, NUMBER_IN_TEXT
 from core.source import ContractError, LangError
-from core.values import checked, display, element, EnumDef, EnumValue, holds, Interface, is_list, key_type, KINDS, NUMBERS, own, Record, widened
+from core.values import checked, display, element, EnumDef, EnumValue, Fields, holds, Interface, is_list, KINDS, NUMBERS, own, Record, widened
 from core.types import Block, Functions, Node, Value
 
 
@@ -56,7 +56,8 @@ class Interpreter:
         if ref.field:
             if value is None:
                 raise LangError(f"line {ref.line}: check HasValue before accessing {ref.path}")
-            value = value[ref.field]
+            for part in ref.field.split("."):
+                value = value[part]
         if value is None and not allow_null:
             raise LangError(f"line {ref.line}: {ref.path} is null; check HasValue or use Or")
         return value
@@ -86,7 +87,11 @@ class Interpreter:
                 raise LangError(f"line {ref.line}: {ref.key} does not exist here")
             if scope[ref.key] is None:
                 raise LangError(f"line {ref.line}: check HasValue before accessing {ref.path}")
-            scope[ref.key][ref.field] = value
+            *parts, last = ref.field.split(".")
+            record = scope[ref.key]
+            for part in parts:
+                record = record[part]
+            record[last] = value
         else:
             (self.scopes[-1] if scope is None else scope)[ref.key] = value
 
@@ -232,7 +237,7 @@ class Interpreter:
         elif args is not None:
             wanted = "double" if ref.type == "listDouble" else ""
             values = [self.wanted(a, wanted, this) for a in args]
-            if ref.fields is not None and not ref.field:
+            if isinstance(ref.fields, Fields):
                 return self.put(ref, self.create(ref, values))
             self.put(ref, values)
         elif ref.lazy and self.get(ref, allow_null=True) is None:
@@ -241,16 +246,16 @@ class Interpreter:
             self.scopes[-1][ref.key] = ref.default()
 
     def create(self, ref: Ref, values: list[Any]) -> Record:
-        record = ref.base_default()
+        record = Record(ref.type, {k: own(default) for k, (default, _) in ref.fields.items()})
         keys = list(record)
         required = max((i + 1 for i, k in enumerate(keys) if not ref.fields[k][1]), default=0)
         if not required <= len(values) <= len(keys):
             raise LangError(f"line {ref.line}: {ref.type} takes {', '.join(keys)}")
         for key, value in zip(keys, values):
-            value = widened(value, key_type(key))
-            if not holds(value, key_type(key)):
+            value = widened(value, ref.fields.types[key])
+            if not holds(value, ref.fields.types[key]):
                 raise LangError(f"line {ref.line}: {key} cannot hold {display(value)}")
-            record[key] = value
+            record[key] = own(value)
         return record
 
     def change(self, node: Node, this: Any) -> None:
@@ -311,8 +316,17 @@ class Interpreter:
 
     @staticmethod
     def exact(ref: Any, *values: Value) -> None:
-        if ref.action == "Equals" and any(type(v) is float or isinstance(v, list) and any(type(i) is float for i in v)
-                                          for v in values):
+        def inexact(value: Value) -> bool:
+            inside = value if isinstance(value, list) else value.values() if isinstance(value, Record) else ()
+            return type(value) is float or any(inexact(v) for v in inside)
+
+        def lists(value: Value) -> bool:
+            inside = value if isinstance(value, list) else value.values() if isinstance(value, Record) else ()
+            return any(isinstance(v, list) or lists(v) for v in inside)
+
+        if ref.action == "Equals" and any(map(lists, values)):
+            raise LangError(f"line {ref.line}: this holds a list, so compare its fields one by one")
+        if ref.action == "Equals" and any(map(inexact, values)):
             raise LangError(f"line {ref.line}: a double is rarely exact, so use Near(value, 0.001), Over or Under")
 
     def scoped(self, statements: Block, this: Any) -> None:
@@ -355,7 +369,7 @@ class Interpreter:
         return own(value)
 
     def indexes(self, ref: Ref, items: list[Any]) -> list[int]:
-        scope_id = (id(self.find(ref.key)), ref.key)
+        scope_id = (id(self.find(ref.key)), ref.path)
         start, stop, step = self.ranges.get(scope_id, [0, None, 1])
         last = len(items) - 1
         start = last if start in (None, -1) else start
@@ -498,10 +512,12 @@ class Interpreter:
     def loop(self, ref: Ref, args: list[Node], this: Any) -> None:
         line = ref.line
         items = self.get(ref)
-        scope_id = (id(self.find(ref.key)), ref.key)
+        scope_id = (id(self.find(ref.key)), ref.path)
 
         # Three values: remember the range (start, end, step).
         if ref.action == "For" and len(args) == 3:
+            if ref.field:
+                raise LangError(f"line {line}: copy {ref.path} to a list variable before giving it a range")
             bounds = [None if n == ("end",) else self.number(n, this) for n in args]
             if not bounds[2]:
                 raise LangError(f"line {line}: step must be a number other than 0")

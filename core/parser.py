@@ -246,19 +246,22 @@ class Parser(StatementParser):
         self.expect("{")
         while self.peek() not in ("}", "function"):
             _, text, at = self.next()
-            f = Ref(text, at, self.actions)
-            if f.glob or f.action or is_list(f.type) or f.key in fields:
+            f = Ref(text, at, self.actions, self.models)
+            if f.glob or f.action or f.field or f.key in fields or isinstance(f.fields, Interface):
                 raise LangError(f"line {at}: '{text}' cannot be a field "
-                                "(fields are int, double, bool or string, not ending in an action)")
-            default, optional = f.base_default(), f.nullable
+                                "(a new name of any type except an interface, not ending in an action)")
+            default, optional = f.base_default(), f.nullable or is_list(f.type)
             if self.peek() == "=":
                 self.next()
-                default = widened(self.plain_value(), f.type)
+                if is_list(f.type) or isinstance(f.fields, Fields):
+                    raise LangError(f"line {at}: {text} cannot have a default here; it starts empty or with its own defaults")
+                default = self.example_value() if isinstance(f.fields, EnumDef) else widened(self.plain_value(), f.type)
                 if not holds(default, f.type):
                     raise LangError(f"line {at}: wrong default for {text}")
                 optional = True
             self.expect(";")
             fields[f.key] = (default, optional)
+            fields.types[f.key] = f.type
         if not fields and not fields.implements:
             raise LangError(f"line {line}: a model needs at least one field")
         self.models[name] = fields

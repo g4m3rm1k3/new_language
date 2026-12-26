@@ -56,7 +56,7 @@ namespace JobPlanner
             view.Expect(62, 50, "Batch fixture saves 12 min");
             view.ui_intParts.Spin(9);
             view.Expect(69, 54, "Batch fixture saves 15 min");
-            view.ui_operationKind.Select((int)M_operation.Drill);
+            view.ui_operationKind.Select((int)Operation.Drill);
             view.Expect(24, 27, "Single setup saves 3 min");
             view.ui_intParts.Enter("12");
             view.Expect(30, 30, "Both setups take the same time");

@@ -115,12 +115,20 @@ Different enum types cannot be compared even when member names match.
 
 `list` followed by any built-in, enum or model type is a list of that type:
 `listInt`, `listDouble`, `listCustomer`. Every item must have exactly that type.
-A list cannot hold lists or interfaces, and cannot be a model field. Items are
+A list cannot hold lists or interfaces. Items are
 copied when they enter and leave a list, so changing an item in a loop does not
 change the list. `Each`, `For`, `ForUpdate`, `Add`, `Length` and `Equals`
 work on every list. `Sum` and `Max` need a `listInt` or `listDouble`. A list prints as `[Ann, Bob]`.
 
-There are no nested model fields, list fields, lookup tables or dates yet.
+A model field can be any type except an interface: `pointFrom;`, `listPointPath;`,
+`pathKind = path.Arc;`. A model must be defined before one that holds it, so a model
+cannot hold itself. Dots reach inside: `moveA.pointFrom.doubleX(+0.5);`,
+`moveA.listPointPathAdd(pointB);`, `moveA.pointFrom.Gap(pointB, doubleOut);`. Storing a
+model copies everything in it. A list field starts empty and may be left out when
+creating the model. It has no remembered range: copy it to a variable first. `Equals`
+rejects models that hold a double or a list anywhere inside.
+
+There are no lookup tables or dates yet.
 
 ## 3. Calls, contracts and destination aliasing
 
@@ -274,6 +282,10 @@ The interpreter, generated Python and generated C# share the portable core.
 Use local sibling modules for portable imports. Python libraries, named Python
 arguments, `pyName` objects and callback handlers are extensions for interpreted
 or Python-only programs. Handlers can see globals and top-level Python objects.
+`python compiler.py --library file.nl Out.g.cs --namespace Shop.Logic` writes C# for other
+code to call. A type `move` becomes `Move`. A field loses its type, so `doubleSpeed` becomes
+`Speed`, unless two fields would then share a name. Model functions become methods.
+Every call copies the models and lists it is given, so it never changes the caller's.
 [WinUI windows](winui.md) are a C# extension with their own grammar and generated
 host. Rust and Angular are not implemented.
 

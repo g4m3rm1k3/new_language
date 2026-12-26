@@ -21,7 +21,7 @@ from core.examples import run_example
 from core.nodes import Calculation, Joined, NUMBER_IN_TEXT
 from core.parser import Parser
 from core.source import LangError, tokenize
-from core.values import element, EnumDef, Fields, Interface, is_list, shown, key_type, KINDS, NUMBERS
+from core.values import element, EnumDef, Fields, Interface, is_list, shown, KINDS, NUMBERS
 from core.types import Block, Functions, Models, Node
 from core.names import Ref, ONLY_ON
 
@@ -51,6 +51,7 @@ class Compiler:
         self.handlers: dict[str, Any] = {}
         self.global_keys = {r.key for r in global_refs}
         self.in_handler = False
+        self.library = False                    # other code calls the result
         for r in global_refs:
             if r.key not in self.scopes[0]:
                 self.declare(r)
@@ -107,7 +108,10 @@ class Compiler:
             self.fail(ref, f"check HasValue before accessing {ref.path}")
         name = self.find(ref.key)
         if name is not None and ref.field:
-            return self.to.field(name, ref.field)
+            fields = ref.base_fields
+            for key in ref.field.split("."):
+                name += "." + fields.names[key]
+                fields = self.models.get(fields.types[key])
         return name
 
     def read(self, ref: Ref) -> str:
@@ -140,8 +144,8 @@ class Compiler:
         code = self.copied(code, ref.type)
         if maybe_null:
             self.forget(ref.path)
-        elif ref.type in self.models and not ref.field:
-            self.forget(ref.key)
+        elif isinstance(ref.fields, Fields):
+            self.forget(ref.path)
         self.emit(self.to.assign(name, code))
         if ref.lazy and ref.key not in self.checked_keys:
             self.checked_keys.append(ref.key)
@@ -313,7 +317,7 @@ class Compiler:
             return self.store(ref, code, kind)
         if args is not None:
             values = [self.wanted(a, element(ref.type) if is_list(ref.type) else "", this) for a in args]
-            if ref.fields is not None and not ref.field:
+            if isinstance(ref.fields, Fields):
                 return self.store(ref, self.create(ref, values), ref.type)
             if any(kind != element(ref.type) for _, kind in values):
                 self.fail(ref, f"{ref.key} only holds {element(ref.type)} values")
@@ -348,11 +352,12 @@ class Compiler:
         if not required <= len(values) <= len(keys):
             self.fail(ref, f"{ref.type} takes {', '.join(keys)}")
         for i, (key, (code, kind)) in enumerate(zip(keys, values)):
-            if kind == "int" and key_type(key) == "double":
+            if kind == "int" and ref.fields.types[key] == "double":
                 values[i] = code, kind = self.to.widen(code), "double"
-            if kind != key_type(key):
+            if kind != ref.fields.types[key]:
                 self.fail(ref, f"{key} cannot hold a {kind}")
-        return self.to.create(ref.type, list(zip(keys, (code for code, _ in values))))
+        return self.to.create(
+            ref.type, [(ref.fields.names[key], self.copied(*value)) for key, value in zip(keys, values)])
 
     def show(self, node: Node, this: Any) -> None:
         self.emit(self.to.show(*self.expr(node[1], this)))
@@ -392,13 +397,25 @@ class Compiler:
             return self.to.equals(left, right, kind), []
         return f"{left} {'>' if ref.action == 'Over' else '<'} {right}", []
 
+    def inexact(self, kind: str) -> bool:
+        """Whether values of this type hold a double anywhere."""
+        kind = element(kind) if is_list(kind) else kind
+        fields = self.models.get(kind)
+        return kind == "double" or isinstance(fields, Fields) and any(map(self.inexact, fields.types.values()))
+
+    def has_list(self, kind: str) -> bool:
+        fields = self.models.get(element(kind) if is_list(kind) else kind)
+        return isinstance(fields, Fields) and any(is_list(t) or self.has_list(t) for t in fields.types.values())
+
     def comparable(self, ref: Any, kind: str, other: str) -> None:
         numbers = kind in NUMBERS and other in NUMBERS
         if kind != other and not numbers:
             self.fail(ref, f"cannot compare {kind} with {other}")
         if ref.action != "Equals" and not numbers:
             self.fail(ref, f"{ref.action} only works on int and double")
-        if ref.action == "Equals" and {kind, other} & {"double", "listDouble"}:
+        if ref.action == "Equals" and self.has_list(kind):
+            self.fail(ref, f"a {kind} holds a list, so compare its fields one by one")
+        if ref.action == "Equals" and (self.inexact(kind) or self.inexact(other)):
             self.fail(ref, "a double is rarely exact, so use Near(value, 0.001), Over or Under")
 
     def forget(self, path: str) -> None:
@@ -415,11 +432,11 @@ class Compiler:
         elif isinstance(node, tuple):
             if node[0] in ("stmt", "call"):
                 ref, args = node[1], node[2] or []
-                if ref.fields is not None and not ref.field and not ref.action:
-                    found.add(ref.key)
+                if isinstance(ref.fields, Fields) and not ref.action:
+                    found.add(ref.path)
                 if ref.action and args and args[-1][0] == "ref":
                     out = args[-1][1]
-                    if ref.action in ("Int", "ToDouble") or out.fields is not None and not out.field:
+                    if ref.action in ("Int", "ToDouble") or isinstance(out.fields, Fields):
                         found.add(out.path)
             for item in node[1:]:
                 if isinstance(item, (list, tuple)):
@@ -585,7 +602,7 @@ class Compiler:
         if not body or body[-1][0] != "return":
             self.validate(result, bounds)
             self.emit(self.to.give_back(out))
-        return self.to.function(f"fn_{word.replace('.', '_')}", signature, result.type, self.lines)
+        return self.to.function(f"fn_{word.replace('.', '_')}", signature, result.type, self.lines, self.library)
 
     def call(self, ref: Ref, args: list[Node], this: Any) -> None:
         a = ref.action
@@ -649,6 +666,8 @@ class Compiler:
     def loop(self, ref: Ref, args: list[Node]) -> None:
         items = self.read(ref)
         if ref.action == "For" and len(args) == 3:
+            if ref.field:
+                self.fail(ref, f"copy {ref.path} to a list variable before giving it a range")
             bounds = ["-1" if n == ("end",) else self.number(n) for n in args]
             if bounds[2] == "0":
                 self.fail(ref, "step must not be 0")
@@ -707,13 +726,14 @@ class Compiler:
             self.store(out, results, out.type)
 
 
-def compile_source(source: str, target: str, folder: str | pathlib.Path = ".", *, library: bool = False) -> str:
+def compile_source(source: str, target: str, folder: str | pathlib.Path = ".", *, library: bool = False,
+                   space: str = "") -> str:
     parser = Parser(tokenize(source), folder)
     program = parser.program()
-    return compile_program(parser, program, target, library=library)
+    return compile_program(parser, program, target, library=library, space=space)
 
 
-def compile_program(parser: Parser, program: Block, target: str, *, library: bool = False) -> str:
+def compile_program(parser: Parser, program: Block, target: str, *, library: bool = False, space: str = "") -> str:
     """Emit a parsed program, including any imported definitions."""
     if library and (target != "csharp" or program or parser.globals):
         raise LangError("a C# library needs definitions only, without executable statements")
@@ -722,24 +742,34 @@ def compile_program(parser: Parser, program: Block, target: str, *, library: boo
                                or any(t[1].startswith("py") and t[1][2:3].isupper()
                                       for t in parser.t)):
         raise LangError("Python libraries and py variables need 'target python;' only")
+    for name, definition in parser.models.items():
+        if isinstance(definition, Fields):
+            method_names = [word.split(".")[1] for word in parser.functions if word.startswith(name + ".")]
+            definition.names = to.property_names(name, definition, method_names)
     # Globals used by the main program; functions never see them.
     compiler = Compiler(parser.globals, to, parser.functions, parser.models)
     compiler.block(program)
-    functions = [Compiler([], to, parser.functions, parser.models).function(w)
-                 for w, (_, body) in parser.functions.items() if body is not None]
+    functions = []
+    for word, (_, body) in parser.functions.items():
+        if body is not None:
+            inner = Compiler([], to, parser.functions, parser.models)
+            inner.library = library
+            functions.append(inner.function(word))
     audit(parser.functions, program)        # last, so type errors are reported first
     types = []
     for name, definition in parser.models.items():
         if isinstance(definition, EnumDef):
-            types.append(to.enum_type(name, definition.members))
+            types.append(to.enum_type(name, definition.members, library))
         elif isinstance(definition, Interface):
-            types.append(to.interface(name, definition.methods))
+            types.append(to.interface(name, definition.methods, library))
         else:
             api = parser.models.get(definition.implements)
-            types.append(to.model(name, definition, api, library))
+            methods = {word.split(".")[1]: params for word, (params, body) in parser.functions.items()
+                       if word.startswith(name + ".")}
+            types.append(to.model(name, definition, api, library, methods))
     if target == "python":
         return to.wrap(compiler.lines, functions, types, parser.libs)
-    return to.wrap(compiler.lines, functions, types, library)
+    return to.wrap(compiler.lines, functions, types, library, space)
 
 
 def is_window(source: str) -> bool:
@@ -802,17 +832,20 @@ if __name__ == "__main__":
             print(json.dumps({"ok": True, "diagnostics": []}) if "--json" in sys.argv else "ok")
         elif len(sys.argv) == 3 and sys.argv[1] == "--examples":
             sys.exit(1 if report_examples(pathlib.Path(sys.argv[2])) else 0)
-        elif len(sys.argv) == 4 and sys.argv[1] == "--library":
-            path, output = map(pathlib.Path, sys.argv[2:])
+        elif sys.argv[1:2] == ["--library"] and (len(sys.argv) == 4 or sys.argv[4:5] == ["--namespace"] and len(sys.argv) == 6):
+            path, output = map(pathlib.Path, sys.argv[2:4])
+            space = sys.argv[5] if len(sys.argv) == 6 else ""
+            if space and not re.fullmatch(r"[A-Za-z_]\w*(\.[A-Za-z_]\w*)*", space):
+                raise LangError(f"'{space}' is not a C# namespace")
             if output.suffix != ".cs":
                 raise LangError("choose a .cs file for the library output")
-            code = compile_source(path.read_text(encoding="utf-8"), "csharp", path.parent, library=True)
+            code = compile_source(path.read_text(encoding="utf-8"), "csharp", path.parent, library=True, space=space)
             output.write_text(code, encoding="utf-8")
             print("wrote", output)
         elif len(sys.argv) == 2:
             main(pathlib.Path(sys.argv[1]))
         else:
-            sys.exit(__doc__ + "\npython compiler.py --library definitions.nl Logic.g.cs")
+            sys.exit(__doc__ + "\npython compiler.py --library definitions.nl Logic.g.cs [--namespace Shop.Logic]")
     except (LangError, OSError) as e:
         if "--json" in sys.argv and sys.argv[1] == "--check":
             error = e if isinstance(e, LangError) else LangError(str(e), code="NL001")
