@@ -9,13 +9,17 @@ a machine or generates machine instructions.
 
 ## 1. Run before editing
 
-From the repository root on Windows x64, run the following commands in PowerShell.
+The entire application has two source files. [window.nl](window.nl) declares
+the interface and handles input. [planning.nl](planning.nl) defines the estimates.
+You can copy just these two files into a new folder and build with the NameLang
+toolchain. The older handwritten [JobPlanner](JobPlanner) is a reference only.
+
+From the repository root on Windows x64, run this command in PowerShell.
 Use Python 3.10 or later and a .NET SDK that targets .NET 10. The Windows project
 references the Windows App SDK and Windows SDK BuildTools through NuGet.
 
 ```powershell
-python namelang.py tutorial/example.nl
-dotnet run --project tutorial/JobPlanner
+.\nl.cmd run tutorial\window.nl
 ```
 
 If Python is outside your PATH, set its location for the current PowerShell
@@ -23,11 +27,10 @@ session. Replace the example path with your Python executable.
 
 ```powershell
 $env:NameLangPython = "C:\path\to\python.exe"
-& $env:NameLangPython namelang.py tutorial/example.nl
-dotnet run --project tutorial/JobPlanner
+.\nl.cmd run tutorial\window.nl
 ```
 
-The console prints `Pocket`, `62`, `50`. The app starts with **Pocket** and
+The app starts with **Pocket** and
 **8 parts**. The single setup takes 6 + 7 × 8 = 62 minutes. The fixture takes
 18 + 4 × 8 = 50 minutes. The headline shows a 12-minute saving.
 
@@ -42,6 +45,11 @@ Try these values and press Enter after typing. Reset restores the original job.
 | Drill | 12 | 30 | 30 | Tie |
 | Drill | 0 | — | — | Input requirement fails |
 
+For a smaller first exercise, run `.\nl.cmd run tutorial\double.nl`.
+This [single-file app](double.nl) has one number box and one Calculate button.
+The button's `onClick()` doubles 21 and displays “Answer = 42”. Change the
+multiplier or the label and run it again. Close a running app before rebuilding it.
+
 ## 2. Give the operation a type
 
 Open [planning.nl](planning.nl). An enum defines a closed set of named values.
@@ -50,7 +58,9 @@ Open [planning.nl](planning.nl). An enum defines a closed set of named values.
 enum operation { Profile, Pocket, Drill }
 ```
 
-The lowercase name becomes a type prefix. In [example.nl](example.nl),
+The lowercase name becomes a type prefix. Run the optional console example
+with `python namelang.py tutorial/example.nl`. It prints `Pocket`, `62`, `50`.
+In [example.nl](example.nl),
 `operationKind` is a variable and `operation.Pocket` is a constant.
 
 ```nl
@@ -131,47 +141,80 @@ checks each implementation against the interface contract. Calling
 `new M_single().Minutes(M_operation.Pocket, -10)` directly from C# also
 throws an argument exception, even though it skips `estimate`.
 
-## 6. Follow the same call into WinUI
+## 6. Build the window in NameLang
 
-1. [JobPlanner.csproj](JobPlanner/JobPlanner.csproj) runs the NameLang compiler
-   before building when the source or generator changes. You can override the
-   interpreter with `-p:NameLangPython=C:\path\to\python.exe`.
-2. [Planning.g.cs](JobPlanner/Planning.g.cs) contains a native enum, interface,
-   records and the generated static entry point. Treat it as build output.
-3. [App.xaml.cs](JobPlanner/App.xaml.cs) creates the window.
-   [MainWindow.xaml](JobPlanner/MainWindow.xaml) declares the operation picker,
-   quantity input, result text and two time bars.
-4. [MainWindow.xaml.cs](JobPlanner/MainWindow.xaml.cs) populates the picker
-   with `Enum.GetNames<M_operation>()` and calls the generated API twice.
+Open [window.nl](window.nl). The first three lines select C#, enable WinUI,
+and load the sibling planning module. The window name becomes the project name.
+Inside the window, a control name is a typed binding.
 
-```csharp
-int single = NameLangApi.fn_Estimate(count, kind, new M_single());
-int fixture = NameLangApi.fn_Estimate(count, kind, new M_fixture());
+```nl
+dropdown operationKind {
+    stringLabel = "Operation";
+    operationDefault = operation.Pocket;
+}
+numberbox intParts {
+    stringLabel = "Parts in batch";
+    intDefault = 8;
+}
+bar intFixtureTime("Batch fixture", "min");
 ```
 
-The generated library has no `Main`. WinUI owns startup and rendering.
-The library is compiled into the same assembly and uses internal C# types.
-Python is needed to regenerate the library, never to run the built app.
+The dropdown gets all members from the enum. The number box supplies an integer.
+The bar displays the value written to `intFixtureTime`. Every bar in a window
+uses the same scale. An `onChange()` handler runs once on startup and again when
+the user commits an edit or changes the selection.
+
+```nl
+fixtureBatch;
+intPartsEstimate(operationKind, fixtureBatch, intFixtureTime);
+```
+
+Read the rest of the handler to see the tie and savings calculations. The
+`String` action converts an integer or enum into a label. A failed requirement
+hides the previous results and shows the error. Reset restores the declared
+defaults, even if the current input cannot be parsed.
+
+```nl
+button reset {
+    stringLabel = "Reset";
+    onClick() { reset(); }
+}
+```
+
+**Add a row.** With the prototype model from step 4, add
+`bar intPrototypeTime("Prototype", "min");` next to the other bars.
+Inside `onChange()`, add `prototypeQuick;` followed by
+`intPartsEstimate(operationKind, prototypeQuick, intPrototypeTime);`.
+Run the window again. The third bar reads 73 min. The headline still compares
+the original two plans until you change its logic.
 
 **Try a change.** Close the window. Change the fixture setup from 18 to 15
 in `planning.nl` and rerun the project. For Pocket × 8, fixture time drops
 to 47 minutes. Restore 18 and rebuild before running the tests.
 
-## 7. Check changes independently
+## 7. Check, generate and build separately
 
 ```powershell
-python compiler.py --check tutorial/example.nl --json
-python compiler.py --check tutorial/planning.nl --target csharp --json
-python compiler.py --library tutorial/planning.nl tutorial/JobPlanner/Planning.g.cs
+.\nl.cmd check tutorial\window.nl --json
+.\nl.cmd generate tutorial\window.nl
+.\nl.cmd build tutorial\window.nl
 python test.py
 ```
 
-The first command checks both declared targets. The second checks the C# target
-for the definitions module. Both run without writing output. The third shows
-the generation step normally run by MSBuild. The suite also needs a
-.NET 8 runtime and targeting pack. It compares the interpreter and generated
-programs against expected results. The window itself is a separate manual check.
+`check` validates in memory. `generate` writes the project under
+`tutorial/bin/nl/JobPlanner`. `build` does both steps and invokes .NET.
+`run` also opens the result. Each command starts from the NL source.
+The Python equivalent is `python nl.py build tutorial/window.nl`.
 
-If the normal restore cannot reach NuGet and the packages are already cached,
-run `dotnet restore tutorial/JobPlanner --source "$HOME\.nuget\packages"`
-followed by `dotnet run --project tutorial/JobPlanner --no-restore`.
+Read the generated `MainWindow.xaml` for layout, `MainWindow.xaml.cs` for
+events, and `Logic.g.cs` for the models and contracts. The generator also
+writes the project, application startup and manifest. Edit the NL inputs.
+Regeneration replaces generated files. Pass `-o path` for a separate empty
+output folder. The executable needs its adjacent runtime files and .NET 10.
+It does not need Python.
+
+For offline builds with an existing NuGet cache, use
+`.\nl.cmd build tutorial\window.nl --source "$HOME\.nuget\packages"`.
+The test suite additionally needs a .NET 8 runtime and targeting pack.
+It tests the generated event code using stand-in controls. Check the real
+window with the table in step 1.

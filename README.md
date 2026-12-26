@@ -25,6 +25,17 @@ Use `intWalletWithdraw(30, intWallet);` to replace the balance.
 
 ## Run the examples
 
+On Windows x64, build and launch the WinUI planner with Python 3.10+ and a
+.NET SDK that targets .NET 10. Run from PowerShell in this folder.
+
+```powershell
+.\nl.cmd run tutorial\window.nl
+```
+
+The only application inputs are [window.nl](tutorial/window.nl) and
+[planning.nl](tutorial/planning.nl). For a single-file introduction to buttons,
+try [double.nl](tutorial/double.nl). See the [WinUI syntax](specification/winui.md).
+
 Use Python 3.10 or later from this directory. The core language uses the standard library.
 
 ```sh
@@ -142,6 +153,7 @@ The compiler checks signatures and argument types. Value checks run at call time
 | Example | What to look for |
 | --- | --- |
 | [tutorial/example.nl](tutorial/example.nl) | Enums, interfaces and the WinUI planning module |
+| [tutorial/window.nl](tutorial/window.nl) | A complete WinUI app with generated C# and XAML |
 | [contracts.nl](contracts.nl) | Input checks, result checks and fallbacks |
 | [scopes.nl](scopes.nl) | Lazy totals and lists owned by a loop iteration or a function call |
 | [demo.nl](demo.nl) | Lists, ranges, functions and interactive input |
@@ -307,6 +319,7 @@ Python and C#, and checks invalid programs and expected contract failures.
 | --- | --- |
 | [namelang.py](namelang.py) | Tokenization, parsing, argument binding and interpretation |
 | [compiler.py](compiler.py) | Scope, type and null checks, shared code generation |
+| [nl.py](nl.py), [winui.py](winui.py) | Window CLI, bindings, events and WinUI project generation |
 | [python_target.py](python_target.py), [csharp.py](csharp.py) | Target syntax and runtime helpers |
 | [test.py](test.py) | Cross-target and diagnostic tests |
 | [vscode-nl](vscode-nl/README.md) | VS Code syntax highlighting |

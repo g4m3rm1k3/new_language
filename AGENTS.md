@@ -4,7 +4,8 @@ Read [the portable semantics](specification/semantics.md) and
 [the grammar](specification/grammar.ebnf) before proposing syntax. The
 [WinUI tutorial](tutorial/README.md) is the reference application.
 
-- Edit source NL files for domain behavior. Keep the C# UI in XAML and code-behind.
+- Edit `tutorial/planning.nl` for domain behavior and `tutorial/window.nl` for UI.
+  Keep the handwritten `tutorial/JobPlanner` reference independent of the window generator.
   Regenerate `Planning.g.cs`, `Program.cs` and `*_out.py` with the compiler.
 - Run `python compiler.py --check tutorial/example.nl --json` for fast feedback.
   For the definitions-only library, run
@@ -14,7 +15,7 @@ Read [the portable semantics](specification/semantics.md) and
 - When changing semantics, update the interpreter and both targets. Add expected
   output and rejection cases to `test.py`. Run `python test.py`. Preserve tests
   for invalid versus missing defaults, aliases, scoped values and ambiguous names.
-- For tutorial updates, run `dotnet build tutorial/JobPlanner` and verify
+- For tutorial updates, run `python nl.py build tutorial/window.nl` and verify
   the reference jobs in the walkthrough. Keep example data explicitly fictional.
 - Document unsupported features and proposed syntax separately from working code.
   The implemented generation targets are C# and Python.

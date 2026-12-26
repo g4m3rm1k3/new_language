@@ -11,7 +11,9 @@ Version 0.1.4 highlights `return` statements.
 
 Version 0.1.5 highlights `enum`, `interface` and `implements`.
 
-From this directory, run `code --install-extension nl-syntax-0.1.5.vsix`, then reload VS Code.
+Version 0.1.6 highlights WinUI window declarations, controls and events.
+
+From this directory, run `code --install-extension nl-syntax-0.1.6.vsix`, then reload VS Code.
 
 The action list in `syntaxes/nl.tmLanguage.json` must match `ACTIONS` in
 `namelang.py`. Update both when adding an action, then rebuild with

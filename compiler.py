@@ -585,6 +585,11 @@ class Compiler:
 def compile_source(source, target, folder=".", *, library=False):
     parser = Parser(tokenize(source), folder)
     program = parser.program()
+    return compile_program(parser, program, target, library=library)
+
+
+def compile_program(parser, program, target, *, library=False):
+    """Emit a parsed program, including any imported definitions."""
     if library and (target != "csharp" or program or parser.globals):
         raise LangError("a C# library needs definitions only, without executable statements")
     to = TARGETS[target]
@@ -609,6 +614,11 @@ def compile_source(source, target, folder=".", *, library=False):
     if target == "python":
         return to.wrap(compiler.lines, functions, types, parser.libs)
     return to.wrap(compiler.lines, functions, types, library)
+
+
+def is_window(source):
+    tokens = tokenize(source)
+    return any(a[1] == "using" and b[:2] == ("word", "winui") for a, b in zip(tokens, tokens[1:]))
 
 
 def main(path):
@@ -636,7 +646,12 @@ if __name__ == "__main__":
             options = cli.parse_args()
             path = options.check
             source = path.read_text(encoding="utf-8")
-            if options.target:
+            if is_window(source):
+                from winui import render
+                if options.target == "python":
+                    raise LangError("WinUI windows require the C# target")
+                render(path)
+            elif options.target:
                 compile_source(source, options.target, path.parent)
             else:
                 parser = Parser(tokenize(source), path.parent)

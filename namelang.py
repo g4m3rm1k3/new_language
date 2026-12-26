@@ -899,7 +899,7 @@ class Parser:
                     break
             else:
                 raise LangError(f"line {line}: '{owner}' is not an enclosing loop or function")
-        if ref.type in self.models and ref.action in self.actions \
+        if isinstance(ref.fields, (Fields, Interface)) and ref.action in self.actions \
                 and ref.action not in ACTIONS:
             raise LangError(f"line {line}: put {ref.action} inside model {ref.type} "
                             "and call it with '.'")

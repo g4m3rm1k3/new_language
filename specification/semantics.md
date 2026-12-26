@@ -164,8 +164,8 @@ The interpreter, generated Python and generated C# share the portable core.
 Use local sibling modules for portable imports. Python libraries, named Python
 arguments, `pyName` objects and callback handlers are extensions for interpreted
 or Python-only programs. Handlers can see globals and top-level Python objects.
-WinUI is a C# host using the definitions-only library output. It is outside
-the portable grammar. Rust and Angular are not implemented.
+[WinUI windows](winui.md) are a C# extension with their own grammar and generated
+host. Rust and Angular are not implemented.
 
 The JSON check reports the first error. Exit 0 indicates success and exit 1
 indicates failure. Invalid command syntax is a separate usage error.
@@ -178,6 +178,7 @@ indicates failure. Invalid command syntax is a separate usage error.
 | NL102 | Missing enum cases without an explicit fallback |
 | NL103 | Repeated literal enum case |
 | NL104 | Missing or mismatched interface implementation |
+| NL201 | Window declaration or control binding error |
 
 Token-backed diagnostics report a one-based line and column and token length
 in Unicode code points. Parser errors in imports retain their originating module.

@@ -143,6 +143,10 @@
       }
     },
     {
+      "name": "keyword.control.window.nl",
+      "match": "\\b(?:window|winui|dropdown|numberbox|headline|text|bar|button|onClick|onChange|reset)\\b"
+    },
+    {
       "name": "keyword.control.nl",
       "match": "\\b(?:untilMax|function|return|handler|model|enum|interface|implements|target|using|from|as|else)\\b"
     },

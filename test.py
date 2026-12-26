@@ -335,4 +335,52 @@ return 0;
     x = sh(["dotnet", str(d/"out"/"t.dll")]) if not b.returncode else b
     check("direct C# timing contracts", not x.returncode and
           x.stdout.splitlines() == ["13","34","62","7006","22","34","50","4018"], x)
+with tempfile.TemporaryDirectory() as temp:
+    from nl import generate
+    from winui import render
+    from namelang import LangError
+    import xml.etree.ElementTree as ET
+    d = pathlib.Path(temp)
+    for file in ("window.nl", "planning.nl"):
+        (d/file).write_bytes((here/"tutorial"/file).read_bytes())
+    project = generate(d/"window.nl")
+    check("two NL inputs generate WinUI", project.name == "JobPlanner.csproj"
+          and (project.parent/"app.manifest").is_file())
+    for file in ("App.xaml", "MainWindow.xaml", "JobPlanner.csproj", "app.manifest"):
+        ET.parse(project.parent/file)
+    original = (d/"window.nl").read_text()
+    for label, old, new in [
+        ("number type", "numberbox intParts", "numberbox stringParts"),
+        ("enum default", "operation.Pocket", "operation.Bore"),
+        ("duplicate binding", "text stringDetail;", "text stringSummary;"),
+        ("unknown event input", "intPartsEstimate", "intUnknownEstimate"),
+        ("invalid dimension", "intWidth = 760", "intWidth = -1"),
+    ]:
+        (d/"window.nl").write_text(original.replace(old, new))
+        try:
+            render(d/"window.nl")
+            check("rejects UI " + label, False)
+        except LangError:
+            check("rejects UI " + label, True)
+    (d/"window.nl").write_text(original)
+    try:
+        generate(d/"window.nl", d)
+        check("protect source directory", False)
+    except LangError:
+        check("protect source directory", True)
+    (d/"other.nl").write_text((here/"tutorial/double.nl").read_text()
+                              .replace('"Number"', '"A & B"'))
+    name, other = render(d/"other.nl")
+    check("independent click handler", name == "DoubleNumber" and "Run_calculate" in other["MainWindow.xaml.cs"]
+          and "A &amp; B" in other["MainWindow.xaml"] and "JobPlanner" not in "".join(other.values()))
+    host = d/"events"
+    host.mkdir()
+    (host/"test.csproj").write_text(PROJ)
+    (host/"NuGet.config").write_text("<configuration><packageSources><clear /></packageSources></configuration>")
+    for file in ("Logic.g.cs", "MainWindow.xaml.cs"):
+        (host/file).write_bytes((project.parent/file).read_bytes())
+    (host/"PlannerEvents.cs").write_bytes((here/"tests/PlannerEvents.cs").read_bytes())
+    b = sh(["dotnet", "build", str(host/"test.csproj"), "-o", str(d/"out"), "--nologo"])
+    x = sh(["dotnet", str(d/"out"/"test.dll")]) if not b.returncode else b
+    check("generated C# events, errors and reset", not x.returncode and x.stdout == "ok\n", x)
 sys.exit(1 if failed else 0)
