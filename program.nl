@@ -11,37 +11,37 @@ function keepOver(listIntItems, intLimit, listIntResult) {
 
 // Fees: keep prices over 10, add 5, total them
 listIntPrices(5, 12, 20);
-// listIntPricesKeepOver(10, listIntBigOver10);
+listIntPricesKeepOver(10, listIntBigOver10);
+listIntBigOver10For(this = this + 5);
 listIntBigOver10For(this(+5));
-// listIntBigOver10For(this = this + 5);
 listIntBigOver10Sum(intTotal);
-intTotalPrint();                          // 42
+print intTotal;                          // 42
 
 // Ranges: start, end, step
 listIntPricesFor(end, 0, -1);
-listIntPricesFor(intPricePrint);          // 20 12 5
+listIntPricesFor(print this);          // 20 12 5
 
 // Copy with a lambda; the original is untouched
 listIntPricesFor(0, end, 1);
 listIntPricesFor(intPrice => intPrice * 2, listIntDoubled);
-listIntDoubledPrint();                    // [10, 24, 40]
-listIntPricesPrint();                     // [5, 12, 20]
+print listIntDoubled;                    // [10, 24, 40]
+print listIntPrices;                     // [5, 12, 20]
 
 // User input
 stringAgeRead("How old are you? ");
 stringAgeInt(int?Age);
 ifInt?AgeHasValue() {
     int?Age(+1);
-    int?AgePrint();
+    print int?Age;
 }
 int?AgeOr(0, intShown);
-intShownPrint();
+print intShown;
 
 // Keep asking, at most 3 times
 stringAnswer;
 stringAnswerEquals("quit") untilMax(3) {
     stringAnswerRead("Type quit to stop: ");
-    stringAnswerPrint();
+    print stringAnswer;
 }
 
 
@@ -59,28 +59,28 @@ model user {
 }
 
 userBuyer("Ann", 30);
-userBuyerPrint();
+print userBuyer;
 
 userBuyer.Birthday(userOlder);       // Ann is unchanged, userOlder is 31
-userOlder.intAgePrint();
-userBuyer.intAgePrint();
+print userOlder.intAge;
+print userBuyer.intAge;
 
 userBuyer.Birthday(userBuyer);       // now change Ann herself
 ifUserBuyerEquals(userOlder) {
     stringNote = "same";
-    stringNotePrint();
+    print stringNote;
 }
 
 userBuyer.string?Email = "ann@example.com";
 ifUserBuyer.string?EmailHasValue() {
-    userBuyer.string?EmailPrint();
+    print userBuyer.string?Email;
 }
 
 userGuest;
 userGuest.stringName = "Guest";
 userGuest.string?EmailOr("no email", stringShown);
-stringShownPrint();
-userGuestPrint();
+print stringShown;
+print userGuest;
 
 
 // One-line form: "this" is the value being tested.
@@ -90,21 +90,21 @@ stringTextInt(int?Number);
 intUserInput;
 int?NumberOr(0, intUserInput);
 
-ifIntUserInputOver(10, thisPrint());
+ifIntUserInputOver(10, print this);
 elseIfIntUserInputOver(5, this = this + 1);
-else(thisPrint());
-intUserInputPrint();
+else(print this);
+print intUserInput;
 
 // Block form
 ifIntUserInputOver(10) {
     stringSize = "big";
-    stringSizePrint();
+    print stringSize;
 }
 elseIfIntUserInputOver(5) {
     stringSize = "medium";
-    stringSizePrint();
+    print stringSize;
 }
 else {
     stringSize = "small";
-    stringSizePrint();
+    print stringSize;
 }

@@ -14,7 +14,7 @@ listIntOrders(5, 20, 50);
 listIntPrices(10, 15, 30);
 
 listIntOrdersEach(intOrder) {
-    intOrderPrint();
+    print intOrder;
     listIntPricesEach(intPrice) {
         ifIntPriceUnder(intOrder) {
             intOrder::intTotal(+intPrice);
@@ -22,17 +22,17 @@ listIntOrdersEach(intOrder) {
         }
     }
     ifIntTotalHasValue() {
-        intTotalPrint();                 // 25, then 55
+        print intTotal;                 // 25, then 55
         ifListIntMatchesHasValue() {
-            listIntMatchesPrint();
+            print listIntMatches;
         }
     }
     else {
         stringNote = "No matches";
-        stringNotePrint();               // first order only
+        print stringNote;               // first order only
     }
 }
 
-intTotalPrint();                         // 999, untouched
+print intTotal;                         // 999, untouched
 listIntPricesCalculate(intSum);
-intSumPrint();                           // 45
+print intSum;                           // 45

@@ -10,17 +10,19 @@ It checks the listed targets, or Python when there is no target line.
 ## 1. Lexical rules and resolution
 
 Source is UTF-8. Names are case-sensitive. Skip spaces, tabs, CR, LF and
-`//` comments outside strings. A backslash in a string is literal. Scan
+`//` comments outside strings. `/* ... */` is a comment that may span lines or sit
+between two tokens. It ends at the first `*/`, so it does not nest, and leaving it
+open is an error. A backslash in a string is literal. Scan
 multi-character symbols before their prefixes. An attached `?` before a
 capitalized name belongs to the word. In `int?Age` it denotes nullability.
 After a requirement, `?`, `??` and `???` introduce defaults.
 
 Keywords are contextual. Declaration heads are `target using from as enum
 interface implements model function example`. Control and expression words include
-`if elseIf else loop untilMax return this thisPrint end global`. Python additionally
+`if elseIf else loop untilMax return this print and or end global`. Python additionally
 uses `handler` and the `py` prefix. Type names use lowercase ASCII letters.
-The built-in types and `this end global if else loop function return enum interface
-implements model` are unavailable as user type names. Avoid contextual keywords
+The built-in types and `list this end global if else loop function return enum interface
+implements model print and or` are unavailable as user type names. Avoid contextual keywords
 as identifiers. Use ASCII identifiers for cross-target source.
 
 Resolve a reference in this order.
@@ -36,7 +38,7 @@ Resolve a reference in this order.
    optional attached action.
 3. For an undelimited stem, collect every visible action that is a suffix
    leaving at least one character. Actions comprise `ForUpdate HasValue Equals
-   Length Print Under Read Over Each For Int Add Sum Max Or` and top-level
+   Length Under Read Over Each For Int Add Sum Max Or` and top-level
    function names with uppercase initials, including imported names. File-local
    function names are collected before parsing statements. Methods are separate.
 4. When candidates compete on a non-integer, discard integer-only comparisons
@@ -72,7 +74,7 @@ statement or an allowed effect argument. Calls cannot nest as ordinary values.
 by 0 with either is an error, reported by the checker when the 0 is literal.
 
 Integers are signed 32-bit. Overflow is an error. Strings have Unicode
-code-point length. Plain defaults are 0, empty text and an empty integer list.
+code-point length. Plain defaults are 0, empty text and an empty list.
 Only int and string allow null. Lists compare by element sequence. Models
 have value semantics and scalar int or string fields with optional nullability
 and literal defaults. A model without an interface needs at least one field.
@@ -80,8 +82,14 @@ Enums are nominal, have distinct capitalized members, default to their first
 member and print its name. There is no implicit conversion to an integer.
 Different enum types cannot be compared even when member names match.
 
-There is no built-in bool, floating point, generic list,
-list of models, or nested model field. Use integer flags by convention.
+`list` followed by any int, string, enum or model type is a list of that type:
+`listInt`, `listString`, `listCustomer`. Every item must have exactly that type.
+A list cannot hold lists or interfaces, and cannot be a model field. Items are
+copied when they enter and leave a list, so changing an item in a loop does not
+change the list. `Each`, `For`, `ForUpdate`, `Add`, `Length` and `Equals`
+work on every list. `Sum` and `Max` need a `listInt`. A list prints as `[Ann, Bob]`.
+
+There is no built-in bool, floating point, or nested model field. Use integer flags by convention.
 This subset is suitable for the tutorial's integer estimates. It cannot yet
 represent general continuous geometry.
 
@@ -176,6 +184,20 @@ or `%` followed by a literal, a variable or a calculation in parentheses. The
 variable itself does not change. `Equals`, `Over` or `Under` follows and takes
 one value. These conditions take a block, not the one-line form, and can share a
 chain with other block conditions. Without steps, write `ifIntAgeEquals(5)`.
+A literal `%` step that cannot change the result, as in `(%3, %5)`, is an error.
+
+`and` and `or` join whole tests: `ifThis(%3)Equals(0) and this(%5)Equals(0) { }`.
+After the joining word a name keeps its small first letter. Each test starts from the
+original values. Tests run left to right and stop once the answer is known. `and` and
+`or` cannot be mixed in one condition; put one `if` inside another. Joined tests need
+a block. `HasValue` joined with `and` proves its path for the later tests and the
+block. Joined with `or` it proves nothing. Joined tests do not count toward enum
+coverage. `&` and `|` are reserved and rejected.
+
+`print value;` writes one value and a line end. The value can be any expression:
+`print "Fizz";`, `print this;`, `print listIntA;`. It is a statement, also allowed as
+the effect of a one-line condition and in `For(print this)`. There is no `Print`
+action. A nullable value must be proven with `HasValue` first.
 
 As a statement, parentheses build a number or text from pieces.
 
@@ -210,7 +232,8 @@ each pass and runs at most the given count.
 `this` in an inline branch denotes its tested subject. Within an item operation
 it denotes the innermost item. Otherwise an integer receiver supplies it in a
 function. Prefer explicit names for outer values. `Each` binds a local item.
-`ForUpdate` writes items back. `For(lambda, destination)` produces a new list.
+`ForUpdate` writes items back, as does `For(this(+5))`. `this.intCents` reads a field
+of a model item. `For(lambda, destination)` produces a new list.
 `For(start, stop, step)` sets persistent inclusive bounds on that list variable.
 `end` and index -1 denote the final item. A zero step fails. Reset with
 `For(0, end, 1)`. Copying list values does not copy range settings.

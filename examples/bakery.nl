@@ -19,4 +19,4 @@ example pay(100, 500) fails;
 
 intUnitCents = 200;
 intUnitCentsBulkPrice(intTotal);
-intTotalPrint();                         // 2400
+print intTotal;                         // 2400

@@ -1,8 +1,12 @@
 """Writes C#. The rules are checked in compiler.py."""
 
-CS_TYPE = {"int": "int", "string": "string", "listInt": "List<int>"}
+from typing import Any
+from core.values import element, is_list
+from core.types import Functions
+
+CS_TYPE = {"int": "int", "string": "string"}
 null = "null"
-DEFAULT = {"int": "0", "string": '""', "listInt": "new List<int>()"}
+DEFAULT = {"int": "0", "string": '""'}
 
 HELPERS = r'''
 static class Rt
@@ -35,57 +39,61 @@ static class Rt
     public static int? ToInt(string text) =>
         System.Text.RegularExpressions.Regex.IsMatch(text.Trim(), @"^[+-]?[0-9]+\z")
         && int.TryParse(text.Trim(), out var n) ? n : null;
-    public static string Show(List<int> list) => "[" + string.Join(", ", list) + "]";
+    public static string Show<T>(List<T> list) => "[" + string.Join(", ", list) + "]";
     public static int Length(string s) => s.EnumerateRunes().Count();
 }
 '''
 
 
-depth, close, pass_line = 2, ["}"], []
+depth, close = 2, ["}"]
+pass_line: list[str] = []
 read_line = 'Console.ReadLine() ?? ""'
 
 
-def cs_type(kind): return CS_TYPE.get(kind, "M_" + kind)
-def prop(key): return "f_" + key.replace("?", "OrNull")
-def field(name, key): return f"{name}.{prop(key)}"
+def cs_type(kind: str) -> str:
+    if is_list(kind):
+        return f"List<{cs_type(element(kind))}>"
+    return CS_TYPE.get(kind, "M_" + kind)
+def prop(key: str) -> str: return "f_" + key.replace("?", "OrNull")
+def field(name: str, key: str) -> str: return f"{name}.{prop(key)}"
 
 
-def declare(name, kind, nullable):
+def declare(name: str, kind: str, nullable: bool) -> str:
     if nullable:
         return f"{cs_type(kind)}? {name} = null;"
     return f"{cs_type(kind)} {name} = {DEFAULT.get(kind, f'new {cs_type(kind)}()')};"
 
 
-def create(model, values):
+def create(model: str, values: list[Any]) -> str:
     inside = ", ".join(f"{prop(k)} = {v}" for k, v in values)
     return f"new {cs_type(model)} {{ {inside} }}"
 
 
-def enum_value(name, member):
+def enum_value(name: str, member: str) -> str:
     return f"{cs_type(name)}.{member}"
 
 
-def check_enum(name, kind):
+def check_enum(name: str, kind: str) -> str:
     return (f"if (!Enum.IsDefined(typeof({cs_type(kind)}), {name})) "
             f"throw new ArgumentOutOfRangeException(nameof({name}));")
 
 
-def enum_type(name, members):
+def enum_type(name: str, members: tuple[str, ...]) -> list[str]:
     return [f"enum {cs_type(name)} {{ {', '.join(members)} }}"]
 
 
-def method_header(method, params):
+def method_header(method: str, params: list[Any]) -> str:
     args = ", ".join(f"{cs_type(p.type)}{'?' if p.argument_default is not None else ''} {p.key}"
                      for p in params[:-1])
     return f"{cs_type(params[-1].type)} {method}({args})"
 
 
-def interface(name, methods):
+def interface(name: str, methods: Any) -> list[str]:
     return [f"interface {cs_type(name)}", "{",
             *[f"    {method_header(m, ps)};" for m, ps in methods.items()], "}"]
 
 
-def model(name, fields, api, library):
+def model(name: str, fields: Any, api: Any, library: bool) -> list[str]:
     lines, shown = [], []
     for key, (default, _) in fields.items():
         kind = "int" if key.startswith("int") else "string"
@@ -112,45 +120,46 @@ def model(name, fields, api, library):
             f'    public override string ToString() => "{title}(" + {text} + ")";', "}"]
 
 
-def prompt(code): return f"Console.Write({code});"
-def declare_range(name): return f"(int Start, int End, int Step) {name}_range = (0, -1, 1);"
-def local(name, code): return f"var {name} = {code};"
-def assign(name, code): return f"{name} = {code};"
-def initialize(name, kind):
+def prompt(code: str) -> str: return f"Console.Write({code});"
+def declare_range(name: str) -> str: return f"(int Start, int End, int Step) {name}_range = (0, -1, 1);"
+def local(name: str, code: str) -> str: return f"var {name} = {code};"
+def assign(name: str, code: str) -> str: return f"{name} = {code};"
+def initialize(name: str, kind: str) -> str:
     return f"{name} ??= {DEFAULT.get(kind, f'new {cs_type(kind)}()')};"
-def append(name, code): return f"{name}.Add({code});"
-def open(header): return [header, "{"]
-def if_(test): return f"if ({test})"
-def else_if(test): return f"else if ({test})"
+def append(name: str, code: str) -> str: return f"{name}.Add({code});"
+def open(header: str) -> list[str]: return [header, "{"]
+def if_(test: str) -> str: return f"if ({test})"
+def else_if(test: str) -> str: return f"else if ({test})"
 else_ = "else"
-def until_header(n, count, test):
+def until_header(n: str, count: str, test: str) -> str:
     return f"for (int tries{n} = 0, max{n} = {count}; tries{n} < max{n} && !({test}); tries{n}++)"
-def until_check(test): return []
-def loop(i, items): return f"foreach (var {i} in Rt.Indexes({items}.Count, {items}_range))"
-def count(n, first, last):
+def until_check(test: str) -> list[str]: return []
+def loop(i: str, items: str) -> str: return f"foreach (var {i} in Rt.Indexes({items}.Count, {items}_range))"
+def count(n: str, first: str, last: str) -> str:
     return f"for (long i{n} = {first}, last{n} = {last}; i{n} <= last{n}; i{n}++)"
-def count_item(n): return f"(int)i{n}"
-def value(name, kind): return name + (".Value" if kind == "int" else "!")
-def copy(code, kind): return f"new List<int>({code})" if kind == "listInt" else f"({code} with {{ }})"
-def list_of(items): return "new List<int> { " + ", ".join(items) + " }"
-def math(op, a, b, kind):
+def count_item(n: str) -> str: return f"(int)i{n}"
+def value(name: str, kind: str) -> str: return name + (".Value" if kind == "int" else "!")
+def copy(code: str, kind: str) -> str: return f"new {cs_type(kind)}({code})" if is_list(kind) else f"({code} with {{ }})"
+def list_of(items: str, kind: str) -> str: return f"new {cs_type(kind)} {{ " + ", ".join(items) + " }"
+def math(op: str, a: str, b: str, kind: str) -> str:
     if op in ("/", "%"):
         return f"Rt.{'Divide' if op == '/' else 'Remainder'}({a}, {b})"
     return f"({a} {op} {b})"
-def text(code): return f"({code}).ToString()"
-def has_value(name): return f"{name} != null"
-def equals(a, b, kind): return f"{a}.SequenceEqual({b})" if kind == "listInt" else f"{a} == {b}"
-def show(code, kind): return f"Console.WriteLine({f'Rt.Show({code})' if kind == 'listInt' else code});"
-def to_int(code): return f"Rt.ToInt({code})"
-def or_(name, fallback): return f"{name} ?? {fallback}"
-def length(code, kind): return f"{code}.Count" if kind == "listInt" else f"Rt.Length({code})"
-def total(action, code): return f"{code}.{action}()"
-def give_back(name): return f"return {name};"
-def contract_error(message): return f"throw new ArgumentException({string(message)});"
-def any_failed(tests): return " || ".join(tests)
+def text(code: str) -> str: return f"({code}).ToString()"
+def has_value(name: str) -> str: return f"{name} != null"
+def equals(a: str, b: str, kind: str) -> str: return f"{a}.SequenceEqual({b})" if is_list(kind) else f"{a} == {b}"
+def show(code: str, kind: str) -> str: return f"Console.WriteLine({f'Rt.Show({code})' if is_list(kind) else code});"
+def to_int(code: str) -> str: return f"Rt.ToInt({code})"
+def or_(name: str, fallback: str) -> str: return f"{name} ?? {fallback}"
+def length(code: str, kind: str) -> str: return f"{code}.Count" if is_list(kind) else f"Rt.Length({code})"
+def total(action: str, code: str) -> str: return f"{code}.{action}()"
+def give_back(name: str) -> str: return f"return {name};"
+def contract_error(message: str) -> str: return f"throw new ArgumentException({string(message)});"
+def joined(word: str, tests: list[str]) -> str: return {"and": " && ", "or": " || "}[word].join(tests)
+def any_failed(tests: list[str]) -> str: return " || ".join(tests)
 
 
-def function(name, params, result, lines):
+def function(name: str, params: list[tuple[str, str, bool]], result: Any, lines: list[str]) -> list[str]:
     head = ", ".join(f"{cs_type(kind)}{'?' if optional else ''} {p}"
                      for p, kind, optional in params)
     return [f"    internal static {cs_type(result)} {name}({head})", "    {",
@@ -158,13 +167,13 @@ def function(name, params, result, lines):
             "        }", "    }"]
 
 
-def string(text):
+def string(text: str) -> str:
     return '"' + "".join(
         "\\" + c if c in '\\"' else c if 32 <= ord(c) < 127 else f"\\U{ord(c):08x}"
         for c in text) + '"'
 
 
-def wrap(lines, functions, types, library=False):
+def wrap(lines: list[str], functions: Functions, types: list[str], library: bool = False) -> str:
     entry = ["internal static class NameLangApi", "{"] if library else [
         "class Program", "{", "    static void Main()", "    {",
         "        checked", "        {", *["    " + line for line in lines], "        }", "    }"]

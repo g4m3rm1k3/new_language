@@ -28,18 +28,22 @@ block        = "{", { statement }, "}" ;
 statement    = ref, [ "=", expr | arguments ], ";"
              | change, ";"
              | ref, arguments, [ "untilMax", "(", expr, ")" ], block
-             | count | chain | "this", "=", expr, ";" | "thisPrint", "(", ")", ";"
+             | count | chain | ( "this", "=", expr | "this", stepList ), ";"
+             | "print", expr, ";"
              | "return", expr, ";" ;
 count        = "loop", "(", expr, ",", expr, [ ",", typedName ], ")", block ;
-chain        = ifHead, ( branch | steps ), { elseIfHead, ( branch | steps ) }, [ "else", ( block | inline ) ] ;
+chain        = ifHead, ( branch | steps, block | joined ),
+               { elseIfHead, ( branch | steps, block | joined ) }, [ "else", ( block | inline ) ] ;
 change       = ref, ( stepList | "(", atom, { ",", step }, ")" ) ;   (* int or string reference without an action *)
 stepList     = "(", step, { ",", step }, ")" ;
 steps        = stepList, ( "Equals" | "Over" | "Under" ),
-               "(", expr, ")", block ;
+               "(", expr, ")" ;
+joined       = ( arguments | steps ), ( "and", test, { "and", test } | "or", test, { "or", test } ), block ;
+test         = ( ref | "this" ), ( arguments | steps ) ;
 step         = ( "+" | "-" | "*" | "/" | "%" ), atom ;
 branch       = arguments, block | inline ;
 inline       = "(", [ expr, "," ], effect, ")", ";" ;
-effect       = ref, arguments | change | "this", "=", expr | "thisPrint", "(", ")"
+effect       = ref, arguments | change | "this", "=", expr | "this", stepList | "print", expr
              | "return", expr ;
 arguments    = "(", [ argument, { ",", argument }, [ "," ] ], ")" ;
 argument     = expr | "end" | typedName, "=>", expr | effect ;
@@ -51,8 +55,9 @@ atom         = integer | string | ref | enumValue | "this" | "-", atom | "(", ex
 ref          = [ identifier, "::" ], ( typedName | "this", capitalName ),
                [ ".", identifier, [ "?", capitalName ] ] ;
 typedName    = ( type | "global", capitalType ), [ "?" ], capitalName ;
-type         = "int" | "string" | "listInt" | lowerName ;
-capitalType  = "Int" | "String" | "ListInt" | upper, { lower } ;
+type         = plainType | "list", ? plainType with its first letter uppercased ? ;
+plainType    = "int" | "string" | lowerName ;
+capitalType  = ? type with its first letter uppercased ? ;
 enumValue    = lowerName, ".", capitalName ;
 ifHead       = "if", ( capitalizedRef | "This" ) ;
 elseIfHead   = "elseIf", ( capitalizedRef | "This" ) ;
@@ -66,4 +71,5 @@ wordChar     = ? Unicode alphanumeric or underscore ? ;
 integer      = digit, { digit } ;
 digit        = ? decimal digit ? ;
 string       = '"', { ? any character except double quote and LF ? }, '"' ;
-comment      = "//", { ? any character except LF ? } ;
+comment      = "//", { ? any character except LF ? }
+             | "/*", ? any characters up to the first "*/", including LF ?, "*/" ;

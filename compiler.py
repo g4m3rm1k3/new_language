@@ -7,49 +7,73 @@ Run a file's examples with: python compiler.py --examples program.nl
 """
 import argparse
 import json
+import re
 import pathlib
 import sys
 
 import csharp
 import python_target
-from namelang import NUMBER_IN_TEXT, Calculation, EnumDef, Fields, Interface, LangError, Parser, audit, bind_arguments, shown, tokenize
+from collections.abc import Iterable
+from types import ModuleType
+from typing import Any, NoReturn
+from core.checks import audit, bind_arguments, check_action
+from core.examples import run_example
+from core.nodes import Calculation, Joined, NUMBER_IN_TEXT
+from core.parser import Parser
+from core.source import LangError, tokenize
+from core.values import element, EnumDef, Fields, Interface, is_list, shown
+from core.types import Block, Functions, Models, Node
+from core.names import Ref
 
 TARGETS = {"csharp": csharp, "python": python_target}
 
 
+class Item(str):
+    """The generated name behind `this`, with its NL type."""
+    kind = "int"
+
+    @classmethod
+    def of(cls, name: str, kind: str) -> "Item":
+        item = cls(name)
+        item.kind = kind
+        return item
+
+
 class Compiler:
-    def __init__(self, global_refs, to, functions, models):
+    def __init__(self, global_refs: list[Ref], to: ModuleType, functions: Functions, models: Models) -> None:
         self.to, self.functions, self.models = to, functions, models
-        self.lines, self.depth, self.temp = [], to.depth, 0
-        self.scopes = [{}]          # NL key -> generated name
-        self.used = set()
-        self.checked_keys = []      # nullables proven by HasValue
-        self.handlers = {}
+        self.lines: list[str] = []
+        self.depth: int = to.depth
+        self.temp = 0
+        self.scopes: list[dict[str, str]] = [{}]    # NL key -> generated name
+        self.used: set[str] = set()
+        self.checked_keys: list[str] = []           # nullables proven by HasValue
+        self.handlers: dict[str, Any] = {}
         self.global_keys = {r.key for r in global_refs}
         self.in_handler = False
         for r in global_refs:
             if r.key not in self.scopes[0]:
                 self.declare(r)
 
-    def emit(self, text):
+    def emit(self, text: str) -> None:
         self.lines.append("    " * self.depth + text)
 
-    def open(self, header):
+    def open(self, header: str) -> None:
         for line in self.to.open(header):
             self.emit(line)
         self.depth += 1
 
-    def close(self):
+    def close(self) -> None:
         for line in self.to.pass_line:
             self.emit(line)
         self.depth -= 1
         for line in self.to.close:
             self.emit(line)
 
-    def fail(self, ref, message):
+    def fail(self, ref: Any, message: str) -> NoReturn:
         raise LangError(f"line {ref.line}: {message}", token=ref.line)
 
-    def fresh(self, base):
+    def fresh(self, base: str) -> str:
         name, n = base, 1
         while name in self.used:
             n += 1
@@ -57,13 +81,13 @@ class Compiler:
         self.used.add(name)
         return name
 
-    def find(self, key):
+    def find(self, key: str) -> str | None:
         for scope in reversed(self.scopes):
             if key in scope:
                 return scope[key]
         return None
 
-    def declare(self, ref):
+    def declare(self, ref: Ref) -> str:
         name = self.fresh(ref.key.replace("?", "OrNull"))
         self.scopes[-1][ref.key] = name
         definition = self.models.get(ref.base_type)
@@ -73,11 +97,11 @@ class Compiler:
             self.emit(self.to.local(name, self.to.enum_value(ref.type, definition.members[0])))
         else:
             self.emit(self.to.declare(name, ref.base_type, ref.base_nullable or ref.lazy))
-        if ref.base_type == "listInt":
+        if is_list(ref.base_type):
             self.emit(self.to.declare_range(name))
         return name
 
-    def place(self, ref):
+    def place(self, ref: Ref) -> str | None:
         """The variable or field a ref points at, or None if not declared."""
         if ref.lazy_field and ref.key not in self.checked_keys:
             self.fail(ref, f"check HasValue before accessing {ref.path}")
@@ -86,7 +110,7 @@ class Compiler:
             return self.to.field(name, ref.field)
         return name
 
-    def read(self, ref):
+    def read(self, ref: Ref) -> str:
         """Read a variable that must exist and be non-null."""
         name = self.place(ref)
         if name is None:
@@ -101,7 +125,7 @@ class Compiler:
             self.fail(ref, f"{ref.path} may be null; check HasValue or use Or")
         return self.to.value(name, ref.type)
 
-    def store(self, ref, code, kind, maybe_null=False):
+    def store(self, ref: Ref, code: str, kind: str, maybe_null: bool = False) -> None:
         if kind != ref.type or (maybe_null and not ref.nullable):
             self.fail(ref, f"{ref.key} cannot hold a {kind}{'?' if maybe_null else ''}")
         name = self.place(ref)
@@ -109,8 +133,7 @@ class Compiler:
             if ref.field:
                 self.fail(ref, f"{ref.key} does not exist here")
             name = self.declare(ref)
-        if ref.type == "listInt" or isinstance(self.models.get(ref.type), Fields):
-            code = self.to.copy(code, ref.type)
+        code = self.copied(code, ref.type)
         if maybe_null:
             self.forget(ref.path)
         elif ref.type in self.models and not ref.field:
@@ -119,12 +142,12 @@ class Compiler:
         if ref.lazy and ref.key not in self.checked_keys:
             self.checked_keys.append(ref.key)
 
-    def target(self, node, line):
+    def target(self, node: Node, line: int) -> Ref:
         if node[0] != "ref" or node[1].action:
             raise LangError(f"line {line}: expected a variable to put the answer in")
         return node[1]
 
-    def expr(self, node, this=None):
+    def expr(self, node: Node, this: Any = None) -> tuple[str, str]:
         """Return (target expression, NL type)."""
         kind = node[0]
         if kind == "enum":
@@ -141,7 +164,7 @@ class Compiler:
         if kind == "this":
             if this is None:
                 raise LangError("'this' only works inside For")
-            return this, "int"
+            return this, getattr(this, "kind", "int")
         if kind == "ext":
             return self.external(node, this), "py"
         if kind == "handlerref":
@@ -149,6 +172,8 @@ class Compiler:
         if kind == "math":
             _, op, a, b = node
             (a, ta), (b, tb) = self.expr(a, this), self.expr(b, this)
+            if op == "join" and ta != "string":
+                op = "+"
             if op == "join" and (tb in ("int", "string") or isinstance(self.models.get(tb), EnumDef)):
                 return self.to.math("+", a, b if tb == "string" else self.to.text(b), "string"), "string"
             if op == "+" and {ta, tb} == {"int", "string"}:
@@ -160,13 +185,20 @@ class Compiler:
             return self.to.math(op, a, b, ta), ta
         raise LangError(f"'{kind}' cannot be used as a value")
 
-    def number(self, node, this=None):
+    def typed(self, node: Node, wanted: str, this: Any = None) -> str:
+        """The code for a value that must have this type, copied if it could be shared."""
+        code, kind = self.expr(node, this)
+        if kind != wanted:
+            raise LangError(f"expected {'an' if wanted == 'int' else 'a'} {wanted}, got a {kind}")
+        return self.copied(code, kind)
+
+    def number(self, node: Node, this: Any = None) -> str:
         code, kind = self.expr(node, this)
         if kind != "int":
             raise LangError(f"expected an int, got a {kind}")
         return code
 
-    def external(self, node, this):
+    def external(self, node: Node, this: Any) -> str:
         _, (kind, name, line), attrs, args, named = node
         if kind == "pyvar":
             found = self.find(name)
@@ -180,10 +212,11 @@ class Compiler:
             code += f"({', '.join(values)})"
         return code
 
-    def copied(self, code, kind):
-        return self.to.copy(code, kind) if kind == "listInt" else code
+    def copied(self, code: str, kind: str) -> str:
+        shared = is_list(kind) or isinstance(self.models.get(kind), Fields)
+        return self.to.copy(code, kind) if shared else code
 
-    def py_set(self, s, this):
+    def py_set(self, s: Node, this: Any) -> None:
         _, name, node, line = s
         code, _ = self.expr(node, this)
         found = self.find(name)
@@ -193,7 +226,7 @@ class Compiler:
             found = self.scopes[-1][name] = self.fresh(name)
         self.emit(self.to.assign(found, code))
 
-    def handler(self, s):
+    def handler(self, s: Node) -> None:
         _, name, body = s
         if len(self.scopes) != 1 or self.in_handler:
             raise LangError(f"'{name}' must be at the top level of the program")
@@ -203,7 +236,7 @@ class Compiler:
         saved = self.scopes, self.checked_keys
         self.scopes, self.checked_keys, self.in_handler = [visible, {}], [], True
         shared = [n for k, v in visible.items()
-                  for n in ([v, f"{v}_range"] if k.startswith("listInt") else [v])]
+                  for n in ([v, f"{v}_range"] if re.match("list[A-Z]", k) else [v])]
         self.open(self.to.handler(fn))
         if shared:
             self.emit(self.to.shared(shared))
@@ -211,7 +244,7 @@ class Compiler:
         self.close()
         (self.scopes, self.checked_keys), self.in_handler = saved, False
 
-    def block(self, statements, this=None):
+    def block(self, statements: Block, this: Any = None) -> None:
         for s in statements:
             if s[0] == "return":
                 result, bounds = self.return_context
@@ -223,9 +256,11 @@ class Compiler:
             elif s[0] == "setthis":
                 if this is None:
                     raise LangError("'this' only works inside For")
-                self.emit(self.to.assign(this, self.number(s[1], this)))
+                self.emit(self.to.assign(this, self.typed(s[1], getattr(this, "kind", "int"), this)))
             elif s[0] == "stmt":
                 self.statement(s, this)
+            elif s[0] == "print":
+                self.show(s, this)
             elif s[0] == "if":
                 self.conditional(s, this)
             elif s[0] == "count":
@@ -241,7 +276,7 @@ class Compiler:
             else:
                 raise LangError("this line does nothing")
 
-    def statement(self, s, this):
+    def statement(self, s: Node, this: Any) -> None:
         _, ref, args, value, limit, body = s
         if ref.action:
             if body is not None and ref.action == "Each":
@@ -258,15 +293,15 @@ class Compiler:
             values = [self.expr(a, this) for a in args]
             if ref.fields is not None and not ref.field:
                 return self.store(ref, self.create(ref, values), ref.type)
-            if any(kind != "int" for _, kind in values):
-                self.fail(ref, f"{ref.key} only holds ints")
-            return self.store(ref, self.to.list_of([c for c, _ in values]), "listInt")
+            if any(kind != element(ref.type) for _, kind in values):
+                self.fail(ref, f"{ref.key} only holds {element(ref.type)} values")
+            return self.store(ref, self.to.list_of([self.copied(*v) for v in values], ref.type), ref.type)
         if ref.lazy:
             self.initialize(ref)
         elif self.find(ref.key) is None:
             self.declare(ref)
 
-    def change(self, node, this):
+    def change(self, node: Node, this: Any) -> None:
         """intTotal(+5, *2); or stringLine("Total: ", +intTotal);"""
         _, ref, value, first = node
         missing = ref.lazy and ref.key not in self.checked_keys or self.find(ref.key) is None
@@ -279,13 +314,13 @@ class Compiler:
                 self.declare(ref)
         self.store(ref, *self.expr(value, this))
 
-    def initialize(self, ref):
+    def initialize(self, ref: Ref) -> None:
         name = self.place(ref)
         self.emit(self.to.initialize(name, ref.type))
         if ref.key not in self.checked_keys:
             self.checked_keys.append(ref.key)
 
-    def create(self, ref, values):
+    def create(self, ref: Ref, values: list[Any]) -> str:
         keys = list(ref.fields)
         required = max((i + 1 for i, k in enumerate(keys) if not ref.fields[k][1]), default=0)
         if not required <= len(values) <= len(keys):
@@ -295,8 +330,21 @@ class Compiler:
                 self.fail(ref, f"{key} cannot hold a {kind}")
         return self.to.create(ref.type, list(zip(keys, (code for code, _ in values))))
 
-    def condition(self, ref, args, this):
+    def show(self, node: Node, this: Any) -> None:
+        self.emit(self.to.show(*self.expr(node[1], this)))
+
+    def condition(self, ref: Ref | Calculation | Joined, args: list[Node], this: Any) -> tuple[Any, ...]:
         """Return (test code, nullable paths the test proves)."""
+        if isinstance(ref, Joined):
+            before, tests, proven = self.checked_keys, [], []
+            for _, part, values in args:
+                test, more = self.condition(part, values, this)
+                tests.append(test)
+                if ref.word == "and":       # later tests, and the block, may rely on this one
+                    proven += more
+                    self.checked_keys = before + proven
+            self.checked_keys = before
+            return self.to.joined(ref.word, tests), proven
         if isinstance(ref, Calculation):
             (left, kind), (right, other) = (self.expr(a, this) for a in args)
             if kind != other:
@@ -322,12 +370,12 @@ class Compiler:
             self.fail(ref, f"{ref.action} only works on int")
         return f"{left} {'>' if ref.action == 'Over' else '<'} {right}", []
 
-    def forget(self, path):
+    def forget(self, path: str) -> None:
         """A path (or a whole model) may be null again: it needs a new check."""
         self.checked_keys = [k for k in self.checked_keys
                              if k != path and not k.startswith(path + ".")]
 
-    def spoiled(self, node):
+    def spoiled(self, node: Any) -> set[str]:
         """Every path that running this code could make null."""
         found = set()
         if isinstance(node, list):
@@ -347,7 +395,7 @@ class Compiler:
                     found |= self.spoiled(item)
         return found
 
-    def scoped(self, statements, this, proven=()):
+    def scoped(self, statements: Block, this: Any, proven: Iterable[str] = ()) -> None:
         """Compile a block; what it proves ends with it, what it spoils does not."""
         saved = list(self.checked_keys)
         self.checked_keys = saved + list(proven)
@@ -358,7 +406,7 @@ class Compiler:
         for path in self.spoiled(statements):
             self.forget(path)
 
-    def conditional(self, node, this):
+    def conditional(self, node: Node, this: Any) -> None:
         _, branches, otherwise = node
         before = list(self.checked_keys)
         for number, (ref, args, body) in enumerate(branches):
@@ -379,7 +427,7 @@ class Compiler:
         for path in self.spoiled(otherwise or []):
             self.forget(path)
 
-    def branch(self, ref, args, limit, body, this):
+    def branch(self, ref: Ref, args: list[Node], limit: Node, body: Block, this: Any) -> None:
         """condition untilMax(n) { }"""
         for path in self.spoiled(body):       # a later pass sees earlier changes
             self.forget(path)
@@ -392,21 +440,19 @@ class Compiler:
         self.scoped(body, this)
         self.close()
 
-    def each(self, ref, args, limit, body, this):
-        if ref.type != "listInt" or limit is not None or len(args) != 1 or args[0][0] != "ref":
-            self.fail(ref, "use listIntNameEach(intItem) { ... }")
+    def each(self, ref: Ref, args: list[Node], limit: Node | None, body: Block, this: Any) -> None:
+        if limit is not None:
+            self.fail(ref, "Each does not take untilMax")
         item = args[0][1]
-        if item.type != "int" or item.nullable or item.action:
-            self.fail(ref, "the item must be a plain int")
         items = self.read(ref)
         for path in self.spoiled(body):
             self.forget(path)
         self.temp += 1
         i = f"i{self.temp}"
         self.open(self.to.loop(i, items))
-        self.item_block(item, f"{items}[{i}]", body)
+        self.item_block(item, self.copied(f"{items}[{i}]", item.type), body)
 
-    def count(self, node, this):
+    def count(self, node: Node, this: Any) -> None:
         """loop(first, last) { }"""
         _, item, first, last, body = node
         first, last = self.number(first, this), self.number(last, this)
@@ -416,17 +462,17 @@ class Compiler:
         self.open(self.to.count(self.temp, first, last))
         self.item_block(item, self.to.count_item(self.temp), body)
 
-    def item_block(self, item, code, body):
+    def item_block(self, item: Ref, code: str, body: Block) -> None:
         """The inside of an opened loop, with a fresh local for its item."""
         self.scopes.append({})
         name = self.fresh(item.key)
         self.scopes[-1][item.key] = name
         self.emit(self.to.local(name, code))
-        self.scoped(body, name)
+        self.scoped(body, Item.of(name, item.type))
         self.scopes.pop()
         self.close()
 
-    def user_call(self, ref, args, this):
+    def user_call(self, ref: Ref, args: list[Node], this: Any) -> None:
         params, body = self.functions[ref.action]
         *inputs, result = params
         nodes, destination = bind_arguments(ref, params, args)
@@ -448,15 +494,14 @@ class Compiler:
                 continue
             if kind != p.type:
                 self.fail(ref, f"{p.key} needs a {p.type}, got a {kind}")
-            mutable = kind == "listInt" or isinstance(self.models.get(kind), Fields)
-            codes.append(self.to.copy(code, kind) if mutable else code)
+            codes.append(self.copied(code, kind))
         if body is None:
             callee = f"{codes.pop(0)}.{ref.action.split('.')[1]}"
         else:
             callee = "fn_" + ref.action.replace(".", "_")
         self.store(self.target(destination, ref.line), f"{callee}({', '.join(codes)})", result.type)
 
-    def validate(self, param, bounds):
+    def validate(self, param: Ref, bounds: dict[str, Any]) -> None:
         inverse = {">": "<=", "<": ">=", "==": "!=", "!=": "==", ">=": "<", "<=": ">"}
         name = self.find(param.key)
         failures = []
@@ -473,7 +518,7 @@ class Compiler:
             self.emit(self.to.contract_error(message))
             self.close()
 
-    def function(self, word):
+    def function(self, word: str) -> list[str]:
         """Compile one function; it starts with only its parameters in scope."""
         params, body = self.functions[word]
         *inputs, result = params
@@ -488,7 +533,7 @@ class Compiler:
             if optional:
                 fallback, _ = self.expr(("lit", p.argument_default))
                 self.emit(self.to.local(p.key, self.to.or_(raw, fallback)))
-            if p.type == "listInt":
+            if is_list(p.type):
                 self.emit(self.to.declare_range(p.key))
         bounds = {p.key: self.find(p.key) for p in inputs}
         for p, (raw, _, optional) in zip(inputs, signature):
@@ -509,23 +554,11 @@ class Compiler:
             self.emit(self.to.give_back(out))
         return self.to.function(f"fn_{word.replace('.', '_')}", signature, result.type, self.lines)
 
-    def call(self, ref, args, this):
+    def call(self, ref: Ref, args: list[Node], this: Any) -> None:
         a = ref.action
         if a in self.functions:
             return self.user_call(ref, args, this)
-        allowed = {"Read": ["string"], "Int": ["string"], "Length": ["string", "listInt"],
-                   "Add": ["listInt"], "Sum": ["listInt"], "Max": ["listInt"],
-                   "For": ["listInt"], "ForUpdate": ["listInt"]}
-        counts = {"Read": [0, 1], "Print": [0], "Int": [1], "Length": [1], "Add": [1],
-                  "Sum": [1], "Max": [1], "Or": [2],
-                  "For": [1, 2, 3], "ForUpdate": [1]}
-        if a in allowed and ref.type not in allowed[a]:
-            self.fail(ref, f"{a} does not work on {ref.type}")
-        if a not in counts:
-            self.fail(ref, f"{a} needs a block")
-        if len(args) not in counts[a]:
-            self.fail(ref, f"wrong number of values for {a}")
-
+        check_action(ref, args)
         if a == "Read":
             if args:        # the message to show before waiting
                 message, kind = self.expr(args[0], this)
@@ -533,9 +566,6 @@ class Compiler:
                     self.fail(ref, "the message for Read must be a string")
                 self.emit(self.to.prompt(message))
             self.store(ref, self.to.read_line, "string")
-        elif a == "Print":
-            code = self.read(ref)
-            self.emit(self.to.show(code, ref.type))
         elif a == "Int":
             out = self.target(args[0], ref.line)
             if out.type != "int" or not out.nullable:
@@ -554,17 +584,17 @@ class Compiler:
             size = self.to.length(code, ref.type)
             self.store(self.target(args[0], ref.line), size, "int")
         elif a == "Add":
-            amount = self.number(args[0], this)
+            added = self.typed(args[0], element(ref.type), this)
             if ref.lazy:
                 self.initialize(ref)
             name = self.place(ref) or self.declare(ref)
-            self.emit(self.to.append(name, amount))
+            self.emit(self.to.append(name, added))
         elif a in ("Sum", "Max"):
             self.store(self.target(args[0], ref.line), self.to.total(a, self.read(ref)), "int")
         else:
             self.loop(ref, args)
 
-    def loop(self, ref, args):
+    def loop(self, ref: Ref, args: list[Node]) -> None:
         items = self.read(ref)
         if ref.action == "For" and len(args) == 3:
             bounds = ["-1" if n == ("end",) else self.number(n) for n in args]
@@ -578,8 +608,8 @@ class Compiler:
             self.forget(path)
         if len(args) == 2:
             out = self.target(args[1], ref.line)
-            if body[0] != "lambda" or out.type != "listInt":
-                self.fail(ref, "use For(lambda, listIntResult)")
+            if body[0] != "lambda" or not is_list(out.type):
+                self.fail(ref, "use For(lambda, resultList)")
         elif body[0] == "lambda" and ref.action != "ForUpdate":
             self.fail(ref, "name a result list, or use ForUpdate")
 
@@ -587,52 +617,51 @@ class Compiler:
         if body[0] == "change" and not body[1].lazy and not body[1].field \
                 and self.find(body[1].key) is None:
             self.declare(body[1])
-        if body[0] == "call" and body[1].action == "Add" and body[1].type == "listInt":
+        if body[0] == "call" and body[1].action == "Add":
             if self.find(body[1].key) is None:
                 self.declare(body[1])
 
         self.temp += 1
-        i, cur, results = f"i{self.temp}", f"item{self.temp}", f"results{self.temp}"
+        kind = element(ref.type)
+        i, cur, results = f"i{self.temp}", Item.of(f"item{self.temp}", kind), f"results{self.temp}"
         if out:
-            self.emit(self.to.local(results, self.to.list_of([])))
+            self.emit(self.to.local(results, self.to.list_of([], out.type)))
         self.open(self.to.loop(i, items))
         self.scopes.append({})
-        self.emit(self.to.local(cur, f"{items}[{i}]"))
+        self.emit(self.to.local(cur, self.copied(f"{items}[{i}]", kind)))
         if body[0] == "lambda":
             _, param, expr = body
-            if param.type != "int" or param.nullable or param.action:
-                self.fail(ref, "the lambda's input must be a plain int")
+            if param.type != kind or param.nullable or param.action:
+                self.fail(ref, f"the lambda's input must be a plain {kind}")
             name = self.fresh(param.key)
             self.scopes[-1][param.key] = name
             self.emit(self.to.local(name, cur))
-            result = self.number(expr)
+            result = self.typed(expr, element(out.type) if out else kind)
             self.emit(self.to.append(results, result) if out else self.to.assign(cur, result))
-        elif body[0] == "thisprint":
-            self.emit(self.to.show(cur, "int"))
+        elif body[0] == "print":
+            self.show(body, cur)
         elif body[0] == "setthis":
-            self.emit(self.to.assign(cur, self.number(body[1], cur)))
+            self.emit(self.to.assign(cur, self.typed(body[1], kind, cur)))
         elif body[0] == "call":
             self.call(body[1], body[2], cur)
         elif body[0] == "change":
             self.change(body, cur)
-        elif body[0] == "ref" and body[1].action == "Print":
-            self.emit(self.to.show(cur, "int"))
         else:
             self.fail(ref, "For does not know what to do with that")
         self.emit(self.to.assign(f"{items}[{i}]", cur))
         self.scopes.pop()
         self.close()
         if out:
-            self.store(out, results, "listInt")
+            self.store(out, results, out.type)
 
 
-def compile_source(source, target, folder=".", *, library=False):
+def compile_source(source: str, target: str, folder: str | pathlib.Path = ".", *, library: bool = False) -> str:
     parser = Parser(tokenize(source), folder)
     program = parser.program()
     return compile_program(parser, program, target, library=library)
 
 
-def compile_program(parser, program, target, *, library=False):
+def compile_program(parser: Parser, program: Block, target: str, *, library: bool = False) -> str:
     """Emit a parsed program, including any imported definitions."""
     if library and (target != "csharp" or program or parser.globals):
         raise LangError("a C# library needs definitions only, without executable statements")
@@ -661,19 +690,19 @@ def compile_program(parser, program, target, *, library=False):
     return to.wrap(compiler.lines, functions, types, library)
 
 
-def is_window(source):
+def is_window(source: str) -> bool:
     tokens = tokenize(source)
     return any(a[1] == "using" and b[:2] == ("word", "winui") for a, b in zip(tokens, tokens[1:]))
 
 
-def report_examples(path):
+def report_examples(path: pathlib.Path) -> int:
     """Print every example of one file. Imported files check their own when loaded."""
     parser = Parser(tokenize(path.read_text(encoding="utf-8"), path), path.parent)
     parser.check_examples = False
     parser.program()
     failed = 0
     for example in parser.examples:
-        problem = parser.run_example(example)
+        problem = run_example(parser.functions, example)
         failed += problem is not None
         wanted = "fails" if example.expected is None else f"= {shown(example.expected)}"
         print(f"FAIL line {example.line}: {example} {problem}" if problem else f"ok   {example} {wanted}")
@@ -681,7 +710,7 @@ def report_examples(path):
     return failed
 
 
-def main(path):
+def main(path: pathlib.Path) -> None:
     source = path.read_text(encoding="utf-8")
     parser = Parser(tokenize(source), path.parent)
     parser.program()

@@ -1,0 +1,407 @@
+"""Turning a whole file into a program: imports, definitions and examples."""
+import importlib.util
+import re
+import pathlib
+from typing import Any
+
+from core.checks import matching_signature
+from core.names import ACTIONS, BUILTIN_TYPES, name_pattern, Ref
+from core.nodes import Check, COMPARISONS, Example, refs_in
+from core.source import LangError, tokenize
+from core.statements import StatementParser
+from core.values import checked, element, EnumDef, EnumValue, Fields, Interface, is_list, own
+from core.types import Block, Value, Node
+
+
+class Parser(StatementParser):
+    """A whole file: imports, definitions, examples and statements."""
+
+    def program(self) -> Block:
+        out: Block = []
+        if self.peek() == "target":          # e.g. target csharp, python;
+            self.next()
+            while True:
+                _, name, line = self.next()
+                if name not in ("csharp", "python"):
+                    raise LangError(f"line {line}: target must be csharp or python")
+                self.targets.append(name)
+                if self.peek() != ",":
+                    break
+                self.next()
+            self.expect(";")
+        while self.peek() in ("using", "from"):
+            self.using()
+        while self.t[self.i][0] != "eof":
+            if self.peek() in ("using", "from"):
+                raise LangError(f"line {self.t[self.i][2]}: put using lines at the top")
+            if self.peek() == "handler":
+                out.append(self.handler())
+            elif self.peek() == "function":
+                self.function()
+            elif self.peek() == "example" and self.t[self.i + 1][0] == "word":
+                self.example()
+            elif self.peek() == "model":
+                self.model()
+            elif self.peek() in ("enum", "interface"):
+                self.named_type()
+            else:
+                out.append(self.statement())
+        if self.check_examples:
+            from core.examples import run_example       # it needs the interpreter
+            for example in self.examples:
+                problem = run_example(self.functions, example)
+                if problem:
+                    raise LangError(f"line {example.line}: example {example} {problem}",
+                                    code="NL105", token=example.line)
+        return out
+
+    def example_value(self) -> Value:
+        kind, text, line = self.t[self.i]
+        if kind == "num" or text == "-":
+            return self.parameter_value([])
+        self.next()
+        if kind == "str":
+            return text[1:-1]
+        name, _, member = text.partition(".")
+        definition = self.models.get(name)
+        if isinstance(definition, EnumDef) and member in definition.members:
+            return EnumValue(name, member)
+        raise LangError(f"line {line}: an example takes numbers, text and enum members, "
+                        f"not '{text}'", token=line)
+
+    def example(self) -> None:
+        line = self.next()[2]
+        name = self.next()[1]
+        self.expect("(")
+        values = []
+        while self.peek() != ")":
+            values.append(self.example_value())
+            if self.peek() != ")":
+                self.expect(",")
+        self.next()
+        expected = None
+        if self.peek() == "fails":
+            self.next()
+        else:
+            self.expect("=")
+            expected = self.example_value()
+        self.expect(";")
+        self.examples.append(Example(name, tuple(values), expected, line))
+
+    def using(self) -> None:
+        """using x [as y];   or   from x using y [as z];"""
+        _, first, line = self.next()
+        source = self.next()[1]
+        member = None
+        if first == "from":
+            self.expect("using")
+            member = self.next()[1]
+        alias = None
+        if self.peek() == "as":
+            self.next()
+            alias = self.next()[1]
+        self.expect(";")
+        path = self.folder / f"{source}.nl"
+        if path.is_file():
+            return self.load(source, path, member, alias, line)
+        if importlib.util.find_spec(source.partition(".")[0]) is None:
+            raise LangError(f"line {line}: there is no {source}.nl or Python library '{source}'")
+        if member is None and alias is None and "." in source:
+            raise LangError(f"line {line}: give {source} a short name with 'as'")
+        local = alias or member or source
+        if local in self.libs or local in ("print", "and", "or") \
+                or re.match(r"(py|this)([A-Z]|$)", local) \
+                or name_pattern().match(local):
+            raise LangError(f"line {line}: '{local}' cannot be used as a library name")
+        self.libs[local] = (source, member)
+
+    def load(self, source: str, path: pathlib.Path, member: str | None, alias: str | None, line: int) -> None:
+        """Bring models and functions in from another .nl file."""
+        if source in self.loading:
+            raise LangError(f"line {line}: {' -> '.join((*self.loading, source))} is a circle")
+        try:
+            other = Parser(tokenize(path.read_text(encoding="utf-8"), path), self.folder,
+                           (*self.loading, source))
+            statements = other.program()
+        except LangError as e:
+            raise LangError(f"{path.name}: {e}", code=e.code, token=e.token, file=e.file or path) from e
+        if statements or other.globals or other.targets:
+            raise LangError(f"{path.name}: a module may only hold imports and definitions")
+
+        names = {w[:1].upper() + w[1:]: w for w in other.functions}
+        functions, models = set(other.functions), set(other.models)
+        word = None
+        if member is not None:
+            word = member[:1].upper() + member[1:]
+            functions, models = set(), set()
+            if member in other.models:
+                if alias:
+                    raise LangError(f"line {line}: a model cannot be renamed yet")
+                models = {member}
+                functions = {f for f in other.functions if f.startswith(member + ".")}
+            elif word in names:
+                functions = {word}
+            else:
+                raise LangError(f"line {line}: {source}.nl has no '{member}'")
+            todo = list(functions)          # plus whatever those need
+            visited: set[str] = set()
+            while todo or models - visited:
+                if models - visited:
+                    model = next(iter(models - visited))
+                    visited.add(model)
+                    definition = other.models[model]
+                    if isinstance(definition, Fields) and definition.implements:
+                        models.add(definition.implements)
+                    for method in other.functions:
+                        if method.startswith(model + ".") and method not in functions:
+                            functions.add(method)
+                            todo.append(method)
+                    continue
+                params, body = other.functions[todo.pop()]
+                models |= {base for p in params if (base := element(p.type) if is_list(p.type) else p.type) in other.models}
+                for ref in refs_in(body):
+                    models |= {element(ref.base_type) if is_list(ref.base_type) else ref.base_type} & set(other.models)
+                    if ref.action in other.functions and ref.action not in functions:
+                        functions.add(ref.action)
+                        todo.append(ref.action)
+
+        renamed = None
+        if alias and member:
+            renamed = alias[:1].upper() + alias[1:]
+            if renamed in ACTIONS:
+                raise LangError(f"line {line}: '{alias}' is already an action")
+            for f in functions:
+                for ref in refs_in(other.functions[f][1]):
+                    if ref.action == word:
+                        ref.action = renamed
+        elif alias:
+            raise LangError(f"line {line}: use 'from {source} using name as {alias}'")
+
+        for table, mine, chosen in ((other.models, self.models, models),
+                                    (other.functions, self.functions, functions)):
+            for name in [n for n in table if n in chosen]:      # keep their order
+                new = renamed if renamed and name == word else name
+                came_from = other.origin.get(name, (source, name))
+                if new in mine and self.origin.get(new) != came_from:
+                    raise LangError(f"line {line}: '{new}' is already defined; "
+                                    "rename one with 'as'")
+                mine[new] = table[name]
+                self.origin[new] = came_from
+                if mine is self.functions and "." not in new and new not in self.actions:
+                    self.actions.append(new)
+
+    def handler(self) -> Node:
+        """handler name() { ... }: code a library can call, such as a button press."""
+        line = self.next()[2]
+        name = self.next()[1]
+        if not re.fullmatch(r"on[A-Z]\w*", name) or name in self.handlers:
+            raise LangError(f"line {line}: name a handler like onClick, and only once")
+        self.expect("(")
+        self.expect(")")
+        self.handlers.append(name)
+        return ("handler", name, self.braces(line))
+
+    def type_header(self) -> tuple[str, int]:
+        line = self.next()[2]
+        _, name, _ = self.next()
+        if (not re.fullmatch(r"[a-z]+", name) or name in self.models
+                or name in (*BUILTIN_TYPES, "list", "this", "end", "global", "if", "else", "loop",
+                            "function", "return", "enum", "interface", "implements", "model",
+                            "print", "and", "or")):
+            raise LangError(f"line {line}: a type name must be one new lowercase word")
+        return name, line
+
+    def named_type(self) -> None:
+        kind = self.peek()
+        name, line = self.type_header()
+        self.expect("{")
+        if kind == "enum":
+            members = []
+            while self.peek() != "}":
+                _, member, at = self.next()
+                if not re.fullmatch(r"[A-Z]\w*", member) or member in members:
+                    raise LangError(f"line {at}: expected a unique capitalized enum member")
+                members.append(member)
+                if self.peek() != "}":
+                    self.expect(",")
+            if not members:
+                raise LangError(f"line {line}: an enum needs a member")
+            self.models[name] = EnumDef(tuple(members))
+        else:
+            api = self.models[name] = Interface()
+            while self.peek() == "function":
+                self.function(owner=name, signature=True)
+            if not api.methods:
+                raise LangError(f"line {line}: an interface needs a method")
+        self.expect("}")
+
+    def model(self) -> None:
+        """model user { stringName; intAge = 18; function ... }"""
+        name, line = self.type_header()
+        fields = Fields()
+        if self.peek() == "implements":
+            self.next()
+            fields.implements = self.next()[1]
+            api: Any = self.models.get(fields.implements)
+            if not isinstance(api, Interface):
+                raise LangError(f"line {line}: unknown interface {fields.implements}")
+        self.expect("{")
+        while self.peek() not in ("}", "function"):
+            _, text, at = self.next()
+            f = Ref(text, at, self.actions)
+            if f.glob or f.action or is_list(f.type) or f.key in fields:
+                raise LangError(f"line {at}: '{text}' cannot be a field "
+                                "(fields are int or string, not ending in an action)")
+            default, optional = f.base_default(), f.nullable
+            if self.peek() == "=":
+                self.next()
+                kind, value, _ = self.next()
+                wanted = "num" if f.type == "int" else "str"
+                if kind != wanted:
+                    raise LangError(f"line {at}: wrong default for {text}")
+                default = checked(int(value)) if kind == "num" else value[1:-1]
+                optional = True
+            self.expect(";")
+            fields[f.key] = (default, optional)
+        if not fields and not fields.implements:
+            raise LangError(f"line {line}: a model needs at least one field")
+        self.models[name] = fields
+        while self.peek() == "function":
+            self.function(owner=name)
+        self.expect("}")
+        if fields.implements:
+            for method, required in api.methods.items():
+                actual = self.functions.get(f"{name}.{method}")
+                if not actual or not matching_signature(required, actual[0][1:]):
+                    raise LangError(f"line {line}: {name} must implement {fields.implements}.{method} "
+                                    "with matching parameter types and requirements", code="NL104", token=line)
+            api.implementations.add(name)
+
+    def parameter_value(self, earlier: list[Ref], allow_string: bool = False) -> int | str:
+        negative = self.peek() == "-"
+        if negative:
+            self.next()
+        kind, value, line = self.next()
+        if allow_string:
+            if negative or kind != "str":
+                raise LangError(f"line {line}: expected a quoted string default")
+            return value[1:-1]
+        if kind == "num":
+            number = int(value) * (-1 if negative else 1)
+            if not -2**31 <= number < 2**31:
+                raise LangError(f"line {line}: value is outside the int range")
+            return number
+        if not negative and any(p.key == value and p.type == "int" for p in earlier):
+            return value
+        expected = "an integer or an earlier int parameter" if earlier else "an integer"
+        raise LangError(f"line {line}: expected {expected}")
+
+    def contract(self, param: Ref, earlier: list[Ref]) -> None:
+        """Each comparison applies to the parameter on its left."""
+        checks = []
+        if self.peek() == ":":
+            self.next()
+            if self.peek() not in COMPARISONS:
+                raise LangError(f"line {param.line}: expected a comparison after ':'")
+        elif self.peek() in COMPARISONS:
+            raise LangError(f"line {param.line}: put ':' before a requirement")
+        while self.peek() in COMPARISONS:
+            if param.type != "int":
+                raise LangError(f"line {param.line}: inline checks need an int parameter")
+            op = self.next()[1]
+            checks.append(Check(op, self.parameter_value(earlier)))
+        param.checks = tuple(checks)
+        if self.peek() == "???":
+            self.next()
+            if not checks:
+                raise LangError(f"line {param.line}: '???' needs a requirement first")
+            param.invalid_default = param.argument_default = self.parameter_value([])
+            return
+        if self.peek() == "?":
+            self.next()
+            if not checks:
+                raise LangError(f"line {param.line}: '?' needs a requirement first")
+            param.invalid_default = self.parameter_value([])
+        if self.peek() == "??":
+            self.next()
+            if param.type not in ("int", "string"):
+                raise LangError(f"line {param.line}: only int and string inputs have defaults")
+            param.argument_default = self.parameter_value([], param.type == "string")
+
+    def function(self, owner: str | None = None, signature: bool = False) -> None:
+        """function keepOver(receiver, inputs..., result) { ... }"""
+        line = self.next()[2]
+        _, name, _ = self.next()
+        word = name[:1].upper() + name[1:]
+        params = []
+        if owner:           # a method always sees its own model as xxxSelf
+            if word in ACTIONS or f"{owner}.{word}" in self.functions:
+                raise LangError(f"line {line}: '{name}' is already used in {owner}")
+            word = f"{owner}.{word}"
+            params.append(Ref(f"{owner}Self", line, self.actions, self.models))
+        self.expect("(")
+        while self.peek() != ")":
+            _, text, at = self.next()
+            p = Ref(text, at, self.actions, self.models)
+            if p.glob or p.nullable or p.action or p.field or p.key in [q.key for q in params]:
+                raise LangError(f"line {at}: '{text}' cannot be a parameter here")
+            self.contract(p, params)
+            params.append(p)
+            if self.peek() != ")":
+                self.expect(",")
+        self.next()
+        implicit_result = len(params) == 1 and not owner
+        if implicit_result:
+            result = Ref("intResult", line)
+            result.key = "_returnValue"
+            params.append(result)
+        if len(params) < 2:
+            raise LangError(f"line {line}: {name} needs a receiver and a result")
+        if params[-1].argument_default is not None:
+            raise LangError(f"line {line}: the result is never null, use '?' after a requirement")
+        if isinstance(params[-1].fields, Interface):
+            raise LangError(f"line {line}: interfaces are input parameters only")
+        optional = False
+        for p in params[1:-1]:
+            if p.argument_default is not None:
+                optional = True
+            elif optional:
+                raise LangError(f"line {p.line}: required inputs must precede optional inputs")
+        if signature:
+            self.expect(";")
+            self.models[str(owner)].methods[word.split(".")[1]] = params[1:]
+            self.functions[word] = (params, None)
+            return
+        self.expect("{")
+        body = []
+        self.start_owner(name, {p.key for p in params})
+        self.receiver = params[0]
+        self.has_return = False
+        start = self.i
+        while self.peek() != "}":
+            if self.t[self.i][0] == "eof":
+                raise LangError(f"line {line}: missing '}}'")
+            body.append(self.statement())
+        # Pure: nothing from outside, nothing to the outside.
+        for _, text, at in self.t[start:self.i]:
+            text = text.split("::")[-1]
+            head = text.split(".")[0]
+            if head in self.libs or re.fullmatch(r"py[A-Z]\w*", head):
+                raise LangError(f"line {at}: '{text}' is not allowed in a function")
+            if name_pattern(self.models).match(text.partition(".")[0]):
+                r = Ref(text, at, self.actions, self.models, self.functions)
+                if r.glob or r.action == "Read":
+                    raise LangError(f"line {at}: '{text}' is not allowed in a function")
+                if r.action == word:
+                    raise LangError(f"line {at}: a function cannot call itself")
+                if r.action in self.actions and r.action not in ACTIONS \
+                        and r.action not in self.functions:
+                    raise LangError(f"line {at}: define {r.action} before using it here")
+            elif text == "print":
+                raise LangError(f"line {at}: a function cannot print")
+        self.next()
+        self.finish_owner(body)
+        self.receiver = None
+        if implicit_result and not self.has_return:
+            raise LangError(f"line {line}: {name} needs a result parameter or return expression")
+        self.functions[word] = (params, body)

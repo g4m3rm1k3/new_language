@@ -5,40 +5,47 @@ import re
 from xml.sax.saxutils import escape
 
 import csharp
+import pathlib
+from typing import Any, NoReturn
 from compiler import Compiler, compile_program
-from namelang import EnumDef, LangError, Parser, Ref, audit, tokenize
+from core.checks import audit
+from core.names import Ref
+from core.parser import Parser
+from core.source import LangError, tokenize
+from core.values import EnumDef
+from core.types import Block, Node
 
 
 @dataclass
 class Control:
     kind: str
     ref: Ref
-    label: str = ""
+    label: Any = ""
     default: object = None
-    unit: str = ""
+    unit: Any = ""
 
     @property
-    def key(self):
+    def key(self) -> str:
         return self.ref.key
 
 
 class WindowParser(Parser):
-    def error(self, message, token=None):
+    def error(self, message: str, token: int | None = None) -> NoReturn:
         at = token if token is not None else self.t[self.i][2]
         raise LangError(f"line {at}: {message}", code="NL201", token=at)
 
-    def identifier(self):
+    def identifier(self) -> str:
         kind, word, at = self.next()
         if kind != "word" or not re.fullmatch("[a-z][a-zA-Z0-9_]*", word):
             self.error("expected a name starting with a lowercase letter", at)
         return word
 
-    def literal(self, kind):
+    def literal(self, kind: str) -> int | str:
         if kind == "string":
-            token, value, at = self.next()
+            token, text, at = self.next()
             if token != "str":
                 self.error("expected quoted text", at)
-            return value[1:-1]
+            return text[1:-1]
         if kind == "int":
             return self.parameter_value([])
         at = self.t[self.i][2]
@@ -47,19 +54,19 @@ class WindowParser(Parser):
             self.error(f"expected a {kind} member", at)
         return value[1].name
 
-    def property(self, name, kind):
+    def property(self, name: str, kind: str) -> int | str:
         self.expect(name)
         self.expect("=")
         value = self.literal(kind)
         self.expect(";")
         return value
 
-    def event(self):
+    def event(self) -> Block:
         self.expect("(")
         self.expect(")")
         return self.braces(self.t[self.i][2])
 
-    def button(self):
+    def button(self) -> None:
         name = self.identifier()
         if name in self.buttons:
             self.error(f"duplicate button {name}")
@@ -75,7 +82,7 @@ class WindowParser(Parser):
         self.expect("}")
         self.buttons[name] = (label, body)
 
-    def control(self, kind):
+    def control(self, kind: str) -> None:
         _, name, at = self.next()
         ref = Ref(name, at, self.actions, self.models, self.functions)
         if ref.action or ref.field or ref.glob or ref.nullable or name in self.controls:
@@ -104,7 +111,7 @@ class WindowParser(Parser):
             self.expect(";")
             self.outputs.append(control)
 
-    def window(self):
+    def window(self) -> None:
         for token in ("target", "csharp", ";", "using", "winui", ";"):
             self.expect(token)
         while self.peek() in ("using", "from"):
@@ -115,9 +122,13 @@ class WindowParser(Parser):
         self.expect("window")
         name = self.identifier()
         self.name = name[0].upper() + name[1:]
-        self.controls, self.buttons, self.settings = {}, {}, {}
-        self.inputs, self.outputs, self.bars = [], [], []
-        self.change = None
+        self.controls: dict[str, Control] = {}
+        self.buttons: dict[str, tuple[Any, Any]] = {}
+        self.settings: dict[str, Any] = {}
+        self.inputs: list[Control] = []
+        self.outputs: list[Control] = []
+        self.bars: list[Control] = []
+        self.change: Block | None = None
         self.expect("{")
         while self.peek() != "}":
             key = self.peek()
@@ -149,7 +160,7 @@ class WindowParser(Parser):
 
 class EventCompiler(Compiler):
     """Reuse ordinary NL scope, call and expression rules inside UI handlers."""
-    def __init__(self, window):
+    def __init__(self, window: WindowParser) -> None:
         super().__init__([], csharp, window.functions, window.models)
         self.depth = 3
         for c in window.inputs:
@@ -157,8 +168,11 @@ class EventCompiler(Compiler):
         for c in window.outputs:
             self.declare(c.ref)
 
-    def call(self, ref, args, this):
-        if ref.action in ("Print", "Read"):
+    def show(self, node: Node, this: Any) -> None:
+        raise LangError(f"line {node[2]}: use window bindings instead of console I/O", token=node[2])
+
+    def call(self, ref: Ref, args: list[Node], this: Any) -> None:
+        if ref.action == "Read":
             self.fail(ref, "use window bindings instead of console I/O")
         if ref.action != "String":
             return super().call(ref, args, this)
@@ -167,12 +181,12 @@ class EventCompiler(Compiler):
         self.store(self.target(args[0], ref.line), self.read(ref) + ".ToString()", "string")
 
 
-def xml(value):
+def xml(value: Any) -> str:
     # Prevent a literal label from being interpreted as a XAML markup extension.
     return ("{}" if value.startswith("{") else "") + escape(value, {'"': "&quot;"})
 
 
-def layout(w):
+def layout(w: WindowParser) -> str:
     settings = {k: xml(v) for k, v in w.settings.items() if k.startswith("string")}
     title = settings.get("stringTitle", w.name)
     heading = settings.get("stringHeading", title)
@@ -233,7 +247,7 @@ def layout(w):
     return "\n".join(lines + ["    </StackPanel>", "  </ScrollViewer>", "</Window>", ""])
 
 
-def handler(w, name, body):
+def handler(w: WindowParser, name: str, body: Block) -> str:
     compiler = EventCompiler(w)
     compiler.block(body)
     audit({}, body, [c.key for c in w.outputs])
@@ -272,7 +286,7 @@ def handler(w, name, body):
     return "\n".join(lines)
 
 
-def codebehind(w):
+def codebehind(w: WindowParser) -> str:
     width, height = w.settings.get("intWidth", 760), w.settings.get("intHeight", 700)
     lines = [f'''// Generated from a NameLang window.
 using System;
@@ -324,7 +338,7 @@ public sealed partial class MainWindow : Window
     return "\n".join(lines + ["}", ""])
 
 
-def render(path):
+def render(path: pathlib.Path) -> tuple[Any, ...]:
     path = Path(path)
     window = WindowParser(tokenize(path.read_text(encoding="utf-8"), path), path.parent)
     window.window()

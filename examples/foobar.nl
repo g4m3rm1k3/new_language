@@ -7,4 +7,4 @@ function bar(stringFoo, stringResult) {
 
 stringFoo = "foo";
 stringFooBar(stringJoined);
-stringJoinedPrint();                     // foobar
+print stringJoined;                     // foobar

@@ -15,8 +15,8 @@ function withdraw(intBalance : > 0, intAmount : > 0 <= intBalance, intResult : >
 
 intWallet = 100;
 intWalletWithdraw(30, intLeft);
-intLeftPrint();                    // 70
-intWalletPrint();                  // 100
+print intLeft;                    // 70
+print intWallet;                  // 100
 ```
 
 Read the call from left to right. The receiver `intWallet` supplies the first
@@ -105,10 +105,10 @@ function canAfford(intBalance: > 0 ?? -1) {
 
 int?Balance;
 int?BalanceCanAfford(intAnswer);
-intAnswerPrint();                 // 0
+print intAnswer;                 // 0
 int?Balance = 25;
 int?BalanceCanAfford(intAnswer);
-intAnswerPrint();                 // 1
+print intAnswer;                 // 1
 ```
 
 Here `-1` means “no balance provided”. Only the null path can produce it.
@@ -175,12 +175,14 @@ listIntPrices(5, 12, 20);
 stringText = "42";
 stringTextInt(int?Age);           // null if parsing fails
 ifInt?AgeHasValue() {
-    int?AgePrint();
+    print int?Age;
 }
 int?AgeOr(0, intShown);
 ```
 
-`int`, `string` and `listInt` start at zero, empty text and an empty list.
+`int`, `string` and lists start at zero, empty text and an empty list. Put `list`
+before any type: `listIntPrices`, `listStringNames` or `listCustomerBuyers` for
+your own `customer` model. See [orders](examples/orders.nl).
 `int?` and `string?` start at null. The question mark inside a name describes
 its type. A question mark after a requirement describes a fallback.
 Arithmetic supports `+`, `-`, `*`, `/` (rounds down), `%` (remainder) and parentheses. Use `+` to join strings.
@@ -209,13 +211,13 @@ listIntOrdersEach(intOrder) {
         }
     }
     ifIntTotalHasValue() {
-        intTotalPrint();             // 25, then 55
+        print intTotal;             // 25, then 55
     }
 }
 ```
 
 The first order has no matching prices and prints nothing. Each later order
-starts fresh. `Each()` exposes the current item as `this`. Use `thisPrint();`
+starts fresh. `Each()` exposes the current item as `this`. Use `print this;`
 to print it. In nested loops, `this` refers to the innermost item. Give the
 outer loop an explicit item name to use it as an owner.
 
@@ -253,10 +255,10 @@ writing files. See [resolution rules](specification/semantics.md).
 
 | Actions | Use |
 | --- | --- |
-| `Read`, `Print` | Read text with an optional prompt or print a value |
+| `Read` | Read text with an optional prompt |
 | `Int`, `HasValue`, `Or` | Parse text, test for a value or choose a fallback |
 | `Equals`, `Over`, `Under` | Compare for equality, greater than or less than |
-| `Add` | Append an integer to a list |
+| `Add` | Append an item to a list |
 | `Length`, `Sum`, `Max` | Measure text or a list, total a list or find its maximum |
 | `Each`, `For`, `ForUpdate` | Iterate, select a range, copy or update items |
 
@@ -264,7 +266,7 @@ writing files. See [resolution rules](specification/semantics.md).
 listIntPrices(5, 12, 20);
 listIntPricesEach(intPrice) {
     ifIntPriceOver(10) {
-        intPricePrint();
+        print intPrice;
     }
 }
 listIntPricesFor(0, end, 1);       // inclusive start, stop and step
@@ -276,7 +278,7 @@ Use `loop` to count. Both ends are included, and `this` is the current number:
 
 ```nl
 loop(1, 15) {
-    ifThis(%5)Equals(0) { thisPrint(); }      // 5, 10, 15
+    ifThis(%5)Equals(0) { print this; }      // 5, 10, 15
 }
 ```
 
@@ -327,6 +329,30 @@ Use `operationKind = operation.Pocket;` to select a member. A parameter named
 [walkthrough](tutorial/README.md) for two interchangeable implementations,
 the C# library generator and the WinUI window.
 
+## Printing and joined tests
+
+`print` shows one value. `and` and `or` join whole tests, each starting from the
+original value:
+
+```nl
+loop(1, 15) {
+    ifThis(%3)Equals(0) and this(%5)Equals(0) { print "FizzBuzz"; }
+    elseIfThis(%3)Equals(0) { print "Fizz"; }
+    elseIfThis(%5)Equals(0) { print "Buzz"; }
+    else { print this; }
+}
+```
+
+Use one joining word per condition. To combine both, put one `if` inside another.
+
+## Comments
+
+```nl
+// to the end of the line
+/* over
+   several lines */
+```
+
 ## Examples that are checked
 
 Write what a function should give next to the function:
@@ -347,8 +373,16 @@ Python and C#, and checks invalid programs and expected contract failures.
 
 | File | Responsibility |
 | --- | --- |
-| [namelang.py](namelang.py) | Tokenization, parsing, argument binding and interpretation |
-| [compiler.py](compiler.py) | Scope, type and null checks, shared code generation |
+| [namelang.py](namelang.py) | Runs a program directly |
+| [compiler.py](compiler.py) | Compiler commands, scope, type and null checks, shared code generation |
+| [core/source.py](core/source.py) | Errors, source positions and tokens |
+| [core/values.py](core/values.py), [core/types.py](core/types.py) | Runtime values, and names for type hints |
+| [core/names.py](core/names.py) | Splitting a name into type, variable and action |
+| [core/nodes.py](core/nodes.py) | Pieces of a parsed program |
+| [core/parser.py](core/parser.py) | Imports, definitions and examples |
+| [core/statements.py](core/statements.py) | Statements and expressions |
+| [core/checks.py](core/checks.py) | Rules shared by the interpreter and compiler, including what each action accepts |
+| [core/interpreter.py](core/interpreter.py), [core/examples.py](core/examples.py) | Running programs and `example` lines |
 | [nl.py](nl.py), [winui.py](winui.py) | Window CLI, bindings, events and WinUI project generation |
 | [python_target.py](python_target.py), [csharp.py](csharp.py) | Target syntax and runtime helpers |
 | [test.py](test.py) | Cross-target and diagnostic tests |

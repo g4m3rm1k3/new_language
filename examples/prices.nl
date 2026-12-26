@@ -14,13 +14,13 @@ listIntPrices(450, 1200, 300, 2500);
 listIntPricesSum(intAverage);
 listIntPricesLength(intCount);
 intAverage(/intCount);
-intAveragePrint();                       // 1112
+print intAverage;                       // 1112
 
 intAveragePercentOff(15, intSale);
-intSalePrint();                          // 946
+print intSale;                          // 946
 
 intSeconds = 200;
 intMinutes = intSeconds / 60;
-intMinutesPrint();                       // 3
+print intMinutes;                       // 3
 intSeconds(%60);
-intSecondsPrint();                       // 20
+print intSeconds;                       // 20

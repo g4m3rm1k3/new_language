@@ -1,8 +1,8 @@
 {
   "name": "nl-syntax",
-  "displayName": "NL Syntax Highlighting",
-  "description": "Colours the type, name and action inside each .nl name.",
-  "version": "0.6.0",
+  "displayName": "NL Language",
+  "description": "Highlights and runs .nl files.",
+  "version": "0.10.0",
   "publisher": "local",
   "private": true,
   "engines": {
@@ -149,7 +149,73 @@
           ]
         }
       }
-    ]
+    ],
+    "commands": [
+      {
+        "command": "nl.run",
+        "title": "Run NL Program",
+        "icon": "$(play)",
+        "enablement": "isWorkspaceTrusted"
+      },
+      {
+        "command": "nl.examples",
+        "title": "Run NL Examples",
+        "icon": "$(beaker)",
+        "enablement": "isWorkspaceTrusted"
+      }
+    ],
+    "menus": {
+      "editor/title": [
+        {
+          "command": "nl.run",
+          "when": "resourceLangId == nl",
+          "group": "navigation@1"
+        },
+        {
+          "command": "nl.examples",
+          "when": "resourceLangId == nl",
+          "group": "navigation@2"
+        }
+      ],
+      "commandPalette": [
+        {
+          "command": "nl.run",
+          "when": "editorLangId == nl"
+        },
+        {
+          "command": "nl.examples",
+          "when": "editorLangId == nl"
+        }
+      ]
+    },
+    "keybindings": [
+      {
+        "command": "nl.run",
+        "key": "f5",
+        "when": "editorLangId == nl && !inDebugMode"
+      },
+      {
+        "command": "nl.examples",
+        "key": "shift+f5",
+        "when": "editorLangId == nl && !inDebugMode"
+      }
+    ],
+    "taskDefinitions": [
+      {
+        "type": "nl"
+      }
+    ],
+    "configuration": {
+      "title": "NL",
+      "properties": {
+        "nl.python": {
+          "type": "string",
+          "default": "python",
+          "scope": "machine",
+          "description": "The Python command used to run .nl files."
+        }
+      }
+    }
   },
   "main": "./extension.js",
   "files": [
@@ -160,7 +226,8 @@
   ],
   "capabilities": {
     "untrustedWorkspaces": {
-      "supported": true
+      "supported": "limited",
+      "description": "Running programs needs a trusted folder. Highlighting always works."
     }
   }
 }

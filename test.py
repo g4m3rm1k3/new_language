@@ -1,7 +1,7 @@
 """Run each program three ways (interpreter, C#, Python). Needs the .NET SDK."""
 import json, pathlib, subprocess, sys, tempfile
 from compiler import compile_source
-from namelang import LangError
+from core.source import LangError
 here = pathlib.Path(__file__).resolve().parent
 PROJ = ('<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><OutputType>Exe</OutputType>'
         '<TargetFramework>net8.0</TargetFramework></PropertyGroup></Project>')
@@ -24,6 +24,9 @@ EXPECTED = {
     "original bound": "5\n",
     "compact checks": "1\n7\n3\n",
     "foobar": "foobar\n",
+    "orders": "Bread: 450\nCake: 1200\n1650\n[Cake]\n[Ann!, Bob!, Cy!]\n[Open, Paid]\n",
+    "lists": ("[Pet(Name=Rex, Age=3)]\nRex\n4\n[Pet(Name=Rex, Age=3)]\n[Pet(Name=Rex, Age=5)]\n[Rex]\n[Pet(Name=Tom, Age=3)]\n"
+              "same\n2\nb\na\n[6, 7]\n[a?, b?]\n[1, 2]\nold\n[Fast]\nfast\n[x]\n[Pet(Name=Rex, Age=3)]\n[]\n"),
     "receipt": "3 x Small = 900 cents\nTotal: 1250 cents\n",
     "starts": "5\n-5\n-3\n-8\n8\n9\nTotal: -8\n7\nab\nab!\n1\n1\n6\n4\n9\nn=3\nyes\n2\n",
     "prices": "1112\n946\n3\n20\n",
@@ -32,6 +35,8 @@ EXPECTED = {
     "fizzbuzz": "1\n2\nFizz\n4\nBuzz\nFizz\n7\n8\nFizz\nBuzz\n11\nFizz\n13\n14\nFizzBuzz\n",
     "loop": "11\n12\n21\n22\n1\n2\n3\n2147483646\n2147483647\n6\n1\n3\n10\n",
     "changes": "15\n40\n80\nFizzBuzz!\n9\n6\n3\n1\n3\n7\n-5\n30\n",
+    "joined": "either 3\neither 5\nboth 15\neither 15\nset\nnot set\nin\n10\nfunction\n",
+    "print": "hi\n7\n-2\n3\n[1, 2]\nTwo\nBox(Wide=4)\n4\nab\nsmall\n1\n2\n7\n",
     "steps": "1\n4\nneg\nvars\nfield\nfunction\n3\n",
     "remainder": "1\n2\n-2\n-1\n0\n0\n7\n2\nover\nunder\ntext\n",
 }
@@ -51,111 +56,170 @@ CASES = {
  "foobar": ((here/"examples/foobar.nl").read_text(), ""),
  "prices": ((here/"examples/prices.nl").read_text(), ""),
  "divide": ("""
-    intM = -7; intR = 7 / 2; intRPrint(); intR = intM / 2; intRPrint(); intR = 7 / -2; intRPrint();
-    intR = intM / -2; intRPrint(); intR = -6 / 3; intRPrint();
-    intLow = -2147483647 - 1; intR = (intLow + 1) / -1; intRPrint(); intR = intLow / 2; intRPrint();
-    intR = 1 + 2 * 9 / 3; intRPrint(); intA = 7; intA(*3, /2); intAPrint();
-    ifIntA(/3)Equals(3) { stringS = "half"; stringSPrint(); }
+    intM = -7; intR = 7 / 2; print intR; intR = intM / 2; print intR; intR = 7 / -2; print intR;
+    intR = intM / -2; print intR; intR = -6 / 3; print intR;
+    intLow = -2147483647 - 1; intR = (intLow + 1) / -1; print intR; intR = intLow / 2; print intR;
+    intR = 1 + 2 * 9 / 3; print intR; intA = 7; intA(*3, /2); print intA;
+    ifIntA(/3)Equals(3) { stringS = "half"; print stringS; }
  """, ""),
- "divide by zero": ("intA = 5; intB = 0; intC = intA / intB; intCPrint();", ""),
- "divide overflow": ("intA = -2147483647 - 1; intB = -1; intC = intA / intB; intCPrint();", ""),
+ "joined": ("""
+    enum size { Small, Big }
+    function kind(intX, stringOut) {
+        stringOut = "no";
+        ifThisOver(0) and intXUnder(10) { stringOut = "function"; }
+    }
+    loop(1, 15) {
+        ifThis(%3)Equals(0) and this(%5)Equals(0) { stringA("both ", +this); print stringA; }
+        ifThis(%3)Equals(0) or this(%5)Equals(0) { ifThis(%2)Equals(1) { ifThisUnder(4) or thisEquals(5) or thisOver(14) {
+            stringA("either ", +this); print stringA; } } }
+    }
+    int?N(4); int?M; stringT = "x"; stringTInt(int?M);
+    ifInt?NHasValue() and int?NOver(3) and int?NUnder(5) { print "set"; }
+    ifInt?MHasValue() and int?MOver(3) { print "wrong"; } else { print "not set"; }
+    sizeA = size.Big; intZ = 0;
+    ifSizeAEquals(size.Big) and stringTEquals("x") { print "in"; }
+    ifIntZEquals(0) or intZ(+1)Equals(5) { print 10; } elseIfIntZOver(3) and intZUnder(9) { print 11; }
+    intFive = 5; intFiveKind(stringK); print stringK;
+ """, ""),
+ "print": ("""
+    enum size { One, Two }
+    model box { intWide; }
+    print"hi"; intA = 7; print intA; print -2; print (intA + 2) / 3; listIntL(1, 2); print listIntL;
+    sizeS = size.Two; print sizeS; boxB(4); print boxB; print boxB.intWide; print "a" + "b";
+    ifIntAOver(9, print "large"); else(print "small");
+    listIntLFor(print this); int?N(7); ifInt?NHasValue() { print int?N; }
+ """, ""),
+ "divide by zero": ("intA = 5; intB = 0; intC = intA / intB; print intC;", ""),
+ "divide overflow": ("intA = -2147483647 - 1; intB = -1; intC = intA / intB; print intC;", ""),
  "receipt": ((here/"examples/receipt.nl").read_text(), ""),
  "starts": ("""
     model box { intWide; stringTag; }
-    intA(5); intAPrint(); intB(-5); intBPrint(); intC(-5, +2); intCPrint(); intC(-5); intCPrint();
-    intC2(+intA, +3); intC2Print(); intA(intA, +4); intAPrint();
-    stringT("Total: ", +intC); stringTPrint(); stringT(7); stringTPrint();
-    stringN(+"a", +"b"); stringNPrint(); stringN(+"!"); stringNPrint();
-    loop(1, 2) { intPass(+1); intPassPrint(); }
-    listIntL(1, 2, 3); listIntLFor(intSum(+this)); intSumPrint();
-    int?Q(4); ifInt?QHasValue() { int?QPrint(); }
-    boxA; boxA.intWide(9); boxA.intWidePrint(); boxA.stringTag("n=", +3); boxA.stringTagPrint();
-    ifStringT(+1)Equals("71") { stringY("yes"); stringYPrint(); }
-    loop(1, 1, intRow) { intRow::intOwn(1); intRow::intOwn(+1); intOwnPrint(); }
+    intA(5); print intA; intB(-5); print intB; intC(-5, +2); print intC; intC(-5); print intC;
+    intC2(+intA, +3); print intC2; intA(intA, +4); print intA;
+    stringT("Total: ", +intC); print stringT; stringT(7); print stringT;
+    stringN(+"a", +"b"); print stringN; stringN(+"!"); print stringN;
+    loop(1, 2) { intPass(+1); print intPass; }
+    listIntL(1, 2, 3); listIntLFor(intSum(+this)); print intSum;
+    int?Q(4); ifInt?QHasValue() { print int?Q; }
+    boxA; boxA.intWide(9); print boxA.intWide; boxA.stringTag("n=", +3); print boxA.stringTag;
+    ifStringT(+1)Equals("71") { stringY("yes"); print stringY; }
+    loop(1, 1, intRow) { intRow::intOwn(1); intRow::intOwn(+1); print intOwn; }
+ """, ""),
+ "orders": ((here/"examples/orders.nl").read_text(), ""),
+ "lists": ("""
+    enum mode { Slow, Fast }
+    model pet { stringName; intAge; }
+    function firsts(listPetAll, listPetResult) { listPetAllEach() { listPetResultAdd(this); } }
+    petA("Rex", 3); listPetAll(petA); petA.stringName = "Changed"; print listPetAll;
+    listPetAllEach(petOne) { print petOne.stringName; petOne.intAge(+1); print petOne.intAge; }
+    print listPetAll;
+    listPetB = listPetAll; listPetBForUpdate(petX => petA); petC("Rex", 5); listPetC(petC); print listPetC;
+    listPetAllFor(petX => petX.stringName, listStringN); print listStringN;
+    petD("Tom", 3); listPetD(petD); petD.intAge = 9; print listPetD;
+    ifListStringNEquals(listStringN) { stringS = "same"; print stringS; }
+    listStringL("a", "b"); listStringLLength(intN); print intN;
+    listStringLFor(end, 0, -1); listStringLFor(print this); listStringLFor(0, end, 1);
+    listIntI(1, 2); listIntIFor(this(+5)); print listIntI;
+    listStringLForUpdate(stringX => stringX + "?"); print listStringL;
+    listStringTwo("x", "yy"); listStringTwoFor(stringX => 1, listIntOnes); listIntOnesSum(intO);
+    listIntM(1); listIntMAdd(intO); print listIntM;
+    listPetAllEach() { ifThis.intAgeOver(2) { stringT = "old"; print stringT; } }
+    listModeM(mode.Fast); print listModeM;
+    listModeMEach() { ifThisEquals(mode.Fast) { stringT = "fast"; print stringT; } else { } }
+    loop(1, 1, intRow) { intRow::listStringOwn(); intRow::listStringOwnAdd("x"); print listStringOwn; }
+    listPetAllFirsts(listPetF); print listPetF;
+    listStringEmpty; print listStringEmpty; listPetBLength(intZ);
  """, ""),
  "bakery": ((here/"examples/bakery.nl").read_text(), ""),
- "fizzbuzz": ((here/"examples/fizzbuzz.nl").read_text(), ""),
+ "fizzbuzz": ("""
+    loop(1, 15) {
+        stringWord = "";
+        ifThis(%3)Equals(0) { stringWord(+"Fizz"); }
+        ifThis(%5)Equals(0) { stringWord(+"Buzz"); }
+        ifStringWordEquals("") { print this; } else { print stringWord; }
+    }
+ """, ""),
  "loop": ("""
     function sumTo(intN, intOut) { intOut = 0; loop(1, intN) { intOut(+this); } }
-    loop(1, 2, intRow) { loop(1, 2) { intCell = intRow * 10 + this; intCellPrint(); } }
-    loop(5, 1) { thisPrint(); }
+    loop(1, 2, intRow) { loop(1, 2) { intCell = intRow * 10 + this; print intCell; } }
+    loop(5, 1) { print this; }
     intEnd = 3;
-    loop(1, intEnd) { intEnd = 9; thisPrint(); this = 100; }
-    loop(2147483646, 2147483647) { thisPrint(); }
-    intA = 3; intASumTo(intB); intBPrint();
-    loop(1, 2, intRow) { loop(1, this) { intRow::intTotal(+this); } intTotalOr(0, intT); intTPrint(); }
-    listIntL(10); listIntLEach() { loop(this, this) { thisPrint(); } }
+    loop(1, intEnd) { intEnd = 9; print this; this = 100; }
+    loop(2147483646, 2147483647) { print this; }
+    intA = 3; intASumTo(intB); print intB;
+    loop(1, 2, intRow) { loop(1, this) { intRow::intTotal(+this); } intTotalOr(0, intT); print intT; }
+    listIntL(10); listIntLEach() { loop(this, this) { print this; } }
  """, ""),
  "changes": ("""
     model box { intWide; }
-    intAge = 20; intAge(-5); intAgePrint(); intAge(+5, *2); intAgePrint(); intAge(+intAge); intAgePrint();
-    stringWord = "Fizz"; stringWord(+"Buzz", +"!"); stringWordPrint();
-    boxA(7); boxA.intWide(+(1 + 1)); boxA.intWidePrint();
-    int?N; stringT = "5"; stringTInt(int?N); ifInt?NHasValue() { int?N(+1); int?NPrint(); }
-    intSum = 0; listIntL(1, 2); listIntLFor(intSum(+this)); intSumPrint();
-    loop(1, 2, intRow) { loop(1, intRow) { intRow::intTotal(+this); } intTotalOr(0, intT); intTPrint(); }
-    ifIntSumUnder(9, intSum(+4)); intSumPrint();
-    loop(1, 1, intRow) { intRow::intDebt(-5); intDebtPrint(); }
-    globalIntAll = 10; loop(1, 2) { intAll(+10); } intAllPrint();
+    intAge = 20; intAge(-5); print intAge; intAge(+5, *2); print intAge; intAge(+intAge); print intAge;
+    stringWord = "Fizz"; stringWord(+"Buzz", +"!"); print stringWord;
+    boxA(7); boxA.intWide(+(1 + 1)); print boxA.intWide;
+    int?N; stringT = "5"; stringTInt(int?N); ifInt?NHasValue() { int?N(+1); print int?N; }
+    intSum = 0; listIntL(1, 2); listIntLFor(intSum(+this)); print intSum;
+    loop(1, 2, intRow) { loop(1, intRow) { intRow::intTotal(+this); } intTotalOr(0, intT); print intT; }
+    ifIntSumUnder(9, intSum(+4)); print intSum;
+    loop(1, 1, intRow) { intRow::intDebt(-5); print intDebt; }
+    globalIntAll = 10; loop(1, 2) { intAll(+10); } print intAll;
  """, ""),
  "steps": ("""
     model box { intWide; }
     function odd(intN, intOut) { intOut = 0; ifThis(%2)Equals(1) { intOut = 1; } }
-    loop(1, 1) { thisPrint(); ifThis(+2, *3, %5)Equals(4) { intR = 4; intRPrint(); } }
+    loop(1, 1) { print this; ifThis(+2, *3, %5)Equals(4) { intR = 4; print intR; } }
     intA = 3; intB = 4; intSize = 5;
-    ifIntA(-5)Under(0) { stringS = "neg"; stringSPrint(); }
-    ifIntA(+intB, %intSize)Equals(intA - 1) { stringS = "vars"; stringSPrint(); } else { }
+    ifIntA(-5)Under(0) { stringS = "neg"; print stringS; }
+    ifIntA(+intB, %intSize)Equals(intA - 1) { stringS = "vars"; print stringS; } else { }
     boxA(7);
-    ifIntA(%2)Equals(0) { } elseIfBoxA.intWide(*(intA - 1), - -1)Equals(15) { stringS = "field"; stringSPrint(); }
-    intAOdd(intO); ifIntOEquals(1) { stringS = "function"; stringSPrint(); }
-    intAPrint();
+    ifIntA(%2)Equals(0) { } elseIfBoxA.intWide(*(intA - 1), - -1)Equals(15) { stringS = "field"; print stringS; }
+    intAOdd(intO); ifIntOEquals(1) { stringS = "function"; print stringS; }
+    print intA;
  """, ""),
  "remainder": ("""
-    intM = -7; intR = 7 % 3; intRPrint(); intR = intM % 3; intRPrint();
-    intR = 7 % -3; intRPrint(); intR = intM % -3; intRPrint(); intR = -6 % 3; intRPrint();
-    intLow = -2147483647 - 1; intR = intLow % -1; intRPrint();
-    intR = 1 + 2 * 5 % 4 * 3; intRPrint(); intR = 17 % 10 % 5; intRPrint();
-    ifIntR(+1)Under(3) { } elseIfIntR(+1)Over(2) { stringS = "over"; stringSPrint(); } else { }
-    ifIntR(*2)Under(5) { stringS = "under"; stringSPrint(); }
-    stringA = "a"; ifStringA(+"b")Equals("ab") { stringS = "text"; stringSPrint(); }
+    intM = -7; intR = 7 % 3; print intR; intR = intM % 3; print intR;
+    intR = 7 % -3; print intR; intR = intM % -3; print intR; intR = -6 % 3; print intR;
+    intLow = -2147483647 - 1; intR = intLow % -1; print intR;
+    intR = 1 + 2 * 5 % 4 * 3; print intR; intR = 17 % 10 % 5; print intR;
+    ifIntR(+1)Under(3) { } elseIfIntR(+1)Over(2) { stringS = "over"; print stringS; } else { }
+    ifIntR(*2)Under(5) { stringS = "under"; print stringS; }
+    stringA = "a"; ifStringA(+"b")Equals("ab") { stringS = "text"; print stringS; }
  """, ""),
- "remainder by zero": ("intA = 5; intB = 0; intC = intA % intB; intCPrint();", ""),
+ "remainder by zero": ("intA = 5; intB = 0; intC = intA % intB; print intC;", ""),
  "enum else": ('enum mode { Fast, Slow } modeA = mode.Slow; '
-               'ifModeAEquals(mode.Fast) { modeAPrint(); } '
-               'else { stringS = "fallback"; stringSPrint(); }', ""),
+               'ifModeAEquals(mode.Fast) { print modeA; } '
+               'else { stringS = "fallback"; print stringS; }', ""),
  "explicit actions": ("""
     function priceAdd(intN,intOut) { intOut = intN + 1; }
     intUnit = 10; intUnitPrice = 5; intAmount = 2;
-    intUnitPrice(+intAmount); intUnitPricePrint(); intAmountPrint();
-    intUnit.PriceAdd(intAmount); intAmountPrint();
+    intUnitPrice(+intAmount); print intUnitPrice; print intAmount;
+    intUnit.PriceAdd(intAmount); print intAmount;
  """, ""),
  "destination alias": ("""
     function debit(intBalance, intAmount, intResult) { intResult = intBalance - intAmount; }
     model wallet { intAmount; }
     intBalance = 10; walletA(3);
-    intBalanceDebit(walletA.intAmount,intBalance); intBalancePrint();
-    intBalanceDebit(walletA.intAmount,walletA.intAmount); walletA.intAmountPrint();
+    intBalanceDebit(walletA.intAmount,intBalance); print intBalance;
+    intBalanceDebit(walletA.intAmount,walletA.intAmount); print walletA.intAmount;
  """, ""),
  "tutorial": ((here/"tutorial/example.nl").read_text(), ""),
  "dispatch": ("""using planning;
     singleOne; fixtureBatch; intN = 1;
     operationKind;
-    intNEstimate(operationKind, singleOne, intT); intTPrint();
-    intNEstimate(operation.Profile, fixtureBatch, intT); intTPrint();
-    intNEstimate(operation.Pocket, singleOne, intT); intTPrint();
-    intNEstimate(operation.Drill, fixtureBatch, intT); intTPrint();
+    intNEstimate(operationKind, singleOne, intT); print intT;
+    intNEstimate(operation.Profile, fixtureBatch, intT); print intT;
+    intNEstimate(operation.Pocket, singleOne, intT); print intT;
+    intNEstimate(operation.Drill, fixtureBatch, intT); print intT;
  """, ""),
  "invalid sentinel": ("""
     function choice(intN : > 0 <= 5 ? -1) { return this; }
     function shared(intN : > 0 ??? -1) { return this; }
     function normalize(intN, intOut : > 0 ? -1) { return intN; }
-    intA = 0; intAChoice(intD); intDPrint();
-    intA = -5; intAChoice(intD); intDPrint();
-    intA = 3; intAChoice(intD); intDPrint();
-    intA = 6; intAChoice(intD); intDPrint();
-    int?B; int?BShared(intD); intDPrint();
-    int?B = 0; int?BShared(intD); intDPrint();
-    intA = 0; intANormalize(intD); intDPrint();
+    intA = 0; intAChoice(intD); print intD;
+    intA = -5; intAChoice(intD); print intD;
+    intA = 3; intAChoice(intD); print intD;
+    intA = 6; intAChoice(intD); print intD;
+    int?B; int?BShared(intD); print intD;
+    int?B = 0; int?BShared(intD); print intD;
+    intA = 0; intANormalize(intD); print intD;
  """, ""),
  "missing sentinel": ("""
     function checkAmount(intX, intN : > 0 ? 2 ?? -1, intOut) { return intN; }
@@ -164,11 +228,11 @@ CASES = {
         return 1;
     }
     intA = 10; int?B;
-    intACheckAmount(intD); intDPrint();
-    intACheckAmount(int?B, intD); intDPrint();
-    intACheckAmount(-1, intD); intDPrint();
-    int?BCanAfford(intD); intDPrint();
-    intACanAfford(intD); intDPrint();
+    intACheckAmount(intD); print intD;
+    intACheckAmount(int?B, intD); print intD;
+    intACheckAmount(-1, intD); print intD;
+    int?BCanAfford(intD); print intD;
+    intACanAfford(intD); print intD;
  """, ""),
  "named scopes": ((here/"scopes.nl").read_text(), ""),
  "lazy zero and reset": ("""
@@ -176,7 +240,7 @@ CASES = {
     listIntRowsEach(intRow) {
         ifIntRowOver(0) { intRow::intTotal(+0); }
         intTotalOr(-1, intShown);
-        intShownPrint();
+        print intShown;
     }
  """, ""),
  "function ownership": ("""
@@ -185,9 +249,9 @@ CASES = {
         intValueOr(-1, intOut);
     }
     listIntA(1,2,3); listIntEmpty;
-    listIntACollect(intSum); intSumPrint();
-    listIntEmptyCollect(intSum); intSumPrint();
-    listIntAEach() { thisPrint(); }
+    listIntACollect(intSum); print intSum;
+    listIntEmptyCollect(intSum); print intSum;
+    listIntAEach() { print this; }
  """, ""),
  "nested ownership": ("""
     function countAll(listIntRows, intOut) {
@@ -204,16 +268,16 @@ CASES = {
     listIntRows(1,2);
     listIntRowsEach(intRow) {
         listIntRowsEach() { intRow::intTotal(+intRow); }
-        ifIntTotalHasValue() { intTotalPrint(); }
+        ifIntTotalHasValue() { print intTotal; }
     }
-    listIntRowsCountAll(intN); intNPrint();
+    listIntRowsCountAll(intN); print intN;
  """, ""),
  "compact checks": ("""
     function clip(intX:>0???5, intN:>0<=intX?1??3, intOut) { intOut = intN; }
     function fix(intX, intOut:>=0?7) { intOut = -1; }
-    int?A; int?AClip(9, intD); intDPrint();
-    intDFix(intD); intDPrint();
-    int?AClip(intD); intDPrint();
+    int?A; int?AClip(9, intD); print intD;
+    intDFix(intD); print intD;
+    int?AClip(intD); print intD;
  """, ""),
  "contracts": ((here/"contracts.nl").read_text(), ""),
  "fallbacks": ("""
@@ -221,41 +285,41 @@ CASES = {
     function safe(intX, intN : > 0 ??? 5, intOut) { intOut = intN; }
     function label(intX, stringName ?? "Guest", stringOut) { stringOut = stringName; }
     intA = 1; int?B;
-    intAChoose(-1, intD); intDPrint();
-    intAChoose(int?B, intD); intDPrint();
-    int?B = 6; intAChoose(int?B, intD); intDPrint();
-    intAChoose(intD); intDPrint();
-    intASafe(intD); intDPrint();
-    intALabel(stringD); stringDPrint();
+    intAChoose(-1, intD); print intD;
+    intAChoose(int?B, intD); print intD;
+    int?B = 6; intAChoose(int?B, intD); print intD;
+    intAChoose(intD); print intD;
+    intASafe(intD); print intD;
+    intALabel(stringD); print stringD;
  """, ""),
  "original bound": ("function copyValue(intX, intOut : <= intX ? 0) { intOut = intX; intX = 0; } "
-                    "intA = 5; intACopyValue(intD); intDPrint();", ""),
+                    "intA = 5; intACopyValue(intD); print intD;", ""),
  **{name: (f"function verify({arg}, {out}) {{ {body} }} intA = 0; intAVerify(intD);", "")
     for name, (arg, out, body, _) in FAILURES.items()},
  "explicit sentinel": ("function canAfford(intBalance: > 0 ?? -1) { ifThisEquals(-1, return 0); return 1; } "
                        "int?A = -1; int?ACanAfford(intD);", ""),
  "demo": ((here/"demo.nl").read_text(), "41\nhello\nquit\n"),
  "demo bad input": ((here/"demo.nl").read_text(), "abc\nquit\n"),
- "scopes": ('stringC; ifStringCEquals("") { intX = 1; intXPrint(); } intX = 2; intXPrint();', ""),
- "global": ('stringC; ifStringCEquals("") { globalIntAge = 7; } intAgePrint();', ""),
- "add in loop": ('listIntA(1,2); listIntAFor(listIntNAdd(this + 1)); listIntNPrint();', ""),
- "update": ('listIntA(1,2,3); listIntAForUpdate(intV => intV * 3); listIntAPrint(); listIntAMax(intM); intMPrint();', ""),
- "empty block": ('stringA; ifStringAEquals("") { } intB = 1; intBPrint();', ""),
+ "scopes": ('stringC; ifStringCEquals("") { intX = 1; print intX; } intX = 2; print intX;', ""),
+ "global": ('stringC; ifStringCEquals("") { globalIntAge = 7; } print intAge;', ""),
+ "add in loop": ('listIntA(1,2); listIntAFor(listIntNAdd(this + 1)); print listIntN;', ""),
+ "update": ('listIntA(1,2,3); listIntAForUpdate(intV => intV * 3); print listIntA; listIntAMax(intM); print intM;', ""),
+ "empty block": ('stringA; ifStringAEquals("") { } intB = 1; print intB;', ""),
  "function": ('function doubled(intN, intOut) { intOut = intN + intN; } '
               'function twice(listIntA, intX, listIntB) { intXDoubled(intY); listIntAEach(intI) { listIntBAdd(intI + intY); } listIntAAdd(9); } '
-              'listIntP(1,2); listIntPTwice(5, listIntQ); listIntQPrint(); listIntPPrint(); '
-              'intZ = 3; ifIntZUnder(4) { intZDoubled(intZ); } intZPrint();', ""),
+              'listIntP(1,2); listIntPTwice(5, listIntQ); print listIntQ; print listIntP; '
+              'intZ = 3; ifIntZUnder(4) { intZDoubled(intZ); } print intZ;', ""),
  "users": ((here/"users.nl").read_text().replace("target csharp, python;", ""), ""),
- "optional string": ('string?A; string?A = "hi"; ifString?AHasValue() { string?APrint(); }', ""),
+ "optional string": ('string?A; string?A = "hi"; ifString?AHasValue() { print string?A; }', ""),
  "model global and function": ('model pet { stringName; int?Legs; function rename(stringNew, petOut) { petOut = petSelf; petOut.stringName = stringNew; } } '
-              'petA; ifPetAEquals(petA) { globalPetB("Rex", 4); } petB.Rename("Max", petC); petCPrint(); petBPrint(); petAPrint();', ""),
+              'petA; ifPetAEquals(petA) { globalPetB("Rex", 4); } petB.Rename("Max", petC); print petC; print petB; print petA;', ""),
  **{f"if chain {n}": ((here/"conditions.nl").read_text().replace("target csharp, python;", ""), f"{n}\n")
     for n in ("41", "7", "3", "abc")},
- "mixed chain": ('intA = 1; stringB = "x"; ifIntAOver(5, thisPrint()); elseIfStringBEquals("x", this = "y"); else(stringBPrint()); stringBPrint();', ""),
- "recheck": ('int?N; stringA = "5"; stringAInt(int?N); ifInt?NHasValue() { int?NPrint(); stringAInt(int?N); ifInt?NHasValue() { int?NPrint(); } }', ""),
+ "mixed chain": ('intA = 1; stringB = "x"; ifIntAOver(5, print this); elseIfStringBEquals("x", this = "y"); else(print stringB); print stringB;', ""),
+ "recheck": ('int?N; stringA = "5"; stringAInt(int?N); ifInt?NHasValue() { print int?N; stringAInt(int?N); ifInt?NHasValue() { print int?N; } }', ""),
  "whole program": ((here/"program.nl").read_text().replace("target csharp, python;", ""), "41\nquit\n7\n"),
- "prompt from variable": ('stringQ = "Name? "; stringN; stringNRead(stringQ); stringNPrint();', "Ann\n"),
- "strings": ('stringA = "a\\b"; stringA = stringA + "é😀"; stringAPrint(); stringALength(intN); intNPrint();', ""),
+ "prompt from variable": ('stringQ = "Name? "; stringN; stringNRead(stringQ); print stringN;', "Ann\n"),
+ "strings": ('stringA = "a\\b"; stringA = stringA + "é😀"; print stringA; stringALength(intN); print intN;', ""),
 }
 with tempfile.TemporaryDirectory() as d:
     d = pathlib.Path(d); (d/"t.csproj").write_text(PROJ); failed = 0
@@ -279,45 +343,60 @@ with tempfile.TemporaryDirectory() as d:
                      for proc in (a, x, y))
         failed += not ok
         print("ok  " if ok else "FAIL", name, "" if ok else (a, x, y))
-    for name, src in {"missing": "intAPrint();", "null": "int?A; int?APrint();",
+    for name, src in {"missing": "print intA;", "null": "int?A; print int?A;",
                       "type": 'intA = "x";',
                       "global in function": "function f(intA, intB) { intB = globalIntG; }",
-                      "unknown field": 'model u { intA; } uX; uX.intBPrint();',
+                      "unknown field": 'model u { intA; } uX; print uX.intB;',
                       "unknown method": 'model u { intA; } uX; uX.Fly(uY);',
                       "wrong type": 'model u { intA; } uX("a");',
-                      "reassigned null": 'stringA = "5"; int?N; stringAInt(int?N); ifInt?NHasValue() { stringAInt(int?N); int?NPrint(); }',
-                      "null after inner if": 'stringA; int?N; stringAInt(int?N); ifInt?NHasValue() { ifStringAEquals("") { stringAInt(int?N); } int?NPrint(); }',
-                      "null in loop": 'stringA; int?N; listIntL(1); stringAInt(int?N); ifInt?NHasValue() { listIntLEach(intI) { int?NPrint(); stringAInt(int?N); } }',
-                      "model replaced": 'model u { string?E; } uA("x"); uB; ifUA.string?EHasValue() { uA = uB; uA.string?EPrint(); }',
+                      "reassigned null": 'stringA = "5"; int?N; stringAInt(int?N); ifInt?NHasValue() { stringAInt(int?N); print int?N; }',
+                      "null after inner if": 'stringA; int?N; stringAInt(int?N); ifInt?NHasValue() { ifStringAEquals("") { stringAInt(int?N); } print int?N; }',
+                      "null in loop": 'stringA; int?N; listIntL(1); stringAInt(int?N); ifInt?NHasValue() { listIntLEach(intI) { print int?N; stringAInt(int?N); } }',
+                      "model replaced": 'model u { string?E; } uA("x"); uB; ifUA.string?EHasValue() { uA = uB; print uA.string?E; }',
                       "bare condition": 'intA; intAOver(1) { }',
                       "lone else": 'else { }',
-                      "mixed forms": 'intA; ifIntAOver(1, thisPrint()); else { }',
-                      "unclear this": 'intA; intB; ifIntAOver(1, thisPrint()); elseIfIntBOver(1, thisPrint()); else(thisPrint());',
+                      "mixed forms": 'intA; ifIntAOver(1, print this); else { }',
+                      "unclear this": 'intA; intB; ifIntAOver(1, print this); elseIfIntBOver(1, print this); else(print this);',
                       "number as message": 'stringN; stringNRead(5);',
                       "loop with one value": "loop(5) { }",
                       "loop to end": "loop(1, end) { }",
                       "loop over text": 'loop(1, "a") { }',
                       "loop item type": "loop(1, 2, stringA) { }",
-                      "loop item after loop": "loop(1, 2, intI) { } intIPrint();",
-                      "loop print in function": "function f(intA, intB) { loop(1, 2) { thisPrint(); } }",
+                      "loop item after loop": "loop(1, 2, intI) { } print intI;",
+                      "loop print in function": "function f(intA, intB) { loop(1, 2) { print this; } }",
                       "loop as a type": "model loop { intA; }",
-                      "null in counted loop": 'stringA; int?N; stringAInt(int?N); ifInt?NHasValue() { loop(1, 2) { int?NPrint(); stringAInt(int?N); } }',
+                      "null in counted loop": 'stringA; int?N; stringAInt(int?N); ifInt?NHasValue() { loop(1, 2) { print int?N; stringAInt(int?N); } }',
                       "remainder by literal zero": "intA = 5 % 0;",
-                      "divide by literal zero": "intA = 5 / 0; intAPrint();",
-                      "divide step by zero": "intA = 5; intA(/0); intAPrint();",
-                      "divide text": 'stringA = "a" / "b"; stringAPrint();',
+                      "divide by literal zero": "intA = 5 / 0; print intA;",
+                      "divide step by zero": "intA = 5; intA(/0); print intA;",
+                      "divide text": 'stringA = "a" / "b"; print stringA;',
                       "remainder of text": 'stringA = "a" % "b";',
                       "change before set": "intTotl(+5);",
                       "change out of scope": "loop(1, 2) { intA = 1; } intA(+1);",
-                      "multiply nothing": "intA(*5); intAPrint();",
+                      "number in a text list": 'listStringA("a", 1); print listStringA;',
+                      "text in a number list": 'listIntA(1); listIntAAdd("a"); print listIntA;',
+                      "wrong model in a list": "model a { intX; } model b { intX; } bOne; listAAll(bOne); print listAAll;",
+                      "sum of text": 'listStringA("a"); listStringASum(intB); print intB;',
+                      "wrong item type": 'listStringA("a"); listStringAEach(intX) { print intX; }',
+                      "list of unknown type": "listThingA(); print listThingA;",
+                      "list of an interface": "interface api { function f(intX); } function g(listApiAll, intX) { intX = 1; }",
+                      "nullable list": "listString?A;",
+                      "list as a field": "model a { listStringB; }",
+                      "list as a type name": "model list { intX; }",
+                      "wrong lambda type": 'listStringA("a"); listStringAFor(stringX => 1, listStringB); print listStringB;',
+                      "wrong update type": 'listStringA("a"); listStringAFor(this = 1); print listStringA;',
+                      "mixed lists": 'listStringA("a"); listIntB = listStringA; print listIntB;',
+                      "start on this": "listIntA(1); listIntAFor(this(5)); print listIntA;",
+                      "Each on text": 'stringA = "a"; stringAEach() { }',
+                      "multiply nothing": "intA(*5); print intA;",
                       "change a field of nothing": "model u { intA; } uX.intA(+1);",
-                      "empty parentheses": "intA(); intAPrint();",
-                      "two starts": "intA(5, 6); intAPrint();",
-                      "start with text": 'intA("x"); intAPrint();',
-                      "number in text with =": 'intA = 1; stringB = "n" + intA; stringBPrint();',
-                      "list in text": 'listIntA(1); stringB("n", +listIntA); stringBPrint();',
-                      "nullable in text": 'int?A; stringB("n", +int?A); stringBPrint();',
-                      "text minus": 'stringA("x", -"x"); stringAPrint();',
+                      "empty parentheses": "intA(); print intA;",
+                      "two starts": "intA(5, 6); print intA;",
+                      "start with text": 'intA("x"); print intA;',
+                      "number in text with =": 'intA = 1; stringB = "n" + intA; print stringB;',
+                      "list in text": 'listIntA(1); stringB("n", +listIntA); print stringB;',
+                      "nullable in text": 'int?A; stringB("n", +int?A); print stringB;',
+                      "text minus": 'stringA("x", -"x"); print stringA;',
                       "Add on a number": "intA = 1; intAAdd(5);",
                       "dotted Add on a number": "intA = 1; intA.Add(5);",
                       "change to other type": 'intA = 1; intA(+"x");',
@@ -332,14 +411,14 @@ with tempfile.TemporaryDirectory() as d:
                       "steps without a test": "intA; ifIntA(%3) { }",
                       "steps before HasValue": "int?A; ifInt?A(%3)HasValue() { }",
                       "steps on a null": "int?A; ifInt?A(%3)Equals(0) { }",
-                      "steps one-line": "intA; ifIntA(%3)Equals(0, intAPrint());",
-                      "steps one-line else": "intA; ifIntA(%3)Equals(0) { } else(intAPrint());",
+                      "steps one-line": "intA; ifIntA(%3)Equals(0, print intA);",
+                      "steps one-line else": "intA; ifIntA(%3)Equals(0) { } else(print intA);",
                       "steps types": 'intA; ifIntA(%3)Equals("a") { }',
                       "steps on text": 'stringA; ifStringA(+"b")Over("a") { }',
                       "steps on unknown": "ifIntA(%3)Equals(0) { }",
                       "steps outside if": "intA; intA(%3)Equals(0) { }",
                       "calculation without a name": "intA; ifEquals(intA % 3, 0) { }",
-                      "print in function": "function f(intA, intB) { intAPrint(); }"}.items():
+                      "print in function": "function f(intA, intB) { print intA; }"}.items():
         (d/"t.nl").write_text("target csharp, python; " + src)
         c = sh([sys.executable, str(here/"compiler.py"), str(d/"t.nl")])
         failed += c.returncode == 0
@@ -371,17 +450,59 @@ with tempfile.TemporaryDirectory() as d:
             check("rejects " + label, False)
         except Exception as e:
             check("rejects " + label, type(e).__name__ == "LangError", e)
-    both("using", "using m; intA = 2; intAFour(intB); intBPrint();", "8\n")
-    both("from using", "from m using four; intA = 2; intAFour(intB); intBPrint();", "8\n")
-    both("as", "from m using twice as double; from lists using keepOver; intA = 2; intADouble(intB); intBPrint();", "4\n")
-    both("model import", 'from m using pet; petA("Rex"); petA.Hello(stringS); stringSPrint();', "Rex\n")
-    both("library", "using math; from os.path using basename as base; intA = math.factorial(5); intAPrint(); "
-         'stringB = base("x/y.txt"); stringBPrint();', "120\ny.txt\n")
+    for label, source, message in [
+        ("old print", "intA = 1; intAPrint();", "write print intA;"),
+        ("old dotted print", "listIntA(1); listIntA.Print();", "write print listIntA;"),
+        ("old this print", "loop(1, 2) { thisPrint(); }", "write print this;"),
+        ("print nothing", "print;", "print needs a value"),
+        ("print an assignment", "loop(1, 2) { print this = 1; }", "print shows one value"),
+        ("print as a value", "intA = print 5;", "statement of its own"),
+        ("print in a function", "function f(intA, intB) { intB = intA; print intB; }", "a function cannot print"),
+        ("print a missing name", "print intA;", "intA"),
+        ("print unchecked null", "int?A; print int?A;", "int?A"),
+        ("type called print", "model print { intA; }", "a type name must be"),
+        ("&&", "intA = 1; ifIntAOver(0) && intAUnder(3) { print intA; }", "write 'and' between two tests"),
+        ("||", "intA = 1; ifIntAOver(0) || intAUnder(3) { print intA; }", "write 'or' between two tests"),
+        ("mixed and with or", "intA = 1; ifIntAOver(0) and intAUnder(3) or intAEquals(9) { print intA; }", "do not mix 'and' with 'or'"),
+        ("capital after and", "loop(1, 2) { ifThisOver(0) and ThisUnder(3) { print this; } }", "write thisUnder after 'and'"),
+        ("if after and", "intA = 1; ifIntAOver(0) and ifIntAUnder(3) { print intA; }", "write intAUnder after 'and'"),
+        ("half a test", "intA = 1; ifIntAEquals(0) or 5 { print intA; }", "whole test"),
+        ("joined without a block", "intA = 1; ifIntAOver(0) and intAUnder(3, print this);", "wrong number of values"),
+        ("joined then a line", "intA = 1; ifIntAOver(0) and intAUnder(3); print intA;", "need a { } block"),
+        ("or proves nothing", "int?A; intB = 1; ifInt?AHasValue() or intBOver(0) { print int?A; }", "int?A"),
+        ("or right side unproven", "int?A; ifInt?AHasValue() or int?AOver(0) { print 1; }", "int?A"),
+        ("proof ends with the block", "int?A; ifInt?AHasValue() and int?AOver(0) { } print int?A;", "int?A"),
+        ("joined enum in a chain", "function f(intA, intB) { ifIntAOver(1) and intAUnder(5) { intB = 1; } }", "not every path"),
+        ("useless remainder", "loop(1, 3) { ifThis(%3, %5)Equals(0) { print this; } }", "%5 changes nothing after %3"),
+        ("mixed chain", "loop(1, 3) { ifThis(%3)Equals(0) { print 1; } else(print this); }", "write else { ... } here")]:
+        try:
+            compile_source(source, "python", d)
+            check("rejects " + label, False)
+        except LangError as e:
+            check("rejects " + label, message in str(e), e)
+    both("remainder of a remainder", "intA = 27; ifIntA(%10, %5)Equals(2) { print intA; }", "27\n")
+    both("block comments", "/* one\n two // x\n*/ intA /* in */ = 1 /**/ + 2; // y /* z\nprint intA; /* end */", "3\n")
+    both("comment marks in text", 'stringA = "/* a */ // b"; print stringA;', "/* a */ // b\n")
+    for label, source, line, column, message in [
+        ("open comment", "intA = 1;\n  /* oops\nprint intA;", 2, 3, "never closed"),
+        ("position after comment", "/* a\n b */ intA = $;", 2, 14, "unexpected character")]:
+        try:
+            compile_source(source, "python", d)
+            check(label, False)
+        except LangError as e:
+            place = e.diagnostic("t.nl")
+            check(label, (place["line"], place["column"]) == (line, column) and message in str(e), place)
+    both("using", "using m; intA = 2; intAFour(intB); print intB;", "8\n")
+    both("from using", "from m using four; intA = 2; intAFour(intB); print intB;", "8\n")
+    both("as", "from m using twice as double; from lists using keepOver; intA = 2; intADouble(intB); print intB;", "4\n")
+    both("model import", 'from m using pet; petA("Rex"); petA.Hello(stringS); print stringS;', "Rex\n")
+    both("library", "using math; from os.path using basename as base; intA = math.factorial(5); print intA; "
+         'stringB = base("x/y.txt"); print stringB;', "120\ny.txt\n")
     both("handler", "from functools using partial; globalIntCount = 0; handler onTick() { intCount(+1); } "
-         "pyTick = partial(onTick); pyTick(); pyTick(); intCountPrint();", "2\n")
+         "pyTick = partial(onTick); pyTick(); pyTick(); print intCount;", "2\n")
     rejects("circle", "using a;")
     rejects("duplicate enum branch", "enum a { One, Two } aX; ifAXEquals(a.One) {} elseIfAXEquals(a.One) {} else {}")
-    rejects("incomplete inline enum", "enum a { One, Two } aX; ifAXEquals(a.One, thisPrint());")
+    rejects("incomplete inline enum", "enum a { One, Two } aX; ifAXEquals(a.One, print this);")
     rejects("missing interface guard", "interface api { function f(intX : > 0, intY); } "
             "model item implements api { function f(intX, intY) {} }")
     planning = (here/"tutorial/planning.nl").read_text(encoding="utf-8")
@@ -423,8 +544,8 @@ with tempfile.TemporaryDirectory() as d:
     rejects("wrong return type", 'function check(intX) { return "yes"; }')
     rejects("unknown owner", "intMissing::intTotal(+1);")
     rejects("expired owner", "listIntA(1); listIntAEach(intI) {} intI::intN(+1);")
-    rejects("escaped value", "listIntA(1); listIntAEach(intI) { intI::intN(+1); } intNPrint();")
-    rejects("unchecked read", "listIntA(1); listIntAEach(intI) { ifIntIOver(2) { intI::intN(+1); } intNPrint(); }")
+    rejects("escaped value", "listIntA(1); listIntAEach(intI) { intI::intN(+1); } print intN;")
+    rejects("unchecked read", "listIntA(1); listIntAEach(intI) { ifIntIOver(2) { intI::intN(+1); } print intN; }")
     rejects("reserved parameter", "function f(intX, intY) { f::intY(+1); }")
     rejects("reserved item", "listIntA(1); listIntAEach(intI) { intI::intI(+1); }")
     rejects("cross function", "function f(intX, intY) {} function g(intX, intY) { f::intT(+1); }")
@@ -466,14 +587,14 @@ with tempfile.TemporaryDirectory() as d:
         (d/"t.nl").write_text(source)
         x = sh([sys.executable, str(here/"namelang.py"), str(d/"t.nl")])
         check("interpreter " + label, bool(x.returncode) == (problem is not None) and (problem or "") in x.stderr, x)
-    audits("misspelled assignment", "intTotal = 5; intTotl = 9; intTotalPrint();", "intTotl is set but never used; did you mean intTotal?")
+    audits("misspelled assignment", "intTotal = 5; intTotl = 9; print intTotal;", "intTotl is set but never used; did you mean intTotal?")
     audits("unused list", "listIntA(1);", "listIntA is set but never used")
-    audits("misspelled change", "intTotal = 5; intTotl(+9); intTotalPrint();", "intTotl is set but never used; did you mean intTotal?")
+    audits("misspelled change", "intTotal = 5; intTotl(+9); print intTotal;", "intTotl is set but never used; did you mean intTotal?")
     audits("result from pieces", "function f(intX, stringOut) { stringOut(+intX, +intX); }")
     audits("only changed", "intA = 1; intA(+2);", "intA is set but never used")
     audits("unused in function", "function f(intX, intOut) { intOut = 1; intB = 2; }", "intB is set but never used")
     audits("unused owned value", "loop(1, 2, intRow) { intRow::intTotl(+1); }", "intTotl is set but never used")
-    audits("used by a step", "intA = 1; intB = 2; intB(+intA); intBPrint();")
+    audits("used by a step", "intA = 1; intB = 2; intB(+intA); print intB;")
     audits("ignored answer and input", 'listIntA(1); listIntASum(intT); stringWaitRead("");')
     audits("empty function", "function f(intX, intOut) { }", "not every path sets intOut")
     audits("result on one path", "function f(intX, intOut) { ifThisOver(3) { intOut = 1; } }", "not every path sets intOut")

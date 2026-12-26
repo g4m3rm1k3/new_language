@@ -148,6 +148,6 @@ static class Rt
     public static int? ToInt(string text) =>
         System.Text.RegularExpressions.Regex.IsMatch(text.Trim(), @"^[+-]?[0-9]+\z")
         && int.TryParse(text.Trim(), out var n) ? n : null;
-    public static string Show(List<int> list) => "[" + string.Join(", ", list) + "]";
+    public static string Show<T>(List<T> list) => "[" + string.Join(", ", list) + "]";
     public static int Length(string s) => s.EnumerateRunes().Count();
 }

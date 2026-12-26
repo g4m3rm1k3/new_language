@@ -5,11 +5,13 @@ from pathlib import Path
 import subprocess
 import sys
 
-from namelang import LangError
+from core.source import LangError
 from winui import render
+import pathlib
+from typing import Any
 
 
-def generate(source, destination=None):
+def generate(source: pathlib.Path, destination: pathlib.Path | None = None) -> Any:
     name, files = render(source)
     folder = destination or source.parent / "bin" / "nl" / name
     marker = folder / ".nl-generated"
@@ -29,7 +31,7 @@ def generate(source, destination=None):
     return folder / (name + ".csproj")
 
 
-def main():
+def main() -> int:
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("command", choices=["check", "generate", "build", "run"])
     cli.add_argument("source", type=Path)

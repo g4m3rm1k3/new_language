@@ -65,7 +65,7 @@ In [example.nl](example.nl),
 
 ```nl
 operationKind = operation.Pocket;
-operationKindPrint();
+print operationKind;
 ```
 
 Try changing `Pocket` to `Drill` in the example. The totals for eight parts
@@ -115,7 +115,7 @@ Append these lines to `example.nl` and run it again.
 ```nl
 prototypeQuick;
 intPartsEstimate(operationKind, prototypeQuick, intTime);
-intTimePrint();       // 73
+print intTime;       // 73
 ```
 
 The existing estimator accepts the third plan unchanged. Change its method

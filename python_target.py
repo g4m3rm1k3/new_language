@@ -1,6 +1,10 @@
 """Writes Python. The rules are checked in compiler.py."""
 
-DEFAULT = {"int": "0", "string": '""', "listInt": "[]"}
+from typing import Any
+from core.values import is_list
+from core.types import Functions, Value
+
+DEFAULT = {"int": "0", "string": '""'}
 null = "None"
 
 HELPERS = '''import re
@@ -46,6 +50,10 @@ def from_library(value, kind):
     return value
 
 
+def show_list(items):
+    return "[" + ", ".join(map(str, items)) + "]"
+
+
 def indexes(count, bounds):
     start, end, step = bounds
     if count == 0:
@@ -58,38 +66,40 @@ def indexes(count, bounds):
     return result
 '''
 
-depth, close, pass_line = 1, [], ["pass"]
+depth, pass_line = 1, ["pass"]
+close: list[str] = []
 read_line = "read_line()"
 
 
-def cls(kind): return "M_" + kind
-def prop(key): return "f_" + key.replace("?", "OrNull")
-def field(name, key): return f"{name}.{prop(key)}"
-def declare(name, kind, nullable):
-    return f"{name} = {'None' if nullable else DEFAULT.get(kind, f'{cls(kind)}()')}"
+def cls(kind: str) -> str: return "M_" + kind
+def default(kind: str) -> str: return "[]" if is_list(kind) else DEFAULT.get(kind, f"{cls(kind)}()")
+def prop(key: str) -> str: return "f_" + key.replace("?", "OrNull")
+def field(name: str, key: str) -> str: return f"{name}.{prop(key)}"
+def declare(name: str, kind: str, nullable: bool) -> str:
+    return f"{name} = {'None' if nullable else default(kind)}"
 
 
-def create(model, values):
+def create(model: str, values: list[Any]) -> str:
     return f"{cls(model)}({', '.join(f'{prop(k)}={v}' for k, v in values)})"
 
 
-def enum_value(name, member):
+def enum_value(name: str, member: str) -> str:
     return f"{cls(name)}.{member}"
 
 
-def enum_type(name, members):
+def enum_type(name: str, members: tuple[str, ...]) -> list[str]:
     return ["from enum import Enum", f"class {cls(name)}(Enum):",
             *[f"    {m} = {i}" for i, m in enumerate(members)],
             "    def __str__(self): return self.name", ""]
 
 
-def interface(name, methods):
+def interface(name: str, methods: Any) -> list[str]:
     return ["from typing import Protocol", f"class {cls(name)}(Protocol):",
             *[f"    def {m}(self{''.join(', ' + p.key for p in ps[:-1])}): ..."
               for m, ps in methods.items()], ""]
 
 
-def model(name, fields, api, library):
+def model(name: str, fields: Any, api: Any, library: bool) -> list[str]:
     lines, shown = [], []
     for key, (default, _) in fields.items():
         kind = "int" if key.startswith("int") else "str"
@@ -104,51 +114,52 @@ def model(name, fields, api, library):
             lines.append(f"        return fn_{name}_{method}(replace(self){args})")
     return ["@dataclass", f"class {cls(name)}:", *lines, "",
             "    def __str__(self):", f'        return f"{title}({", ".join(shown)})"', "", ""]
-def prompt(code): return f'print({code}, end="", flush=True)'
-def handler(name): return f"def {name}(*_):"
-def shared(names): return "nonlocal " + ", ".join(names)
-def from_library(code, kind): return f"from_library({code}, {'int' if kind == 'int' else 'str'})"
-def declare_range(name): return f"{name}_range = (0, -1, 1)"
-def local(name, code): return f"{name} = {code}"
-def assign(name, code): return f"{name} = {code}"
-def initialize(name, kind):
-    return f"if {name} is None: {name} = {DEFAULT.get(kind, f'{cls(kind)}()')}"
-def append(name, code): return f"{name}.append({code})"
-def open(header): return [header]
-def if_(test): return f"if {test}:"
-def else_if(test): return f"elif {test}:"
+def prompt(code: str) -> str: return f'print({code}, end="", flush=True)'
+def handler(name: str) -> str: return f"def {name}(*_):"
+def shared(names: list[str]) -> str: return "nonlocal " + ", ".join(names)
+def from_library(code: str, kind: str) -> Value: return f"from_library({code}, {'int' if kind == 'int' else 'str'})"
+def declare_range(name: str) -> str: return f"{name}_range = (0, -1, 1)"
+def local(name: str, code: str) -> str: return f"{name} = {code}"
+def assign(name: str, code: str) -> str: return f"{name} = {code}"
+def initialize(name: str, kind: str) -> str:
+    return f"if {name} is None: {name} = {default(kind)}"
+def append(name: str, code: str) -> str: return f"{name}.append({code})"
+def open(header: str) -> list[str]: return [header]
+def if_(test: str) -> str: return f"if {test}:"
+def else_if(test: str) -> str: return f"elif {test}:"
 else_ = "else:"
-def until_header(n, count, test): return f"for tries{n} in range({count}):"
-def until_check(test): return [f"if {test}:", "    break"]
-def loop(i, items): return f"for {i} in indexes(len({items}), {items}_range):"
-def count(n, first, last): return f"for i{n} in range({first}, {last} + 1):"
-def count_item(n): return f"i{n}"
-def value(name, kind): return name
-def copy(code, kind): return f"list({code})" if kind == "listInt" else f"replace({code})"
-def list_of(items): return "[" + ", ".join(items) + "]"
-def math(op, a, b, kind):
+def until_header(n: str, count: str, test: str) -> str: return f"for tries{n} in range({count}):"
+def until_check(test: str) -> list[str]: return [f"if {test}:", "    break"]
+def loop(i: str, items: str) -> str: return f"for {i} in indexes(len({items}), {items}_range):"
+def count(n: str, first: str, last: str) -> str: return f"for i{n} in range({first}, {last} + 1):"
+def count_item(n: str) -> str: return f"i{n}"
+def value(name: str, kind: str) -> str: return name
+def copy(code: str, kind: str) -> str: return f"list({code})" if is_list(kind) else f"replace({code})"
+def list_of(items: str, kind: str) -> str: return "[" + ", ".join(items) + "]"
+def math(op: str, a: str, b: str, kind: str) -> str:
     if op in ("/", "%"):
         return f"{'divide' if op == '/' else 'remainder'}({a}, {b})"
     return f"i32({a} {op} {b})" if kind == "int" else f"({a} {op} {b})"
-def text(code): return f"str({code})"
-def has_value(name): return f"{name} is not None"
-def equals(a, b, kind): return f"{a} == {b}"
-def show(code, kind): return f"print({code})"
-def to_int(code): return f"to_int({code})"
-def or_(name, fallback): return f"({fallback} if {name} is None else {name})"
-def length(code, kind): return f"len({code})"
-def total(action, code): return f"i32(sum({code}))" if action == "Sum" else f"max({code})"
-def give_back(name): return f"return {name}"
-def contract_error(message): return f"raise ValueError({string(message)})"
-def any_failed(tests): return " or ".join(tests)
+def text(code: str) -> str: return f"str({code})"
+def has_value(name: str) -> str: return f"{name} is not None"
+def equals(a: str, b: str, kind: str) -> str: return f"{a} == {b}"
+def show(code: str, kind: str) -> str: return f"print(show_list({code}))" if is_list(kind) else f"print({code})"
+def to_int(code: str) -> str: return f"to_int({code})"
+def or_(name: str, fallback: str) -> str: return f"({fallback} if {name} is None else {name})"
+def length(code: str, kind: str) -> str: return f"len({code})"
+def total(action: str, code: str) -> str: return f"i32(sum({code}))" if action == "Sum" else f"max({code})"
+def give_back(name: str) -> str: return f"return {name}"
+def contract_error(message: str) -> str: return f"raise ValueError({string(message)})"
+def joined(word: str, tests: list[str]) -> str: return f" {word} ".join(tests)
+def any_failed(tests: list[str]) -> str: return " or ".join(tests)
 
 
-def function(name, params, result, lines):
+def function(name: str, params: list[tuple[str, str, bool]], result: Any, lines: list[str]) -> list[str]:
     return [f"def {name}({', '.join(p for p, _, _ in params)}):", *lines, ""]
-def string(text): return repr(text)
+def string(text: str) -> str: return repr(text)
 
 
-def wrap(lines, functions, types, libs):
+def wrap(lines: list[str], functions: Functions, types: list[str], libs: dict[str, Any]) -> str:
     imports = []
     for local, (module, member) in libs.items():
         if member:

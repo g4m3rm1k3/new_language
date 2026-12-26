@@ -7,6 +7,11 @@
       "match": "//.*$"
     },
     {
+      "name": "comment.block.nl",
+      "begin": "/\\*",
+      "end": "\\*/"
+    },
+    {
       "name": "string.quoted.double.nl",
       "match": "\"[^\"]*\""
     },
@@ -25,6 +30,11 @@
         {
           "name": "comment.line.double-slash.nl",
           "match": "//.*$"
+        },
+        {
+          "name": "comment.block.nl",
+          "begin": "/\\*",
+          "end": "\\*/"
         },
         {
           "name": "constant.other.enum.nl",
@@ -161,7 +171,7 @@
     },
     {
       "name": "invalid.illegal.nullable-list.nl",
-      "match": "\\b(?:listInt|globalListInt|(?:if|elseIf)ListInt)\\?\\w*"
+      "match": "\\b(?:list|globalList|(?:if|elseIf)List)[A-Z][a-z]*\\?\\w*"
     },
     {
       "match": "(?<=\\))\\s*(Equals|Over|Under)(?=\\s*\\()",
@@ -177,7 +187,7 @@
     },
     {
       "name": "keyword.control.nl",
-      "match": "\\b(?:untilMax|return|else|function|handler|model|enum|interface|implements|target|using|from|as)\\b"
+      "match": "\\b(?:untilMax|return|print|and|or|else|function|handler|model|enum|interface|implements|target|using|from|as)\\b"
     },
     {
       "name": "keyword.control.window.nl",
@@ -240,7 +250,7 @@
       }
     },
     {
-      "match": "\\b(if|elseIf)(List)(Int)([A-Z]\\w*?)(ForUpdate|HasValue|Equals|Length|Print|Read|Each|For|Int|Add|Sum|Max|Or)?(?!\\w)",
+      "match": "\\b(if|elseIf)(List)(Int|String)([A-Z]\\w*?)(ForUpdate|HasValue|Equals|Length|Read|Each|For|Int|Add|Sum|Max|Or)?(?!\\w)",
       "captures": {
         "1": {
           "name": "keyword.control.nl"
@@ -260,7 +270,27 @@
       }
     },
     {
-      "match": "\\b(if|elseIf)(Int)(\\?)([A-Z]\\w*?)(ForUpdate|HasValue|Equals|Length|Print|Under|Read|Over|Each|For|Int|Add|Sum|Max|Or|String(?=\\())?(?!\\w)",
+      "match": "\\b(if|elseIf)(List)([A-Z][a-z]*)([A-Z]\\w*?)(ForUpdate|HasValue|Equals|Length|Read|Each|For|Int|Add|Sum|Max|Or)?(?!\\w)",
+      "captures": {
+        "1": {
+          "name": "keyword.control.nl"
+        },
+        "2": {
+          "name": "storage.type.container.nl"
+        },
+        "3": {
+          "name": "storage.type.user.nl"
+        },
+        "4": {
+          "name": "variable.other.nl"
+        },
+        "5": {
+          "name": "entity.name.function.action.nl"
+        }
+      }
+    },
+    {
+      "match": "\\b(if|elseIf)(Int)(\\?)([A-Z]\\w*?)(ForUpdate|HasValue|Equals|Length|Under|Read|Over|Each|For|Int|Add|Sum|Max|Or|String(?=\\())?(?!\\w)",
       "captures": {
         "1": {
           "name": "keyword.control.nl"
@@ -280,7 +310,7 @@
       }
     },
     {
-      "match": "\\b(if|elseIf)(String)(\\?)([A-Z]\\w*?)(ForUpdate|HasValue|Equals|Length|Print|Read|Each|For|Int|Add|Sum|Max|Or)?(?!\\w)",
+      "match": "\\b(if|elseIf)(String)(\\?)([A-Z]\\w*?)(ForUpdate|HasValue|Equals|Length|Read|Each|For|Int|Add|Sum|Max|Or)?(?!\\w)",
       "captures": {
         "1": {
           "name": "keyword.control.nl"
@@ -300,7 +330,7 @@
       }
     },
     {
-      "match": "\\b(if|elseIf)(Int)([A-Z]\\w*?)(ForUpdate|HasValue|Equals|Length|Print|Under|Read|Over|Each|For|Int|Add|Sum|Max|Or|String(?=\\())?(?!\\w)",
+      "match": "\\b(if|elseIf)(Int)([A-Z]\\w*?)(ForUpdate|HasValue|Equals|Length|Under|Read|Over|Each|For|Int|Add|Sum|Max|Or|String(?=\\())?(?!\\w)",
       "captures": {
         "1": {
           "name": "keyword.control.nl"
@@ -317,7 +347,7 @@
       }
     },
     {
-      "match": "\\b(if|elseIf)(String)([A-Z]\\w*?)(ForUpdate|HasValue|Equals|Length|Print|Read|Each|For|Int|Add|Sum|Max|Or)?(?!\\w)",
+      "match": "\\b(if|elseIf)(String)([A-Z]\\w*?)(ForUpdate|HasValue|Equals|Length|Read|Each|For|Int|Add|Sum|Max|Or)?(?!\\w)",
       "captures": {
         "1": {
           "name": "keyword.control.nl"
@@ -334,7 +364,7 @@
       }
     },
     {
-      "match": "\\b(if|elseIf)([A-Z][a-z]*)([A-Z]\\w*?)(ForUpdate|HasValue|Equals|Length|Print|Read|Each|For|Int|Add|Sum|Max|Or|String(?=\\())?(?!\\w)",
+      "match": "\\b(if|elseIf)([A-Z][a-z]*)([A-Z]\\w*?)(ForUpdate|HasValue|Equals|Length|Read|Each|For|Int|Add|Sum|Max|Or|String(?=\\())?(?!\\w)",
       "captures": {
         "1": {
           "name": "keyword.control.nl"
@@ -351,7 +381,7 @@
       }
     },
     {
-      "match": "\\b(global)(List)(Int)([A-Z]\\w*?)(ForUpdate|HasValue|Equals|Length|Print|Read|Each|For|Int|Add|Sum|Max|Or)?(?!\\w)",
+      "match": "\\b(global)(List)(Int|String)([A-Z]\\w*?)(ForUpdate|HasValue|Equals|Length|Read|Each|For|Int|Add|Sum|Max|Or)?(?!\\w)",
       "captures": {
         "1": {
           "name": "storage.modifier.global.nl"
@@ -371,7 +401,27 @@
       }
     },
     {
-      "match": "\\b(global)(Int)(\\?)([A-Z]\\w*?)(ForUpdate|HasValue|Equals|Length|Print|Under|Read|Over|Each|For|Int|Add|Sum|Max|Or|String(?=\\())?(?!\\w)",
+      "match": "\\b(global)(List)([A-Z][a-z]*)([A-Z]\\w*?)(ForUpdate|HasValue|Equals|Length|Read|Each|For|Int|Add|Sum|Max|Or)?(?!\\w)",
+      "captures": {
+        "1": {
+          "name": "storage.modifier.global.nl"
+        },
+        "2": {
+          "name": "storage.type.container.nl"
+        },
+        "3": {
+          "name": "storage.type.user.nl"
+        },
+        "4": {
+          "name": "variable.other.nl"
+        },
+        "5": {
+          "name": "entity.name.function.action.nl"
+        }
+      }
+    },
+    {
+      "match": "\\b(global)(Int)(\\?)([A-Z]\\w*?)(ForUpdate|HasValue|Equals|Length|Under|Read|Over|Each|For|Int|Add|Sum|Max|Or|String(?=\\())?(?!\\w)",
       "captures": {
         "1": {
           "name": "storage.modifier.global.nl"
@@ -391,7 +441,7 @@
       }
     },
     {
-      "match": "\\b(global)(String)(\\?)([A-Z]\\w*?)(ForUpdate|HasValue|Equals|Length|Print|Read|Each|For|Int|Add|Sum|Max|Or)?(?!\\w)",
+      "match": "\\b(global)(String)(\\?)([A-Z]\\w*?)(ForUpdate|HasValue|Equals|Length|Read|Each|For|Int|Add|Sum|Max|Or)?(?!\\w)",
       "captures": {
         "1": {
           "name": "storage.modifier.global.nl"
@@ -411,7 +461,7 @@
       }
     },
     {
-      "match": "\\b(global)(Int)([A-Z]\\w*?)(ForUpdate|HasValue|Equals|Length|Print|Under|Read|Over|Each|For|Int|Add|Sum|Max|Or|String(?=\\())?(?!\\w)",
+      "match": "\\b(global)(Int)([A-Z]\\w*?)(ForUpdate|HasValue|Equals|Length|Under|Read|Over|Each|For|Int|Add|Sum|Max|Or|String(?=\\())?(?!\\w)",
       "captures": {
         "1": {
           "name": "storage.modifier.global.nl"
@@ -428,7 +478,7 @@
       }
     },
     {
-      "match": "\\b(global)(String)([A-Z]\\w*?)(ForUpdate|HasValue|Equals|Length|Print|Read|Each|For|Int|Add|Sum|Max|Or)?(?!\\w)",
+      "match": "\\b(global)(String)([A-Z]\\w*?)(ForUpdate|HasValue|Equals|Length|Read|Each|For|Int|Add|Sum|Max|Or)?(?!\\w)",
       "captures": {
         "1": {
           "name": "storage.modifier.global.nl"
@@ -445,7 +495,7 @@
       }
     },
     {
-      "match": "\\b(global)([A-Z][a-z]*)([A-Z]\\w*?)(ForUpdate|HasValue|Equals|Length|Print|Read|Each|For|Int|Add|Sum|Max|Or|String(?=\\())?(?!\\w)",
+      "match": "\\b(global)([A-Z][a-z]*)([A-Z]\\w*?)(ForUpdate|HasValue|Equals|Length|Read|Each|For|Int|Add|Sum|Max|Or|String(?=\\())?(?!\\w)",
       "captures": {
         "1": {
           "name": "storage.modifier.global.nl"
@@ -462,7 +512,7 @@
       }
     },
     {
-      "match": "\\b()(list)(Int)([A-Z]\\w*?)(ForUpdate|HasValue|Equals|Length|Print|Read|Each|For|Int|Add|Sum|Max|Or)?(?!\\w)",
+      "match": "\\b()(list)(Int|String)([A-Z]\\w*?)(ForUpdate|HasValue|Equals|Length|Read|Each|For|Int|Add|Sum|Max|Or)?(?!\\w)",
       "captures": {
         "2": {
           "name": "storage.type.container.nl"
@@ -479,7 +529,24 @@
       }
     },
     {
-      "match": "\\b()(int)(\\?)([A-Z]\\w*?)(ForUpdate|HasValue|Equals|Length|Print|Under|Read|Over|Each|For|Int|Add|Sum|Max|Or|String(?=\\())?(?!\\w)",
+      "match": "\\b()(list)([A-Z][a-z]*)([A-Z]\\w*?)(ForUpdate|HasValue|Equals|Length|Read|Each|For|Int|Add|Sum|Max|Or)?(?!\\w)",
+      "captures": {
+        "2": {
+          "name": "storage.type.container.nl"
+        },
+        "3": {
+          "name": "storage.type.user.nl"
+        },
+        "4": {
+          "name": "variable.other.nl"
+        },
+        "5": {
+          "name": "entity.name.function.action.nl"
+        }
+      }
+    },
+    {
+      "match": "\\b()(int)(\\?)([A-Z]\\w*?)(ForUpdate|HasValue|Equals|Length|Under|Read|Over|Each|For|Int|Add|Sum|Max|Or|String(?=\\())?(?!\\w)",
       "captures": {
         "2": {
           "name": "storage.type.primitive.nl"
@@ -496,7 +563,7 @@
       }
     },
     {
-      "match": "\\b()(string)(\\?)([A-Z]\\w*?)(ForUpdate|HasValue|Equals|Length|Print|Read|Each|For|Int|Add|Sum|Max|Or)?(?!\\w)",
+      "match": "\\b()(string)(\\?)([A-Z]\\w*?)(ForUpdate|HasValue|Equals|Length|Read|Each|For|Int|Add|Sum|Max|Or)?(?!\\w)",
       "captures": {
         "2": {
           "name": "storage.type.primitive.nl"
@@ -513,7 +580,7 @@
       }
     },
     {
-      "match": "\\b()(int)([A-Z]\\w*?)(ForUpdate|HasValue|Equals|Length|Print|Under|Read|Over|Each|For|Int|Add|Sum|Max|Or|String(?=\\())?(?!\\w)",
+      "match": "\\b()(int)([A-Z]\\w*?)(ForUpdate|HasValue|Equals|Length|Under|Read|Over|Each|For|Int|Add|Sum|Max|Or|String(?=\\())?(?!\\w)",
       "captures": {
         "2": {
           "name": "storage.type.primitive.nl"
@@ -527,7 +594,7 @@
       }
     },
     {
-      "match": "\\b()(string)([A-Z]\\w*?)(ForUpdate|HasValue|Equals|Length|Print|Read|Each|For|Int|Add|Sum|Max|Or)?(?!\\w)",
+      "match": "\\b()(string)([A-Z]\\w*?)(ForUpdate|HasValue|Equals|Length|Read|Each|For|Int|Add|Sum|Max|Or)?(?!\\w)",
       "captures": {
         "2": {
           "name": "storage.type.primitive.nl"
@@ -541,7 +608,7 @@
       }
     },
     {
-      "match": "\\b()([a-z]+)([A-Z]\\w*?)(ForUpdate|HasValue|Equals|Length|Print|Read|Each|For|Int|Add|Sum|Max|Or|String(?=\\())?(?!\\w)",
+      "match": "\\b()([a-z]+)([A-Z]\\w*?)(ForUpdate|HasValue|Equals|Length|Read|Each|For|Int|Add|Sum|Max|Or|String(?=\\())?(?!\\w)",
       "captures": {
         "2": {
           "name": "storage.type.user.nl"

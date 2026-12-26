@@ -1,0 +1,117 @@
+"""Splitting a name such as listIntPricesSum into type, variable and action."""
+import re
+from collections.abc import Container, Iterable, Sequence
+from typing import Any
+
+from core.source import LangError
+from core.values import element, EnumDef, EnumValue, holds, Interface, is_list, Record
+from core.types import Models, Value
+
+
+# Order is irrelevant. Reject competing suffixes instead of guessing.
+ACTIONS = ["ForUpdate", "HasValue", "Equals", "Length", "Under",
+           "Read", "Over", "Each", "For", "Int", "Add", "Sum", "Max", "Or"]
+BLOCK_ACTIONS = ("Equals", "HasValue", "Over", "Under", "Each")
+BUILTIN_TYPES = ("string", "int")
+# comparison -> how many values it takes
+CONDITIONS = {"Equals": 1, "Over": 1, "Under": 1, "HasValue": 0}
+
+
+def name_pattern(models: Iterable[str] = ()) -> re.Pattern[str]:
+    plain = (*BUILTIN_TYPES, *models)
+    types = "|".join(f"[{t[0].upper()}{t[0]}]{t[1:]}"
+                     for t in (*(f"list{p[0].upper()}{p[1:]}" for p in plain), *plain))
+    return re.compile(rf"^(global(?=[A-Z]))?({types})(\??)([A-Z]\w*)$")
+
+
+class Ref:
+    """A name split into scope, type, variable and action."""
+    action: Any                     # None for a plain variable
+    fields: Any                     # set for enum, model and interface variables
+    field: str | None
+    checks: tuple[Any, ...] = ()    # the contract's Checks
+    invalid_default: Value = None
+    argument_default: Value = None
+    lazy = False
+    lazy_field = False
+    loop_item = False
+    owner: str | None = None
+
+    def __init__(self, word: str, line: int, actions: Sequence[str] = ACTIONS,
+                 models: Models | None = None, functions: Container[str] = ()) -> None:
+        models = models or {}
+        word, dot, member = word.partition(".")
+        m = name_pattern(models).match(word)
+        if not m:
+            raise LangError(f"line {line}: '{word}' needs a type and a Capitalized name")
+        scope, self.type, q, rest = m.groups()
+        # globalIntAge declares intAge; a type is capitalized only after global.
+        if bool(scope) != self.type[0].isupper():
+            raise LangError(f"line {line}: bad type in '{word}'")
+        self.type = self.type[0].lower() + self.type[1:]
+        self.glob, self.nullable, self.action = bool(scope), bool(q), None
+        if dot and (self.type in BUILTIN_TYPES or is_list(self.type)) and member in actions:
+            self.action = member
+            dot = ""
+        else:
+            candidates = [a for a in actions if rest.endswith(a) and len(rest) > len(a)]
+            # Over/Under require an integer. A list's KeepOver cannot mean Keep.Over.
+            if self.type != "int" and len(candidates) > 1:
+                candidates = [a for a in candidates if a not in ("Over", "Under")]
+            if len(candidates) > 1:
+                choices = " or ".join(f"{word[:-len(a)]}(+...)" if a == "Add" and not is_list(self.type)
+                                      else f"{word[:-len(a)]}.{a}" for a in sorted(candidates))
+                raise LangError(f"line {line}: NL101 ambiguous name '{word}': {choices}",
+                                code="NL101", token=line)
+            if candidates:
+                self.action = candidates[0]
+                rest = rest[:-len(self.action)]
+        if self.nullable and is_list(self.type):
+            raise LangError(f"line {line}: lists cannot be nullable")
+        if is_list(self.type) and isinstance(models.get(element(self.type)), Interface):
+            raise LangError(f"line {line}: a list holds one concrete type, not an interface")
+        self.key = self.type + q + rest
+        self.line = line
+        self.field = None
+        self.base_type, self.base_nullable = self.type, self.nullable
+        self.fields = models.get(self.type)         # set for model variables
+        if self.fields is not None and self.nullable:
+            raise LangError(f"line {line}: a model cannot be nullable")
+        if dot:
+            self.member(member, actions, models, functions)
+        self.path = self.key + (f".{self.field}" if self.field else "")
+
+    def member(self, member: str, actions: Sequence[str], models: Models, functions: Container[str]) -> None:
+        """The part after the dot: a field (with any action) or a method."""
+        line = self.line
+        if self.fields is None or isinstance(self.fields, EnumDef) or self.action:
+            raise LangError(f"line {line}: only a model variable can be followed by '.'")
+        method = f"{self.type}.{member[:1].upper()}{member[1:]}"
+        if method in functions:
+            self.action = method
+            return
+        if isinstance(self.fields, Interface):
+            raise LangError(f"line {line}: unknown interface method {member}")
+        if not name_pattern().match(member):
+            raise LangError(f"line {line}: {self.type} has no field or method '{member}'")
+        inner = Ref(member, line, actions)
+        if inner.glob or inner.key not in self.fields and not inner.action:
+            raise LangError(f"line {line}: {self.type} has no field or method '{member}'")
+        if inner.key not in self.fields:
+            raise LangError(f"line {line}: {self.type} has no field '{inner.key}'")
+        self.field, self.action = inner.key, inner.action
+        self.type, self.nullable = inner.type, inner.nullable
+
+    def base_default(self) -> Value:
+        if isinstance(self.fields, EnumDef):
+            return EnumValue(self.type, self.fields.members[0])
+        if isinstance(self.fields, Interface):
+            raise LangError(f"line {self.line}: interfaces are input parameters only")
+        if self.fields is not None:
+            return Record(self.base_type, {k: f[0] for k, f in self.fields.items()})
+        if self.base_nullable:
+            return None
+        return [] if is_list(self.base_type) else {"int": 0, "string": ""}[self.base_type]
+
+    def default(self) -> Value:
+        return self.base_default()

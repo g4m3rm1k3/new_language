@@ -7,21 +7,21 @@ stringTextInt(int?Number);
 intUserInput;
 int?NumberOr(0, intUserInput);
 
-ifIntUserInputOver(10, thisPrint());
+ifIntUserInputOver(10, print this);
 elseIfIntUserInputOver(5, this = this + 1);
-else(thisPrint());
-intUserInputPrint();
+else(print this);
+print intUserInput;
 
 // Block form
 ifIntUserInputOver(10) {
     stringSize = "big";
-    stringSizePrint();
+    print stringSize;
 }
 elseIfIntUserInputOver(5) {
     stringSize = "medium";
-    stringSizePrint();
+    print stringSize;
 }
 else {
     stringSize = "small";
-    stringSizePrint();
+    print stringSize;
 }
