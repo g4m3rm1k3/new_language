@@ -11,7 +11,7 @@ public sealed partial class MainWindow : Window
     {
         InitializeComponent();
         AppWindow.Resize(new SizeInt32(760, 700));
-        Operation.ItemsSource = Enum.GetNames<Operation>();
+        Operation.ItemsSource = Enum.GetNames<global::Operation>();
         Operation.SelectionChanged += (_, _) => Refresh();
         // NumberBox updates Text after raising ValueChanged on a spin.
         Parts.ValueChanged += (_, _) => DispatcherQueue.TryEnqueue(Refresh);
@@ -21,7 +21,7 @@ public sealed partial class MainWindow : Window
 
     private void Reset(object sender, RoutedEventArgs args)
     {
-        Operation.SelectedItem = nameof(Operation.Pocket);
+        Operation.SelectedItem = nameof(global::Operation.Pocket);
         Parts.Value = 8;
         Parts.Text = "8";
         Refresh();
@@ -37,9 +37,9 @@ public sealed partial class MainWindow : Window
         }
         try
         {
-            Operation kind = Enum.Parse<Operation>(selection);
-            int single = NameLangApi.fn_Estimate(count, kind, new Single());
-            int fixture = NameLangApi.fn_Estimate(count, kind, new Fixture());
+            global::Operation kind = Enum.Parse<global::Operation>(selection);
+            int single = NameLangApi.fn_Estimate(count, kind, new global::Single());
+            int fixture = NameLangApi.fn_Estimate(count, kind, new global::Fixture());
             Error.Visibility = Visibility.Collapsed;
             Results.Visibility = Visibility.Visible;
             int saving = Math.Abs(single - fixture);
