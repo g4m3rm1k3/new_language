@@ -10,10 +10,11 @@ Colours each part of a name separately, in `.nl` files:
 | Variable | `Prices` |
 | Nullable variable | `?Age` in `int?Age` (orange, italic) |
 | Action | `Add`, `Each`, or your own function: `Estimate` in `intPartsEstimate(...)` |
+| A model's own function | `older` in `petRex.older(2)` |
 
 Tests are split the same way: `intPriceOver` is `int`, `Price`, `Over`.
 
-From this directory, run `code --install-extension nl-syntax-0.18.0.vsix`, then
+From this directory, run `code --install-extension nl-syntax-0.19.0.vsix`, then
 reload VS Code.
 
 ## Choosing names instead of typing them

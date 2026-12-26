@@ -142,7 +142,7 @@ function definitions(source, read, loading = []) {
     for (const f of body.matchAll(/\bfunction\s+(\w+)\s*\(/g)) {
       const { params } = readFunction(f, open + 1);
       const result = params.at(-1)?.type ?? "int";
-      model.methods[capital(f[1])] = { inputs: params.slice(0, -1), type: result, out: params.at(-1)?.name };
+      model.methods[f[1]] = { inputs: params.slice(0, -1), type: result, out: params.at(-1)?.name };
       const block = body.indexOf("{", f.index), stop = body.indexOf(";", f.index);
       const last = block >= 0 && (stop < 0 || block < stop) ? closing(body, block) : stop < 0 ? body.length : stop;
       flat = flat.slice(0, f.index) + " ".repeat(Math.max(0, last + 1 - f.index)) + flat.slice(last + 1);
@@ -234,6 +234,9 @@ function place(code, offset) {
   let lead = before.slice(0, start), path = null, chain = null;
   const dotted = /(?<![\w?.])([A-Za-z][\w?]*(?:\.[\w?]+)*)\.$/.exec(lead);
   if (dotted) { path = dotted[1]; lead = lead.slice(0, dotted.index); }
+  const own = !dotted && /\)\.$/.test(lead); // .label after an answer
+  if (own) lead = lead.slice(0, -1);
+  if (dotted) { /* the path is known */ }
   else if (/\.$/.test(lead)) return null;
   else if (/\)$/.test(lead)) {
     chain = lead.length - 1;
@@ -257,7 +260,7 @@ function place(code, offset) {
   const trimmed = lead.trimEnd();
   const statement = !bracket && (!trimmed || /[;{}]$/.test(trimmed));
   const line = lead.slice(Math.max(lead.lastIndexOf(";"), lead.lastIndexOf("{"), lead.lastIndexOf("}")) + 1);
-  return { word, start, path, chain, lead, open, bracket, head, args, statement, line, opens };
+  return { word, start, path, chain, own, lead, open, bracket, head, args, statement, line, opens };
 }
 
 /** What to offer at `offset`: { start, items }. `auto` is the character that opened the list. */
@@ -363,8 +366,7 @@ function suggest(source, offset, read = () => "", auto = "") {
         { ...more, again: defs.enums[on.type] && how.in?.includes("value") });
     };
     const checked = !on.empty || code.slice(0, offset).includes(`${on.name}HasValue`);
-    const yours = [...Object.entries(defs.functions).filter(([, f]) => f.on === on.type && (f.empty || checked)),
-      ...(at.chain !== null ? Object.entries(defs.models[on.type]?.methods ?? {}) : [])];
+    const yours = Object.entries(defs.functions).filter(([, f]) => f.on === on.type && (f.empty || checked));
     for (const [name, f] of yours)
       add(name, { use: "answer", type: () => f.type, in: f.inputs.map(p => p.name), out: f.out ?? "intResult",
         doc: `Your function ${small(name)}.` }, 1);
@@ -403,12 +405,7 @@ function suggest(source, offset, read = () => "", auto = "") {
     const on = typeOf(at.path);
     if (!on || !defs.models[on.type]) return none;
     offerNames(defs.models[on.type].fields, "", 0);
-    const methods = Object.entries(defs.models[on.type].methods);
-    for (const [name, f] of methods.filter(([n]) => fits(n))) {
-      const inputs = f.inputs.map(p => p.name).concat(at.statement ? [f.out ?? "intResult"] : []);
-      offer(name, `${name}(${inputs.map((p, i) => `\${${i + 1}:${p}}`).join(", ")})${at.statement ? stop : ""}`, f.type, 400,
-        { kind: "action", doc: `A function of ${on.type}.` });
-    }
+    offerOwn(Object.entries(defs.models[on.type].methods).filter(([name]) => fits(name)), "", on.type, 400);
     return { start: at.start, items };
   }
 
@@ -429,7 +426,7 @@ function suggest(source, offset, read = () => "", auto = "") {
     }
     let on = null;
     for (const { head, args } of calls) {
-      const from = on ? { ...on, action: head } : base(head)
+      const from = on ? { ...on, action: head.replace(/^\./, "") } : base(head)
         ?? (/\./.test(head) && typeOf(head.slice(0, head.lastIndexOf("."))) && { ...typeOf(head.slice(0, head.lastIndexOf("."))), action: head.split(".").at(-1) });
       if (!from) return none;
       if (!from.action) { on = /^\s*[-+*\/%]/.test(args) ? { ...from, steps: true } : null; if (!on) return none; continue; }
@@ -441,7 +438,11 @@ function suggest(source, offset, read = () => "", auto = "") {
     if (on.steps) { // steps can only be followed by a test
       for (const test of isTest ? ["Equals", "Over", "Under"] : [])
         if (fits(test) && ACTIONS[test].on(on.type)) offer(test, `${test}(\${1:0})`, "test", 0, { kind: "action", ...ACTIONS[test], in: undefined });
-    } else act("", on, at.word, 0);
+    } else {
+      const methods = Object.entries(defs.models[on.type]?.methods ?? {}).filter(([name]) => fits(name));
+      if (at.own || !typed) offerOwn(methods, at.own ? "" : ".", on.type, 0);
+      if (!at.own && !defs.models[on.type]) act("", on, at.word, 0);
+    }
     return { start: at.start, items };
   }
 
@@ -474,6 +475,7 @@ function suggest(source, offset, read = () => "", auto = "") {
         offer(`${one} => ...`, `${one} => \${1:printLine} ${one}`, "name the item and use it", 2, { kind: "word" });
       const add = (name, f) => fits(name) && offer(name, `${name}${f.inputs.length ? `(${f.inputs.map((p, i) => `\${${i + 1}:${p.name}}`).join(", ")})` : ""}, \${${f.inputs.length + 1}:printLine}`,
         `${f.type} from every item`, 3, { kind: "action" });
+      for (const [name, f] of Object.entries(defs.models[item]?.methods ?? {})) add(name, f);
       for (const [name, f] of Object.entries(defs.functions)) if (f.on === item) add(name, f);
       for (const [name, a] of Object.entries(ACTIONS)) if (a.use === "answer" && !a.in && a.on(item, false)) add(name, { inputs: [], type: a.type(item) });
     }
@@ -512,6 +514,16 @@ function suggest(source, offset, read = () => "", auto = "") {
   if (at.statement || lastPlace || at.bracket && at.head === "loop" && parts(at.args + "x").length === 3)
     offerNew(false, at.statement ? null : lastPlace ? answerType() : ["int"]);
   return { start: at.start, items };
+
+  /** Offer a model's own functions, which follow a dot. */
+  function offerOwn(methods, dot, type, rank) {
+    for (const [name, f] of methods) {
+      if (isSet) continue;
+      const inputs = f.inputs.map(p => p.name).concat(at.statement ? [f.out ?? "intResult"] : []);
+      offer(dot + name, `${dot}${name}(${inputs.map((p, i) => `\${${i + 1}:${p}}`).join(", ")})${at.statement ? stop : ""}`, f.type, rank,
+        { kind: "action", doc: `A function of ${type}.` });
+    }
+  }
 
   /** The types an answer can have, from the action that gives it. */
   function answerType() {

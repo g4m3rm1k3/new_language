@@ -5,7 +5,7 @@ function price(intEach, intCount : > 0 ?? 2, intOut) { intOut = intEach * intCou
 model point { doubleX; doubleY;
   function to(pointOther, pointOut) { pointOut(pointOther.doubleX - self.doubleX, pointOther.doubleY - self.doubleY); }
   function size(doubleOut) { doubleSquares = self.doubleX * self.doubleX + self.doubleY * self.doubleY; doubleSquaresSqrt(doubleOut); }
-  function gap(pointOther, doubleOut) { self.To(pointOther)Size(doubleOut); } }
+  function gap(pointOther, doubleOut) { self.to(pointOther).size(doubleOut); } }
 intWallet = 100;
 printLine intWalletWithdraw(30);
 printLine intWalletWithdraw(30)Withdraw(20);
@@ -20,9 +20,9 @@ if(intWalletWithdraw(30)Over(20) and intWalletWithdraw(30)Equals(30)) { printLin
 if(intWalletIsLarge()) { printLine "large"; } elseIf(intWalletWithdraw(1)Under(9)) { printLine "no"; } else { printLine "?"; }
 intWalletWithdraw(10)IsLarge(boolBig); printLine boolBig;
 pointA(0, 0); pointB(3, 4);
-printLine pointA.To(pointB)Size(); printLine pointA.Gap(pointB); printLine pointA.To(pointB);
-if(pointA.To(pointB)Size()Near(5, 0.001)) { printLine "five"; }
-doubleHalf = pointA.Gap(pointB) / 2; printLine doubleHalf; doubleHalfRound(intR); printLine intR;
+printLine pointA.to(pointB).size(); printLine pointA.gap(pointB); printLine pointA.to(pointB);
+if(pointA.to(pointB).size()Near(5, 0.001)) { printLine "five"; }
+doubleHalf = pointA.gap(pointB) / 2; printLine doubleHalf; doubleHalfRound(intR); printLine intR;
 printLine doubleHalfFloor()Withdraw(1); doubleHalfFloor()DivMod(2, intQ, intM); printLine intQ + intM;
 listIntL(5, 6, 7); printLine listIntLSum() + listIntLLength(); listIntLEach(intV => intVWithdraw(1), listIntM); printLine listIntM;
 listIntLEach() { thisWithdraw(2, this); print this; } printLine;
@@ -30,4 +30,4 @@ int?N; printLine int?NOr(3) * 2; stringT = "abc"; printLine stringTLength(); int
 if(intA2Over(1)) { intA2Withdraw(1, this); } printLine intA2;
 listIntLEach(intP => intWalletWithdraw(intP, intW2 => print intW2)); printLine;
 listIntLEach(intP => intWalletWithdraw(intP, intW2 => printLine intW2));
-stringS("left: ", +intWalletWithdraw(10)); printLine stringS; pointB.doubleX(+pointA.Gap(pointB)); pointB.doubleXSqrt(this); printLine pointB;
+stringS("left: ", +intWalletWithdraw(10)); printLine stringS; pointB.doubleX(+pointA.gap(pointB)); pointB.doubleXSqrt(this); printLine pointB;

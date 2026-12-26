@@ -99,6 +99,9 @@ class Ref:
             raise LangError(f"line {line}: only a model variable can be followed by '.'")
         method = f"{self.type}.{member[:1].upper()}{member[1:]}"
         if method in functions:
+            if member[0].isupper():
+                raise LangError(f"line {line}: write .{member[0].lower()}{member[1:]}(...) with a small letter, "
+                                f"because it is {self.type}'s own function", token=line)
             self.action = method
             return
         if isinstance(self.fields, Interface):

@@ -32,5 +32,5 @@ model fixture implements timing {
 }
 
 function estimate(intParts : > 0 <= 1000, operationKind, timingPlan, intResult : > 0) {
-    timingPlan.Minutes(operationKind, intParts, intResult);
+    timingPlan.minutes(operationKind, intParts, intResult);
 }

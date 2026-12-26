@@ -313,7 +313,7 @@ Functions work on local copies. The last parameter holds the result unless
 the single-parameter integer shorthand is used. Functions cannot
 print, read input, use globals or call Python libraries. Define helpers before
 functions that call them. A model method receives an implicit copy
-called `self`. Call it with `userBuyer.Birthday(userOlder);`.
+called `self`. Call it with `userBuyer.birthday(userOlder);`.
 Model field defaults use `=`, as in `intVisits = 1;`.
 
 Keep reusable definitions in sibling NL files without a target or executable

@@ -69,7 +69,7 @@ function bulkPrice(intUnitCents : > 0, intQuantity : > 0 <= 100 ? 1 ?? 12, intRe
 }
 
 function quote(intItems : > 0 <= 500, priorityKind, deliveryPlan, intResult : >= 0) {
-    deliveryPlan.Fee(priorityKind, intItems, intResult);
+    deliveryPlan.fee(priorityKind, intItems, intResult);
 }
 
 function bigItems(listIntPrices, intResult) {
@@ -90,7 +90,7 @@ intOrders(+1);
 
 customerBuyer("Ann", 12);
 customerBuyer.string?Email = "ann@example.com";
-customerBuyer.Visit(customerLoyal);
+customerBuyer.visit(customerLoyal);
 printLine customerBuyer.intVisits;          // 12, original unchanged
 printLine customerLoyal.intVisits;          // 13
 if(customerBuyer.string?EmailHasValue()) {

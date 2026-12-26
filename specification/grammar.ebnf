@@ -39,7 +39,7 @@ each         = ref, "(", [ range, "," ], what, ")", ";"          (* the action o
              | ref, "(", [ range ], [ "," ], [ typedName ], ")", block ;
 range        = expr, ",", expr, ",", expr ;                  (* first, last, step; "end" is allowed *)
 what         = output | typedName, "=>", effect
-             | ( capitalName, [ arguments ], { capitalName, arguments } | typedName, "=>", expr ), ",",
+             | ( ( capitalName | identifier ), [ arguments ], { link, arguments } | typedName, "=>", expr ), ",",
                ( "print" | "printLine" | "this" | ref ) ;
 chain        = "if", "(", tests, ")", block, { "elseIf", "(", tests, ")", block }, [ "else", block ] ;
 pick         = "if", "(", tests, ",", expr, ")", { "ElseIf", "(", tests, ",", expr, ")" },
@@ -56,7 +56,8 @@ test         = ( ref | "this" ), ( arguments | steps ) | ref   (* a ref alone mu
 step         = ( "+" | "-" | "*" | "/" | "%" ), atom ;
 effect       = call | change | "this", "=", expr | "this", stepList | output ;
 output       = "print", expr | "printLine", [ expr ] ;
-call         = ref, arguments, { capitalName, arguments } ;
+call         = ref, arguments, { link, arguments } ;
+link         = capitalName | ".", identifier ;             (* a dot for a model's own function *)
 arguments    = "(", [ argument, { ",", argument }, [ "," ] ], ")" ;
 argument     = expr | "end" | typedName, "=>", ( expr | effect ) | effect ;
 expr         = product, { ( "+" | "-" ), product } ;

@@ -4,7 +4,7 @@
 // intPartsEstimate(...), which are only known from their definitions.
 const fs = require("fs");
 const path = require("path");
-const { suggest } = require("./completion");
+const { suggest, definitions } = require("./completion");
 
 // Blank out comments and strings, keeping every offset.
 const mask = text =>
@@ -92,9 +92,17 @@ async function run(vscode, examples) {
   running = await vscode.tasks.executeTask(task);
 }
 
+/** The functions of every model a file defines or imports. */
+function methodNames(source, folder) {
+  return new Set(Object.values(definitions(source, name => readModule(folder, name)).models)
+    .flatMap(model => Object.keys(model.methods)));
+}
+
 /** Where user functions are used as actions: [{ start, length }]. */
-function userActions(source, names) {
+function userActions(source, names, methods = new Set()) {
   const found = [];
+  for (const m of mask(source).matchAll(/(?<=\.)([a-z]\w*)(?=\s*\()/g))
+    if (methods.has(m[1])) found.push({ start: m.index, length: m[1].length });
   const ordered = [...names].sort((a, b) => b.length - a.length);
   const word = /(?<![\w?])((?:if|elseIf)(?=[A-Z])|global(?=[A-Z]))?([Ll]ist[A-Z][a-z]*(?=[A-Z])|this|This|[A-Za-z][a-z]*)(\??)([A-Z]\w*)/g;
   for (const m of mask(source).matchAll(word)) {
@@ -144,9 +152,11 @@ function activate(context) {
   const provider = {
     provideDocumentSemanticTokens(document) {
       const source = document.getText();
-      const names = functionNames(source, path.dirname(document.uri.fsPath));
+      const folder = path.dirname(document.uri.fsPath);
+      const actions = userActions(source, functionNames(source, folder), methodNames(source, folder))
+        .sort((a, b) => a.start - b.start); // VS Code needs them in order
       const builder = new vscode.SemanticTokensBuilder(legend);
-      for (const { start, length } of userActions(source, names)) {
+      for (const { start, length } of actions) {
         const at = document.positionAt(start);
         builder.push(at.line, at.character, length, 0, 0);
       }
@@ -161,4 +171,4 @@ function activate(context) {
     vscode.languages.registerDocumentSemanticTokensProvider({ language: "nl" }, provider, legend));
 }
 
-module.exports = { activate, completions, functionNames, userActions, toolFolder, runArguments };
+module.exports = { activate, completions, functionNames, methodNames, userActions, toolFolder, runArguments };

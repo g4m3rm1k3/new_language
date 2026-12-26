@@ -1132,14 +1132,14 @@ printLine listIntSizes;
 [3, 6]
 ```
 
-A model's own functions work on a list of that model.
+A model's own functions work on a list of that model, with their small letter.
 
 ```nl
 model pet { stringName; function label(stringOut) { stringOut = "pet " + self.stringName; } }
 petRex("Rex");
 petTom("Tom");
 listPetAll(petRex, petTom);
-listPetAllEach(Label, printLine);
+listPetAllEach(label, printLine);
 ```
 
 ```text
@@ -1878,7 +1878,7 @@ Rex
 ### Functions in a model
 
 Inside, the model is called `self`. It is a copy, so give back a changed one. Call the
-function with a dot.
+function with a dot and a small letter, just as it is written.
 
 ```nl
 model pet {
@@ -1890,16 +1890,54 @@ model pet {
     function label(stringOut) { stringOut(self.stringName, +", ", +self.intAge); }
 }
 petRex("Rex", 3);
-printLine petRex.Label();
-printLine petRex.Older(2)Label();
-petRex.Older(1, this);
-printLine petRex.Label();
+printLine petRex.label();
+printLine petRex.older(2).label();
+petRex.older(1, this);
+printLine petRex.label();
 ```
 
 ```text
 Rex, 3
 Rex, 5
 Rex, 4
+```
+
+A dot and a small letter always means the model's own function. Everything else has a
+capital and no dot, also in a chain.
+
+```nl
+function shout(stringText, stringOut) { stringOut = stringText + "!"; }
+model pet {
+    stringName; intAge;
+    function older(petOut) { petOut = self; petOut.intAge(+1); }
+    function label(stringOut) { stringOut(self.stringName, +" ", +self.intAge); }
+}
+petRex("Rex", 3);
+printLine petRex.older().label()Shout();
+```
+
+```text
+Rex 4!
+```
+
+```nl
+model pet { stringName; function label(stringOut) { stringOut = self.stringName; } }
+petRex("Rex");
+printLine petRex.Label();
+```
+
+```text
+error: line 3: write .label(...) with a small letter, because it is pet's own function
+```
+
+```nl
+model pet { stringName; function label(stringOut) { stringOut = self.stringName; } }
+petRex("Rex");
+printLine petRex.label().Length();
+```
+
+```text
+error: line 3: write Length without a dot, because it is not string's own function
 ```
 
 `self` needs no type, because it can only be one thing. Don't use `this` for the model:
@@ -1915,7 +1953,7 @@ model team {
 teamRed;
 teamRed.listStringNamesAdd("Ann");
 teamRed.listStringNamesAdd("Bob");
-teamRed.Hello("Hi ", listStringLines);
+teamRed.hello("Hi ", listStringLines);
 printLine listStringLines;
 ```
 
@@ -2010,7 +2048,7 @@ model oblong implements shape {
     doubleWidth; doubleHeight;
     function area(doubleOut) { doubleOut = self.doubleWidth * self.doubleHeight; }
 }
-function paint(intCoats, shapeWall, doubleOut) { doubleOut = shapeWall.Area() * intCoats; }
+function paint(intCoats, shapeWall, doubleOut) { doubleOut = shapeWall.area() * intCoats; }
 squareSmall(2);
 oblongWide(2, 5);
 intCoats = 3;

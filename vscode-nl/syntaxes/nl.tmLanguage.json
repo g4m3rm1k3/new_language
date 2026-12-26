@@ -207,6 +207,14 @@
       "match": "\\bon[A-Z]\\w*"
     },
     {
+      "name": "entity.name.function.action.nl",
+      "match": "(?<=\\.)[a-z]+(?=\\s*\\()"
+    },
+    {
+      "name": "entity.name.function.action.nl",
+      "match": "(?<=Each\\()(?!print|loop)[a-z]\\w*(?=\\s*,)"
+    },
+    {
       "match": "\\b(this|self)([A-Z]\\w*)?(?!\\w)",
       "captures": {
         "1": {

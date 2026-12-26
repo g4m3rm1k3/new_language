@@ -11,7 +11,7 @@ function apart(spotTwo, doubleOut : >= 0) {
     doubleSum = doubleDx * doubleDx + doubleDy * doubleDy; doubleSumSqrt(doubleOut); }
 }
 spotA(1); printLine spotA; spotA.doubleX(+0.25); spotA.boolSeen = true; printLine spotA; stringT("x=", +spotA.doubleX, +true); printLine stringT;
-spotB(4, 4.5); spotA.Apart(spotB, doubleGap); printLine doubleGap;
+spotB(4, 4.5); spotA.apart(spotB, doubleGap); printLine doubleGap;
 function half(intA, doubleOut) { doubleOut = intA / 2.0; }
 example half(3) = 1.5;
 function wide(doubleA : > 0 <= 10.5 ? 1, boolFlag ?? true, doubleOut) { doubleOut = doubleA; if(boolFlag) { doubleOut(*2); } }

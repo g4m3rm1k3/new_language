@@ -245,9 +245,12 @@ class StatementParser:
         return ("stmt", ref, args, value, limit, block)
 
     def linked(self) -> bool:
-        """Whether another call follows directly, as in intWalletWithdraw(30)Withdraw(20)."""
-        kind, word, _ = self.t[self.i]
-        return kind == "word" and word[0].isupper() and self.peek(1) == "("
+        """Whether another call follows directly, as in intWalletWithdraw(30)Withdraw(20)
+        or, for a model's own function, petRex.older(2).label()."""
+        kind, word, line = self.t[self.i]
+        if kind == "word" and word[0] == "." and self.peek(1) != "(":
+            raise LangError(f"line {line}: name the answer first, then use {word} on it", token=line)
+        return kind == "word" and (word[0].isupper() or word[0] == ".") and self.peek(1) == "("
 
     def hidden_ref(self, kind: str, line: int, word: str = "") -> Ref:
         """A value with no name in the program, optionally with an action on it."""
@@ -257,18 +260,27 @@ class StatementParser:
         ref.loop_item = True            # never reported as unused
         return ref
 
-    def link(self, kind: str, word: str, line: int, last: bool = False) -> Ref:
-        """An action or function used on a value with no name, by its capitalized word alone."""
-        method = kind in self.models and f"{kind}.{word}" in self.functions
+    def link(self, kind: str, word: str, line: int, last: bool = False, first: bool = False) -> Ref:
+        """An action or function used on a value with no name, by its word alone: a capital for an
+        action or function, and a small letter for a model's own function."""
+        dot, name = word[0] == ".", word.lstrip(".")
+        small, word = name[0].lower() + name[1:], name[0].upper() + name[1:]
+        own = f"{kind}.{word}" in self.functions
+        method = own and name == small
+        if own and not method and word not in self.functions:
+            raise LangError(f"line {line}: write {'' if first else '.'}{small} with a small letter, "
+                            f"because it is {kind}'s own function", token=line)
+        if dot and not method and word in self.actions:
+            raise LangError(f"line {line}: write {word} without a dot, because it is not {kind}'s own function", token=line)
         if not method and (kind in self.models or word not in self.actions
                            or kind not in ONLY_ON.get(word, (kind,))):
-            raise LangError(f"line {line}: {'an' if kind[0] in 'aeiou' else 'a'} {kind} has no {word}", token=line)
+            raise LangError(f"line {line}: {'an' if kind[0] in 'aeiou' else 'a'} {kind} has no {name}", token=line)
         if not method and word not in ACTIONS and word not in self.functions:
             raise LangError(f"line {line}: define {word} above this line before using it here", token=line)
         effect = last and word in ("DivMod", "Int", "ToDouble")
         if word == "Or" or not effect and word not in ANSWERS and word not in self.functions and not method:
             raise LangError(f"line {line}: {word} does not work on an answer; name the answer first", token=line)
-        return self.hidden_ref(kind, line, word)
+        return self.hidden_ref(kind, line, small if method else word)
 
     def chained(self, node: Node, last: bool = False) -> Node:
         """The calls after a call: each works on the answer before it. The last may be an effect."""
@@ -348,6 +360,8 @@ class StatementParser:
             if word[:1].isupper():
                 return self.each_called(ref, kind, span, line)
             capital = word[:1].upper() + word[1:]
+            if f"{kind}.{capital}" in self.functions and self.peek(1) in (",", ")", "("):
+                return self.each_called(ref, kind, span, line)      # the item's own function
             if capital in self.functions and self.peek(1) in (",", ")", "("):
                 raise LangError(f"line {line}: write {capital} with a capital here, as in Each({capital}, printLine)",
                                 token=line)
@@ -398,7 +412,7 @@ class StatementParser:
         word, at = self.next()[1:]
         item = self.hidden_item(kind, line)
         item.loop_item = True
-        first = self.link(kind, word, at)
+        first = self.link(kind, word, at, first=True)
         first.key = first.path = item.key
         start = self.i
         node = self.chained(("answer", first, self.args() if self.peek() == "(" else [], None))

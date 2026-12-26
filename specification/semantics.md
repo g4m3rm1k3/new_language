@@ -122,7 +122,7 @@ work on every list. `Sum` and `Max` need a `listInt` or `listDouble`. A list pri
 A model field can be any type except an interface: `pointFrom;`, `listPointPath;`,
 `pathKind = path.Arc;`. A model must be defined before one that holds it, so a model
 cannot hold itself. Dots reach inside: `moveA.pointFrom.doubleX(+0.5);`,
-`moveA.listPointPathAdd(pointB);`, `moveA.pointFrom.Gap(pointB, doubleOut);`. Storing a
+`moveA.listPointPathAdd(pointB);`, `moveA.pointFrom.gap(pointB, doubleOut);`. Storing a
 model copies everything in it. A list field starts empty and may be left out when
 creating the model. It has no remembered range: copy it to a variable first. `Equals`
 rejects models that hold a double or a list anywhere inside.
@@ -203,8 +203,10 @@ does not opt a model in. The implicit receiver is a copy called `self`.
 `self` exists only there. `modelSelf` and `this.field` for the receiver are rejected.
 
 The action spelling uppercases only the first character of a declared function
-or method name. Thus `estimate` becomes `Estimate` and `minutes` becomes
-`.Minutes`. Dotted method lookup normalizes the first character the same way.
+name. Thus `estimate` becomes `Estimate`. A method keeps its declared name and
+follows a dot: `timingPlan.minutes(...)`. In a chain, `.minutes(...)` is a method of the
+answer, and a capitalized word without a dot is an action or function. In
+`Each`, a method is its name alone: `listPetAllEach(label, printLine)`.
 Each implementation enforces the matching requirements, including when called
 through the generated C# record. The C# boundary rejects undefined enum values.
 

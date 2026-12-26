@@ -16,11 +16,11 @@ model user {
 userBuyer("Ann", 30);
 printLine userBuyer;
 
-userBuyer.Birthday(userOlder);       // Ann is unchanged, userOlder is 31
+userBuyer.birthday(userOlder);       // Ann is unchanged, userOlder is 31
 printLine userOlder.intAge;
 printLine userBuyer.intAge;
 
-userBuyer.Birthday(userBuyer);       // now change Ann herself
+userBuyer.birthday(userBuyer);       // now change Ann herself
 if(userBuyerEquals(userOlder)) {
     stringNote = "same";
     printLine stringNote;
