@@ -5,7 +5,7 @@ from collections.abc import Iterator
 from typing import Any
 
 from core.names import Ref
-from core.values import shown
+from core.values import display, shown
 
 
 NUMBER_IN_TEXT = 'to put a number in text, write it as a step: stringName("Total: ", +intTotal);'
@@ -50,10 +50,11 @@ COMPARISONS = {"<": operator.lt, "<=": operator.le, ">": operator.gt,
 @dataclass(frozen=True)
 class Check:
     op: str
-    bound: int | str  # literal or input name
+    bound: int | float | str  # literal or input name
 
     def message(self, param: Ref) -> str:
-        return f"line {param.line}: contract failed: {param.key} {self.op} {self.bound}"
+        return f"line {param.line}: contract failed: {param.key} {self.op} "\
+            f"{self.bound if isinstance(self.bound, str) else display(self.bound)}"
 
 
 def refs_in(node: object) -> Iterator[Ref]:

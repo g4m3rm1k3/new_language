@@ -3,6 +3,7 @@
 Each is a tuple whose first item is its kind, such as ("num", 5) or ("stmt", ref, args).
 """
 import copy
+import math
 import pathlib
 import re
 from typing import Any
@@ -13,6 +14,14 @@ from core.nodes import BY_ZERO, Calculation, Example, Joined, refs_in, STEPS
 from core.source import LangError
 from core.values import checked, element, EnumDef, EnumValue, Fields, Interface, is_list, shown
 from core.types import Block, Functions, Models, Node, Token
+
+
+WORDS = {"true": True, "false": False, "pi": math.pi}
+
+
+def number(text: str) -> int | float:
+    """2 is an int; 2.0 and 2e3 are doubles."""
+    return checked(int(text) if text.isdigit() else float(text))
 
 
 class StatementParser:
@@ -179,7 +188,9 @@ class StatementParser:
         value = None
         if args is None and self.peek() == "=":
             self.next()
-            value = self.expr()
+            value = self.truth() if ref.type == "bool" and not ref.action else self.expr()
+        if ref.type == "bool" and not ref.action and args is not None:
+            raise LangError(f"line {line}: set a bool with =, as in {word} = true;", token=line)
         limit, block = None, None
         if self.peek() == "untilMax":
             self.next()
@@ -244,7 +255,7 @@ class StatementParser:
 
     def changes(self, ref: Ref) -> bool:
         """Numbers and text take steps in parentheses. Lists and models take contents."""
-        return not ref.action and ref.type in ("int", "string") and self.peek() == "("
+        return not ref.action and ref.type in ("int", "string", "double") and self.peek() == "("
 
     def changed(self, ref: Ref, word: str) -> Node:
         """stringLine("Total: ", +intTotal) starts fresh; intTotal(+5, *2) changes it."""
@@ -285,16 +296,38 @@ class StatementParser:
         self.next()
         return left
 
+    def truth(self) -> Node:
+        """The value after boolDeep = : true, another bool, or a whole test."""
+        kind, word, line = self.t[self.i]
+        if kind != "word" or word in WORDS or self.peek(1) == ";" or word.split(".")[0] in self.libs:
+            return self.expr()
+        self.next()
+        ref, args = self.exact_test(word, line)
+        if self.peek() in ("and", "or"):
+            ref, args = self.joined(ref, args)
+        return ("is", ref, args)
+
+    def exact_test(self, word: str, line: int) -> tuple[Any, list[Node]]:
+        ref, args = self.test(word, word, line)
+        if not isinstance(ref, Calculation) and ref.action and len(args) != CONDITIONS[ref.action]:
+            raise LangError(f"line {line}: wrong number of values for {word}", token=line)
+        return ref, args
+
     def test(self, word: str, name: str, line: int) -> tuple[Any, list[Node]]:
         """One test, such as ThisOver(3) after if, or intAOver(3) after and."""
         if self.peek() == "(" and self.peek(1) in (*STEPS, ")") and (
                 name == "this" or not self.ref(name, line).action):
             return self.test_steps(word, name, line)
         ref = self.ref(name, line)
+        if ref.type == "bool" and not ref.action and self.peek() != "(":
+            return ref, []              # a bool is a test by itself
         if ref.action not in CONDITIONS:
             raise LangError(f"line {line}: '{word}' needs to end in "
                             "Over, Under, Equals or HasValue")
-        return ref, self.args(effects=("return", "print"))
+        args = self.args(effects=("return", "print"))
+        if ref.type == "bool" and ref.action == "Equals" and args[:1] == [("lit", True)]:
+            raise LangError(f"line {line}: a bool is already a test, so write {word[:-6].rstrip('.')}", token=line)
+        return ref, args
 
     def test_steps(self, word: str, name: str, line: int) -> tuple[Calculation, list[Node]]:
         """ifIntA(+2, *3, %5)Equals(0): the variable itself does not change."""
@@ -310,13 +343,11 @@ class StatementParser:
         if len(args) != 1:
             raise LangError(f"line {line}: {action} takes one value after steps, then a {{ }} block",
                             token=line)
-        if self.peek() not in ("{", "and", "or"):
-            raise LangError(f"line {line}: a test with steps needs a {{ }} block", token=line)
         return Calculation(action, line), [left, *args]
 
-    def joined(self, ref: Any, args: list[Node], line: int) -> tuple[Joined, list[Node]]:
+    def joined(self, ref: Any, args: list[Node]) -> tuple[Joined, list[Node]]:
         """The rest of: ifThis(%3)Equals(0) and this(%5)Equals(0) { }"""
-        joiner = self.peek()
+        joiner, first = self.peek(), self.t[self.i][2]
         tests: list[Node] = [("test", ref, args)]
         while self.peek() in ("and", "or"):
             _, got, at = self.next()
@@ -331,13 +362,8 @@ class StatementParser:
             if plain[0].isupper():
                 raise LangError(f"line {at}: write {plain[0].lower()}{plain[1:]} after '{got}', "
                                 f"not {word}", token=at)
-            ref, args = self.test(word, word, at)
-            if not isinstance(ref, Calculation) and len(args) != CONDITIONS[ref.action]:
-                raise LangError(f"line {at}: wrong number of values for {word}", token=at)
-            tests.append(("test", ref, args))
-        if self.peek() != "{":
-            raise LangError(f"line {line}: tests joined with '{joiner}' need a {{ }} block", token=line)
-        return Joined(joiner, line), tests
+            tests.append(("test", *self.exact_test(word, at)))
+        return Joined(joiner, first), tests
 
     def chain(self) -> Node:
         """if... / elseIf... / else, either all blocks or all one-liners."""
@@ -350,7 +376,7 @@ class StatementParser:
                 name = word[2:] if word.startswith("if") else word[6:]
                 ref, args = self.test(word, name[:1].lower() + name[1:], line)
                 one_line = False
-                if not isinstance(ref, Calculation):
+                if not isinstance(ref, Calculation) and ref.action:
                     count = CONDITIONS[ref.action]
                     if len(args) not in (count, count + 1):
                         raise LangError(f"line {line}: wrong number of values for {word}")
@@ -359,7 +385,11 @@ class StatementParser:
                     if one_line:
                         raise LangError(f"line {line}: tests joined with '{self.peek()}' need a {{ }} block",
                                         token=line)
-                    ref, args = self.joined(ref, args, line)
+                    ref, args = self.joined(ref, args)
+                    if self.peek() != "{":
+                        raise LangError(f"line {line}: tests joined with '{ref.word}' need a {{ }} block", token=line)
+                if isinstance(ref, Calculation) and self.peek() != "{":
+                    raise LangError(f"line {line}: a test with steps needs a {{ }} block", token=line)
                 if one_line:
                     subject = copy.copy(ref)
                     subject.action = None
@@ -549,7 +579,7 @@ class StatementParser:
     def atom(self) -> Node:
         kind, text, line = self.next()
         if kind == "num":
-            return ("lit", checked(int(text)))
+            return ("lit", number(text))
         if kind == "str":
             return ("lit", text[1:-1])
         if text == "-":
@@ -567,6 +597,8 @@ class StatementParser:
             return ("setthis", self.steps(("this",), "this"))
         if text == "end":
             return ("end",)
+        if text in WORDS:
+            return ("lit", WORDS[text])
         if text == "print":
             raise LangError(f"line {line}: print is a statement of its own, not a value", token=line)
         if kind == "word":

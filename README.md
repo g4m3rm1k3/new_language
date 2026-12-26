@@ -256,10 +256,12 @@ writing files. See [resolution rules](specification/semantics.md).
 | Actions | Use |
 | --- | --- |
 | `Read` | Read text with an optional prompt |
-| `Int`, `HasValue`, `Or` | Parse text, test for a value or choose a fallback |
+| `Int`, `ToDouble`, `HasValue`, `Or` | Parse text, test for a value or choose a fallback |
 | `Equals`, `Over`, `Under` | Compare for equality, greater than or less than |
 | `Add` | Append an item to a list |
 | `Length`, `Sum`, `Max` | Measure text or a list, total a list or find its maximum |
+| `DivMod`, `Abs`, `AtLeast`, `AtMost` | Divide with a remainder, drop the sign, keep within a limit |
+| `Sqrt`, `Round`, `Floor`, `Ceiling`, `Sin`, `Cos`, `Tan`, `Atan2`, `Near` | Work with doubles |
 | `Each`, `For`, `ForUpdate` | Iterate, select a range, copy or update items |
 
 ```nl
@@ -328,6 +330,22 @@ Use `operationKind = operation.Pocket;` to select a member. A parameter named
 `timingPlan` accepts models that explicitly implement `timing`. See the
 [walkthrough](tutorial/README.md) for two interchangeable implementations,
 the C# library generator and the WinUI window.
+
+## Numbers with a fraction, and true or false
+
+```nl
+doubleSide = 3; doubleSide(*1.5);          // 4.5
+doubleSideSqrt(doubleRoot);
+doubleSideRound(intWhole);                 // 5: a double never becomes an int by itself
+boolBig = doubleSideOver(4) and intWholeUnder(10);
+ifBoolBig { print doubleRoot; }
+intSeconds = 3725;
+intSecondsDivMod(60, intMinutes, intLeft); // 62 and 5
+ifDoubleSideNear(4.5, 0.001) { print "close enough"; }
+```
+
+`doubleX = 5 / 2;` is an error, because `/` between ints drops the fraction. Write
+`5.0 / 2`. Doubles are compared with `Near`, `Over` and `Under`, never `Equals`.
 
 ## Printing and joined tests
 

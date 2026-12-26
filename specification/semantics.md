@@ -22,7 +22,7 @@ interface implements model function example`. Control and expression words inclu
 `if elseIf else loop untilMax return this print and or end global`. Python additionally
 uses `handler` and the `py` prefix. Type names use lowercase ASCII letters.
 The built-in types and `list this end global if else loop function return enum interface
-implements model print and or` are unavailable as user type names. Avoid contextual keywords
+implements model print and or true false pi` are unavailable as user type names. Avoid contextual keywords
 as identifiers. Use ASCII identifiers for cross-target source.
 
 Resolve a reference in this order.
@@ -38,10 +38,13 @@ Resolve a reference in this order.
    optional attached action.
 3. For an undelimited stem, collect every visible action that is a suffix
    leaving at least one character. Actions comprise `ForUpdate HasValue Equals
-   Length Under Read Over Each For Int Add Sum Max Or` and top-level
+   Length Under Read Over Each For Int Add Sum Max Or DivMod AtLeast AtMost Abs Sqrt
+   Sin Cos Tan Atan2 Floor Ceiling Round Near ToDouble` and top-level
    function names with uppercase initials, including imported names. File-local
    function names are collected before parsing statements. Methods are separate.
-4. When candidates compete on a non-integer, discard integer-only comparisons
+   The actions from `DivMod` on count only for the types in the table in section 2,
+   so `intFirstRound` and `stringNear` are ordinary names.
+4. When candidates compete on a name that is not a number, discard the comparisons
    `Over` and `Under`. Thus `listIntPricesKeepOver` can use `KeepOver`.
    No general guessing by arity, variable existence or declaration order occurs.
    Zero candidates means a plain variable. One means an action. More than one
@@ -73,25 +76,51 @@ statement or an allowed effect argument. Calls cannot nest as ordinary values.
 `x % 3` is always 0, 1 or 2 and `-7 % 3` is 2, on every target. Dividing
 by 0 with either is an error, reported by the checker when the 0 is literal.
 
+`double` is a 64-bit floating-point number. A literal with a decimal point or exponent
+is a double: `0.5`, `2.0`, `1e-7`. An int is accepted where a double is wanted, and an
+int combined with a double gives a double. Because `/` between ints drops the
+fraction, `doubleX = 5 / 2;` is an error. Write `5.0 / 2`. A double never becomes an
+int by itself. Use `Round`, `Floor` or `Ceiling`. On doubles `/` keeps the fraction,
+and `%` takes the sign of the divisor. Doubles are always finite: overflow, division
+by 0 and the square root of a negative number are errors. They print with the
+shortest digits that identify the value, as JavaScript does: `2`, `0.1`, `1e-7`.
+`Equals`, `==` and `!=` reject doubles. Use `Near(value, tolerance)`, `Over` or `Under`.
+Sine, cosine, tangent and `Atan2` use the platform's library, so the last digit may
+differ between systems.
+
+`bool` is `true` or `false`, set with `=`. The right side may be a whole test:
+`boolDeep = doubleZUnder(-5) and intTool(%2)Equals(0);`. A bool is a test by itself:
+`ifBoolDeep { }`. For the opposite use `ifBoolDeepEquals(false) { }`. `Equals(true)`
+is rejected as a second way to write the same thing. `pi` is a double literal.
+
+| Action | On | Gives |
+| --- | --- | --- |
+| `DivMod(by, quotient, rest)` | int | Both answers of a division, as `/` and `%` give them |
+| `AtLeast(low, out)`, `AtMost(high, out)` | int, double | The larger or smaller of the two |
+| `Abs(out)` | int, double | The value without its sign |
+| `Sqrt` `Sin` `Cos` `Tan` `(out)` | double | Angles are in radians |
+| `Atan2(x, out)` | double, the y | The angle of the point (x, y) |
+| `Round` `Floor` `Ceiling` `(out)` | double | An int. `Round` sends halves up |
+| `Near(value, tolerance)` | double | A test, true within the tolerance |
+| `ToDouble(out)` | string | A `double?`, null when the text is not a number |
+
 Integers are signed 32-bit. Overflow is an error. Strings have Unicode
-code-point length. Plain defaults are 0, empty text and an empty list.
-Only int and string allow null. Lists compare by element sequence. Models
-have value semantics and scalar int or string fields with optional nullability
+code-point length. Plain defaults are 0, false, empty text and an empty list.
+Only int, double, bool and string allow null. Lists compare by element sequence. Models
+have value semantics and scalar int, double, bool or string fields with optional nullability
 and literal defaults. A model without an interface needs at least one field.
 Enums are nominal, have distinct capitalized members, default to their first
 member and print its name. There is no implicit conversion to an integer.
 Different enum types cannot be compared even when member names match.
 
-`list` followed by any int, string, enum or model type is a list of that type:
-`listInt`, `listString`, `listCustomer`. Every item must have exactly that type.
+`list` followed by any built-in, enum or model type is a list of that type:
+`listInt`, `listDouble`, `listCustomer`. Every item must have exactly that type.
 A list cannot hold lists or interfaces, and cannot be a model field. Items are
 copied when they enter and leave a list, so changing an item in a loop does not
 change the list. `Each`, `For`, `ForUpdate`, `Add`, `Length` and `Equals`
-work on every list. `Sum` and `Max` need a `listInt`. A list prints as `[Ann, Bob]`.
+work on every list. `Sum` and `Max` need a `listInt` or `listDouble`. A list prints as `[Ann, Bob]`.
 
-There is no built-in bool, floating point, or nested model field. Use integer flags by convention.
-This subset is suitable for the tutorial's integer estimates. It cannot yet
-represent general continuous geometry.
+There are no nested model fields, list fields, lookup tables or dates yet.
 
 ## 3. Calls, contracts and destination aliasing
 
@@ -104,7 +133,7 @@ represent general continuous geometry.
    during a portable function body.
 3. For each input in declaration order, missing or null selects `??` or `???`.
    Otherwise test requirements in written order against literals or already
-   resolved earlier integer inputs. A failure selects `?` or `???`.
+   resolved earlier number inputs. A failure selects `?` or `???`.
    Absent a matching default, fail. Defaults must have the declared type and
    bypass that parameter's requirements. They may be sentinels.
 4. Initialize the result to its type default. Run the body in isolation.
@@ -148,7 +177,8 @@ through the generated C# record. The C# boundary rejects undefined enum values.
 `example pay(100, 500) fails;` states that a contract must reject the call.
 Write them at the top level, usually below the function. The values are the
 inputs in order, starting with the receiver, and trailing optional inputs may be
-omitted. Values are integer, string or enum literals. Lists, models and methods
+omitted. Values are number, string, bool or enum literals. A double
+matches when it is within one part in a billion of the expected value. Lists, models and methods
 are not supported in examples.
 
 Every check, compilation and interpreter run executes the examples first, in
@@ -210,7 +240,7 @@ As a statement, parentheses build a number or text from pieces.
 
 `intAge(5);` and `intAge = 5;` are equivalent. To reset an existing variable to a
 negative number, use `intAge = -5;`. A new variable belongs to the current block.
-In text, `+` accepts text, integers and enum members, which become text. Ordinary
+In text, `+` accepts text, numbers, bools and enum members, which become text. Ordinary
 `+` does not convert, so `"Total: " + intTotal` is an error. Parentheses give the
 contents of lists and models. `Add` appends to a list and does not work on numbers.
 
@@ -230,7 +260,7 @@ Loop bodies must remain safe on subsequent iterations. `untilMax` tests before
 each pass and runs at most the given count.
 
 `this` in an inline branch denotes its tested subject. Within an item operation
-it denotes the innermost item. Otherwise an integer receiver supplies it in a
+it denotes the innermost item. Otherwise a number receiver supplies it in a
 function. Prefer explicit names for outer values. `Each` binds a local item.
 `ForUpdate` writes items back, as does `For(this(+5))`. `this.intCents` reads a field
 of a model item. `For(lambda, destination)` produces a new list.

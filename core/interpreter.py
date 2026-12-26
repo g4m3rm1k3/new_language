@@ -1,20 +1,27 @@
 """Running a parsed program directly."""
 import copy
+import functools
 import importlib
+import math
+import operator
 import re
 from collections.abc import Callable
 from typing import Any
 
-from core.checks import bind_arguments, check_action, destination
-from core.names import BLOCK_ACTIONS, Ref
+from core.checks import bind_arguments, check_action, check_widening
+from core.names import BLOCK_ACTIONS, ONLY_ON, Ref
 from core.nodes import BY_ZERO, Calculation, COMPARISONS, FunctionReturn, Joined, NUMBER_IN_TEXT
 from core.source import ContractError, LangError
-from core.values import checked, display, element, EnumDef, EnumValue, holds, Interface, is_list, own, Record
+from core.values import checked, display, element, EnumDef, EnumValue, holds, Interface, is_list, key_type, KINDS, NUMBERS, own, Record, widened
 from core.types import Block, Functions, Node, Value
 
 
+DOUBLE_TEXT = r"[+-]?([0-9]+(\.[0-9]*)?|\.[0-9]+)([eE][+-]?[0-9]+)?"
+
+
 def from_library(value: Value, kind: str, line: int) -> Value:
-    if type(value) is not {"int": int, "string": str}.get(kind):
+    value = widened(value, kind)
+    if type(value) is not KINDS.get(kind):
         raise LangError(f"line {line}: the library gave {value!r}, not a {kind}")
     return value
 
@@ -56,7 +63,8 @@ class Interpreter:
 
     def put(self, ref: Ref, value: Value) -> None:
         """Set a variable, creating it in this block on first use."""
-        wanted = list if is_list(ref.type) else {"int": int, "string": str}.get(ref.type, Record)
+        wanted = list if is_list(ref.type) else KINDS.get(ref.type, Record)
+        value = widened(value, ref.type)
         if isinstance(ref.fields, EnumDef):
             if not isinstance(value, EnumValue) or value.type != ref.type:
                 raise LangError(f"line {ref.line}: {ref.path} needs a {ref.type}")
@@ -66,7 +74,8 @@ class Interpreter:
                 raise LangError(f"line {ref.line}: expected an implementation of {ref.type}")
         elif wanted is Record and getattr(value, "model", None) != ref.type:
             raise LangError(f"line {ref.line}: {ref.path} needs a {ref.type}")
-        if not (isinstance(value, wanted) or (value is None and ref.nullable)):
+        exact = type(value) is wanted if wanted in KINDS.values() else isinstance(value, wanted)
+        if not (exact or (value is None and ref.nullable)):
             raise LangError(f"line {ref.line}: {ref.key} cannot hold {value!r}")
         if wanted is list and not holds(value, ref.type):
             raise LangError(f"line {ref.line}: {ref.key} only holds {element(ref.type)} values")
@@ -88,8 +97,8 @@ class Interpreter:
 
     def number(self, node: Node, this: Any = None) -> int:
         value = self.eval(node, this)
-        if not isinstance(value, int):
-            raise LangError(f"expected an int, got {value!r}")
+        if type(value) is not int:
+            raise LangError(f"expected an int, got {display(value)}")
         return value
 
     def eval(self, node: Node, this: Any = None) -> Value:
@@ -108,21 +117,34 @@ class Interpreter:
             return self.handlers[node[1]]
         if kind == "math":
             _, op, a, b = node
+            left, right = a, b
             a, b = self.eval(a, this), self.eval(b, this)
             if op == "join":
-                if isinstance(a, str) and isinstance(b, (int, str, EnumValue)):
-                    return a + str(b)
+                if isinstance(a, str) and isinstance(b, (int, float, str, EnumValue)):
+                    return a + display(b)
                 op = "+"
-            if op == "+" and {type(a), type(b)} == {int, str}:
+            if {type(a), type(b)} == {int, float}:
+                check_widening(left if type(a) is int else right)
+                a, b = float(a), float(b)
+            if op == "+" and {type(a), type(b)} in ({int, str}, {float, str}):
                 raise LangError(NUMBER_IN_TEXT)
-            if type(a) is not type(b) or not isinstance(a, (int, str)) or (isinstance(a, str) and op != "+"):
+            if type(a) is not type(b) or type(a) not in (int, float, str) or (isinstance(a, str) and op != "+"):
                 raise LangError(f"cannot do {a!r} {op} {b!r}")
             if op in BY_ZERO:   # rounds down, so % 3 is always 0, 1 or 2
                 if b == 0:
                     raise LangError(BY_ZERO[op])
-                return checked(a // b if op == "/" else a % b)
+                return checked(a % b if op == "%" else a / b if isinstance(a, float) else a // b)
             return checked(a + b if op == "+" else a - b if op == "-" else a * b)
+        if kind == "is":
+            return self.test(node[1], node[2], this)
         raise LangError(f"'{kind}' cannot be used as a value")
+
+    def wanted(self, node: Node, kind: str, this: Any) -> Value:
+        """A value for a place of this type. An int becomes a double there."""
+        value = self.eval(node, this)
+        if kind == "double" and type(value) is int:
+            check_widening(node)
+        return widened(value, kind)
 
     def external(self, node: Node, this: Any) -> Any:
         _, (kind, name, line), attrs, args, named = node
@@ -169,7 +191,7 @@ class Interpreter:
                 if isinstance(this, Ref):
                     self.put(this, value)
                 else:
-                    this[0] = self.fit(value, this[1])
+                    this[0] = self.fit(widened(value, this[1]), this[1])
             elif s[0] == "stmt":
                 self.statement(s, this)
             elif s[0] == "print":
@@ -203,12 +225,13 @@ class Interpreter:
                 return self.branch(ref, args, limit, block, this)
             return self.call(ref, args, this)
         if value is not None:
-            result = self.eval(value, this)
+            result = self.wanted(value, ref.type, this)
             if value[0] == "ext":
                 result = from_library(result, ref.type, ref.line)
             self.put(ref, result)
         elif args is not None:
-            values = [self.eval(a, this) for a in args]
+            wanted = "double" if ref.type == "listDouble" else ""
+            values = [self.wanted(a, wanted, this) for a in args]
             if ref.fields is not None and not ref.field:
                 return self.put(ref, self.create(ref, values))
             self.put(ref, values)
@@ -224,8 +247,9 @@ class Interpreter:
         if not required <= len(values) <= len(keys):
             raise LangError(f"line {ref.line}: {ref.type} takes {', '.join(keys)}")
         for key, value in zip(keys, values):
-            if type(value) is not (int if key.startswith("int") else str):
-                raise LangError(f"line {ref.line}: {key} cannot hold {value!r}")
+            value = widened(value, key_type(key))
+            if not holds(value, key_type(key)):
+                raise LangError(f"line {ref.line}: {key} cannot hold {display(value)}")
             record[key] = value
         return record
 
@@ -254,24 +278,42 @@ class Interpreter:
             return all(results) if ref.word == "and" else any(results)
         if isinstance(ref, Calculation):
             left, right = (self.eval(a, this) for a in args)
-            if type(left) is not type(right) or ref.action != "Equals" and not isinstance(left, int):
+            self.exact(ref, left, right)
+            if type(left) is not type(right) and not {type(left), type(right)} == {int, float} \
+                    or ref.action != "Equals" and type(left) not in (int, float):
                 raise LangError(f"line {ref.line}: cannot compare {left!r} with {right!r}")
             return left == right if ref.action == "Equals" else \
                 left > right if ref.action == "Over" else left < right
         if ref.action == "HasValue":
             return self.get(ref, allow_null=True) is not None
+        if ref.type == "bool" and not ref.action:
+            return self.get(ref)
+        if ref.action == "Near":
+            left, right, limit = self.get(ref), *(self.wanted(a, "double", this) for a in args)
+            if not isinstance(right, float) or not isinstance(limit, float):
+                raise LangError(f"line {ref.line}: Near takes numbers")
+            return abs(left - right) <= limit
         if len(args) != 1:
             raise LangError(f"line {ref.line}: {ref.action} takes one value")
         if ref.action == "Equals":
             left, right = self.get(ref), self.eval(args[0], this)
+            self.exact(ref, left, right)
             if isinstance(left, EnumValue) or isinstance(right, EnumValue):
                 if not isinstance(left, EnumValue) or not isinstance(right, EnumValue) or left.type != right.type:
                     raise LangError(f"line {ref.line}: expected two members of the same enum")
             return left == right
-        if ref.type != "int":
-            raise LangError(f"line {ref.line}: {ref.action} only works on int")
-        other = self.number(args[0], this)
+        if ref.type not in NUMBERS:
+            raise LangError(f"line {ref.line}: {ref.action} only works on int and double")
+        other = self.eval(args[0], this)
+        if type(other) not in (int, float):
+            raise LangError(f"line {ref.line}: expected a number, got {display(other)}")
         return self.get(ref) > other if ref.action == "Over" else self.get(ref) < other
+
+    @staticmethod
+    def exact(ref: Any, *values: Value) -> None:
+        if ref.action == "Equals" and any(type(v) is float or isinstance(v, list) and any(type(i) is float for i in v)
+                                          for v in values):
+            raise LangError(f"line {ref.line}: a double is rarely exact, so use Near(value, 0.001), Over or Under")
 
     def scoped(self, statements: Block, this: Any) -> None:
         self.scopes.append({})
@@ -343,13 +385,13 @@ class Interpreter:
                     raise LangError(f"line {ref.line}: {p.key} needs a {p.type}")
                 value = self.get(node[1], allow_null=True)
             else:
-                value = self.eval(node, this)
+                value = self.wanted(node, p.type, this)
             if value is None and p.argument_default is not None:
                 missing.add(p.key)
                 value = p.argument_default
             inner.put(p, value)
         inner.put(result, result.default())
-        original: dict[str, int] = {}
+        original: dict[str, Any] = {}
 
         def validate(p: Ref) -> None:
             value = inner.get(p)
@@ -365,14 +407,29 @@ class Interpreter:
         for p in inputs:
             if p.key not in missing:
                 validate(p)
-            if p.type == "int":
+            if p.type in NUMBERS:
                 original[p.key] = inner.get(p)
         try:
-            inner.run(body, inputs[0] if inputs[0].type == "int" else None)
+            inner.run(body, inputs[0] if inputs[0].type in NUMBERS else None)
         except FunctionReturn as returned:
             inner.put(result, returned.args[0])
         validate(result)
         self.put(self.target(destination, ref.line), inner.get(result))
+
+    def maths(self, ref: Ref, args: list[Any]) -> int | float:
+        """The number actions with one answer."""
+        a, x = ref.action, self.get(ref)
+        if not all(type(v) is type(x) for v in args):
+            raise LangError(f"line {ref.line}: {a} needs a {ref.type}")
+        if a == "Sqrt" and x < 0:
+            raise LangError("cannot take the square root of a negative number")
+        if a in ("AtLeast", "AtMost"):
+            return max(x, *args) if a == "AtLeast" else min(x, *args)
+        if a == "Round":                    # halves go up
+            return math.floor(x) + (x - math.floor(x) >= 0.5)
+        plain: dict[str, Any] = {"Abs": abs, "Floor": math.floor, "Ceiling": math.ceil, "Atan2": math.atan2,
+                 "Sqrt": math.sqrt, "Sin": math.sin, "Cos": math.cos, "Tan": math.tan}
+        return plain[a](x, *args)
 
     def call(self, ref: Ref, args: list[Node], this: Any) -> None:
         a, line = ref.action, ref.line
@@ -398,6 +455,25 @@ class Interpreter:
             if number is not None and not -2**31 <= number < 2**31:
                 number = None
             self.put(out, number)
+        elif a == "ToDouble":
+            out = self.target(args[0], line)
+            if out.type != "double" or not out.nullable:
+                raise LangError(f"line {line}: text may not be a number, so use double?")
+            text = self.get(ref).strip()
+            found = float(text) if re.fullmatch(DOUBLE_TEXT, text) else None
+            self.put(out, found if found is not None and math.isfinite(found) else None)
+        elif a == "DivMod":
+            outs = [self.target(node, line) for node in args[1:]]
+            if outs[0].path == outs[1].path:
+                raise LangError(f"line {line}: DivMod needs two different variables for its answers")
+            number, by = self.get(ref), self.number(args[0], this)
+            if by == 0:
+                raise LangError(BY_ZERO["/"])
+            for out, answer in zip(outs, divmod(number, by)):
+                self.put(out, checked(answer))
+        elif a in ONLY_ON:
+            answer = self.maths(ref, [self.wanted(n, ref.type, this) for n in args[:-1]])
+            self.put(self.target(args[-1], line), checked(answer))
         elif a == "Or":
             value = self.get(ref, allow_null=True)
             self.put(self.target(args[1], line),
@@ -405,7 +481,7 @@ class Interpreter:
         elif a == "Length":
             self.put(self.target(args[0], line), len(self.get(ref)))
         elif a == "Add":
-            added = self.fit(checked(self.eval(args[0], this)), element(ref.type))
+            added = self.fit(checked(self.wanted(args[0], element(ref.type), this)), element(ref.type))
             if ref.lazy and self.get(ref, allow_null=True) is None:
                 self.put(ref, ref.default())
             if self.find(ref.key) is None:
@@ -415,7 +491,7 @@ class Interpreter:
             items = self.get(ref)
             if a == "Max" and not items:
                 raise LangError(f"line {line}: Max of an empty list")
-            self.put(self.target(args[0], line), checked(sum(items)) if a == "Sum" else max(items))
+            self.put(self.target(args[0], line), checked(functools.reduce(operator.add, items, 0)) if a == "Sum" else max(items))
         else:
             self.loop(ref, args, this)
 
@@ -451,7 +527,8 @@ class Interpreter:
                     raise LangError(f"line {line}: the lambda's input must be a plain {kind}")
                 self.scopes.append({param.key: current[0]})
                 try:
-                    results.append(self.fit(checked(self.eval(expr)), element(out.type) if out else kind))
+                    results.append(self.fit(checked(self.wanted(expr, element(out.type) if out else kind, None)),
+                                            element(out.type) if out else kind))
                 finally:
                     self.scopes.pop()
                 if out is None:
@@ -459,7 +536,7 @@ class Interpreter:
             elif body[0] == "print":
                 print(display(self.eval(body[1], current)))
             elif body[0] == "setthis":
-                current[0] = self.fit(checked(self.eval(body[1], current)), kind)
+                current[0] = self.fit(checked(self.wanted(body[1], kind, current)), kind)
             elif body[0] == "call":
                 self.call(body[1], body[2], current)
             elif body[0] == "change":

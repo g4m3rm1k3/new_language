@@ -1,4 +1,5 @@
 """Types and the values programs work with."""
+import math
 import re
 from dataclasses import dataclass
 from typing import Any
@@ -16,17 +17,57 @@ def element(kind: str) -> str:
     return kind[4].lower() + kind[5:]
 
 
+KINDS = {"int": int, "string": str, "double": float, "bool": bool}
+NUMBERS = ("int", "double")
+
+
+def key_type(key: str) -> str:
+    """The type a field name starts with: doubleRadius -> double."""
+    return next(kind for kind in KINDS if key.startswith(kind))
+
+
+def kind_of(value: Value) -> str:
+    """The NL type of a value."""
+    if isinstance(value, list):
+        return "list"
+    return value.type if isinstance(value, EnumValue) else value.model if isinstance(value, Record) else \
+        next((kind for kind, python in KINDS.items() if type(value) is python), type(value).__name__)
+
+
+def number_text(value: float) -> str:
+    """The shortest digits that give back this double, written as JavaScript writes them."""
+    if value == 0:
+        return "0"
+    digits, _, power = f"{abs(value)!r}".partition("e")
+    whole, _, part = digits.partition(".")
+    point = len(whole) + int(power or 0)
+    digits = whole + part
+    point -= len(digits) - len(digits.lstrip("0"))
+    digits = digits.strip("0")
+    sign, size = "-" if value < 0 else "", len(digits)
+    if size <= point <= 21:
+        return sign + digits.ljust(point, "0")
+    if 0 < point <= 21:
+        return f"{sign}{digits[:point]}.{digits[point:]}"
+    if -6 < point <= 0:
+        return f"{sign}0.{'0' * -point}{digits}"
+    fraction = "." + digits[1:] if size > 1 else ""
+    return f"{sign}{digits[0]}{fraction}e{point - 1:+d}"
+
+
 def shown(value: Value) -> str:
     if isinstance(value, EnumValue):
         return f"{value.type}.{value.name}"
-    return f'"{value}"' if isinstance(value, str) else str(value)
+    return f'"{value}"' if isinstance(value, str) else display(value)
 
 
 def checked(value: Value) -> Value:
-    """Ints are 32-bit, the same as in the compiled C#."""
+    """Ints are 32-bit, the same as in the compiled C#. Doubles are always finite."""
     for v in value if isinstance(value, list) else [value]:
         if isinstance(v, int) and not -2**31 <= v < 2**31:
             raise LangError(f"int overflow: {v}")
+        if isinstance(v, float) and not math.isfinite(v):
+            raise LangError("double overflow")
     return value
 
 
@@ -65,20 +106,20 @@ class Record(dict):
                                    for k, v in self.items()})
 
     def __str__(self) -> str:
-        parts = ", ".join(f"{NAME_LABEL.sub('', k)}={'null' if v is None else v}"
+        parts = ", ".join(f"{NAME_LABEL.sub('', k)}={display(v)}"
                           for k, v in self.items())
         return f"{self.model[0].upper()}{self.model[1:]}({parts})"
 
 
-NAME_LABEL = re.compile(r"^(string|int)\??")
+NAME_LABEL = re.compile(r"^(string|int|double|bool)\??")
 
 
 def holds(value: Value, kind: str) -> bool:
     """Whether a value has exactly this type."""
     if is_list(kind):
         return isinstance(value, list) and all(holds(v, element(kind)) for v in value)
-    if kind in ("int", "string"):
-        return type(value) is {"int": int, "string": str}[kind]
+    if kind in KINDS:
+        return type(value) is KINDS[kind]
     return getattr(value, "type" if isinstance(value, EnumValue) else "model", None) == kind
 
 
@@ -90,4 +131,18 @@ def own(value: Value) -> Value:
 
 
 def display(value: Value) -> str:
-    return f"[{', '.join(map(str, value))}]" if isinstance(value, list) else str(value)
+    """The text print shows."""
+    if isinstance(value, list):
+        return f"[{', '.join(map(display, value))}]"
+    if isinstance(value, float):
+        return number_text(value)
+    return "null" if value is None else str(value).lower() if isinstance(value, bool) else str(value)
+
+
+def widened(value: Value, kind: str) -> Value:
+    """An int fits wherever a double is wanted."""
+    if kind == "double" and type(value) is int:
+        return float(value)
+    if kind == "listDouble" and isinstance(value, list):
+        return [widened(v, "double") for v in value]
+    return value

@@ -4,17 +4,22 @@ from collections.abc import Container, Iterable, Sequence
 from typing import Any
 
 from core.source import LangError
-from core.values import element, EnumDef, EnumValue, holds, Interface, is_list, Record
+from core.values import element, EnumDef, EnumValue, holds, Interface, is_list, NUMBERS, Record
 from core.types import Models, Value
 
 
 # Order is irrelevant. Reject competing suffixes instead of guessing.
 ACTIONS = ["ForUpdate", "HasValue", "Equals", "Length", "Under",
-           "Read", "Over", "Each", "For", "Int", "Add", "Sum", "Max", "Or"]
-BLOCK_ACTIONS = ("Equals", "HasValue", "Over", "Under", "Each")
-BUILTIN_TYPES = ("string", "int")
+           "Read", "Over", "Each", "For", "Int", "Add", "Sum", "Max", "Or",
+           "DivMod", "AtLeast", "AtMost", "Abs", "Sqrt", "Sin", "Cos", "Tan", "Atan2",
+           "Floor", "Ceiling", "Round", "Near", "ToDouble"]
+# These are only actions on these types, so intFirstRound and stringNear stay ordinary names.
+ONLY_ON = {"DivMod": ("int",), "AtLeast": NUMBERS, "AtMost": NUMBERS, "Abs": NUMBERS, "ToDouble": ("string",),
+           **dict.fromkeys(("Sqrt", "Sin", "Cos", "Tan", "Atan2", "Floor", "Ceiling", "Round", "Near"), ("double",))}
+BLOCK_ACTIONS = ("Equals", "HasValue", "Over", "Under", "Near", "Each")
+BUILTIN_TYPES = ("string", "int", "double", "bool")
 # comparison -> how many values it takes
-CONDITIONS = {"Equals": 1, "Over": 1, "Under": 1, "HasValue": 0}
+CONDITIONS = {"Equals": 1, "Over": 1, "Under": 1, "HasValue": 0, "Near": 2}
 
 
 def name_pattern(models: Iterable[str] = ()) -> re.Pattern[str]:
@@ -50,13 +55,14 @@ class Ref:
             raise LangError(f"line {line}: bad type in '{word}'")
         self.type = self.type[0].lower() + self.type[1:]
         self.glob, self.nullable, self.action = bool(scope), bool(q), None
+        actions = [a for a in actions if self.type in ONLY_ON.get(a, (self.type,))]
         if dot and (self.type in BUILTIN_TYPES or is_list(self.type)) and member in actions:
             self.action = member
             dot = ""
         else:
             candidates = [a for a in actions if rest.endswith(a) and len(rest) > len(a)]
-            # Over/Under require an integer. A list's KeepOver cannot mean Keep.Over.
-            if self.type != "int" and len(candidates) > 1:
+            # Over/Under require a number. A list's KeepOver cannot mean Keep.Over.
+            if self.type not in NUMBERS and len(candidates) > 1:
                 candidates = [a for a in candidates if a not in ("Over", "Under")]
             if len(candidates) > 1:
                 choices = " or ".join(f"{word[:-len(a)]}(+...)" if a == "Add" and not is_list(self.type)
@@ -94,7 +100,7 @@ class Ref:
             raise LangError(f"line {line}: unknown interface method {member}")
         if not name_pattern().match(member):
             raise LangError(f"line {line}: {self.type} has no field or method '{member}'")
-        inner = Ref(member, line, actions)
+        inner = Ref(member, line, ACTIONS)
         if inner.glob or inner.key not in self.fields and not inner.action:
             raise LangError(f"line {line}: {self.type} has no field or method '{member}'")
         if inner.key not in self.fields:
@@ -111,7 +117,7 @@ class Ref:
             return Record(self.base_type, {k: f[0] for k, f in self.fields.items()})
         if self.base_nullable:
             return None
-        return [] if is_list(self.base_type) else {"int": 0, "string": ""}[self.base_type]
+        return [] if is_list(self.base_type) else {"int": 0, "string": "", "double": 0.0, "bool": False}[self.base_type]
 
     def default(self) -> Value:
         return self.base_default()

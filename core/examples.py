@@ -1,10 +1,12 @@
 """Running the `example` lines of a program."""
 import copy
+import math
 import re
+from typing import Any
 
 from core.interpreter import Interpreter
 from core.source import ContractError, LangError
-from core.values import EnumValue, shown
+from core.values import holds, shown, widened
 from core.types import Functions, Value
 from core.names import Ref
 from core.nodes import Example
@@ -16,9 +18,7 @@ def run_example(functions: Functions, example: Example) -> str | None:
         raise LangError(f"line {example.line}: {message}", token=example.line)
 
     def fits(param: Ref, value: Value) -> None:
-        kind = value.type if isinstance(value, EnumValue) else \
-            "string" if isinstance(value, str) else "int"
-        if param.type != kind:
+        if not holds(widened(value, param.type), param.type):
             wrong(f"{param.key if param.key[0] != '_' else 'the result'} in example "
                   f"{example.name} is a {param.type}, not {shown(value)}")
 
@@ -52,6 +52,8 @@ def run_example(functions: Functions, example: Example) -> str | None:
     actual = scope.get(answer)
     if example.expected is None:
         return f"gave {shown(actual)}, but should fail"
-    if actual != example.expected:
+    expected: Any = example.expected
+    close = isinstance(actual, float) and math.isclose(actual, expected, rel_tol=1e-9, abs_tol=1e-9)
+    if actual != example.expected and not close:
         return f"gave {shown(actual)}, expected {shown(example.expected)}"
     return None

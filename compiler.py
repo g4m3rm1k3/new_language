@@ -16,14 +16,14 @@ import python_target
 from collections.abc import Iterable
 from types import ModuleType
 from typing import Any, NoReturn
-from core.checks import audit, bind_arguments, check_action
+from core.checks import audit, bind_arguments, check_action, check_widening
 from core.examples import run_example
 from core.nodes import Calculation, Joined, NUMBER_IN_TEXT
 from core.parser import Parser
 from core.source import LangError, tokenize
-from core.values import element, EnumDef, Fields, Interface, is_list, shown
+from core.values import element, EnumDef, Fields, Interface, is_list, shown, key_type, KINDS, NUMBERS
 from core.types import Block, Functions, Models, Node
-from core.names import Ref
+from core.names import Ref, ONLY_ON
 
 TARGETS = {"csharp": csharp, "python": python_target}
 
@@ -118,7 +118,7 @@ class Compiler:
         if ref.lazy:
             if ref.key not in self.checked_keys:
                 self.fail(ref, f"{ref.path} may be uninitialized; check HasValue or use Or")
-            return self.to.value(name, "int") if ref.type == "int" else name
+            return self.to.value(name, ref.type) if ref.type in KINDS and ref.type != "string" else name
         if not ref.nullable:
             return name
         if ref.path not in self.checked_keys:
@@ -126,6 +126,10 @@ class Compiler:
         return self.to.value(name, ref.type)
 
     def store(self, ref: Ref, code: str, kind: str, maybe_null: bool = False) -> None:
+        if ref.type == "double" and kind == "int":
+            code, kind = self.to.widen(code), "double"
+        if ref.type == "int" and kind == "double":
+            self.fail(ref, f"{ref.key} cannot hold a double; use Round, Floor or Ceiling")
         if kind != ref.type or (maybe_null and not ref.nullable):
             self.fail(ref, f"{ref.key} cannot hold a {kind}{'?' if maybe_null else ''}")
         name = self.place(ref)
@@ -156,7 +160,9 @@ class Compiler:
         if kind == "lit":
             if isinstance(node[1], str):
                 return self.to.string(node[1]), "string"
-            return str(node[1]), "int"
+            if isinstance(node[1], bool):
+                return self.to.truth(node[1]), "bool"
+            return repr(node[1]), "double" if isinstance(node[1], float) else "int"
         if kind == "ref":
             if node[1].action:
                 raise LangError(f"line {node[1].line}: an action cannot be used as a value")
@@ -171,23 +177,39 @@ class Compiler:
             return self.handlers[node[1]], "py"
         if kind == "math":
             _, op, a, b = node
+            left, right = a, b
             (a, ta), (b, tb) = self.expr(a, this), self.expr(b, this)
+            if {ta, tb} == {"int", "double"}:
+                a, b = self.widen(left, a, ta, "double")[0], self.widen(right, b, tb, "double")[0]
+                ta = tb = "double"
             if op == "join" and ta != "string":
                 op = "+"
-            if op == "join" and (tb in ("int", "string") or isinstance(self.models.get(tb), EnumDef)):
-                return self.to.math("+", a, b if tb == "string" else self.to.text(b), "string"), "string"
-            if op == "+" and {ta, tb} == {"int", "string"}:
+            if op == "join" and (tb in KINDS or isinstance(self.models.get(tb), EnumDef)):
+                return self.to.math("+", a, b if tb == "string" else self.to.text(b, tb), "string"), "string"
+            if op == "+" and {ta, tb} in ({"int", "string"}, {"double", "string"}):
                 raise LangError(NUMBER_IN_TEXT)
             if op == "join":
                 raise LangError(f"cannot add a {tb} to text")
-            if ta != tb or ta not in ("int", "string") or (ta == "string" and op != "+"):
+            if ta != tb or ta not in ("int", "double", "string") or (ta == "string" and op != "+"):
                 raise LangError(f"cannot use {op} on {ta} and {tb}")
             return self.to.math(op, a, b, ta), ta
+        if kind == "is":
+            return self.condition(node[1], node[2], this)[0], "bool"
         raise LangError(f"'{kind}' cannot be used as a value")
+
+    def widen(self, node: Node, code: str, kind: str, wanted: str) -> tuple[str, str]:
+        """An int becomes a double where a double is wanted."""
+        if kind != "int" or wanted != "double":
+            return code, kind
+        check_widening(node)
+        return (f"{node[1]}.0" if node[0] == "lit" else self.to.widen(code)), "double"
+
+    def wanted(self, node: Node, kind: str, this: Any = None) -> tuple[str, str]:
+        return self.widen(node, *self.expr(node, this), kind)
 
     def typed(self, node: Node, wanted: str, this: Any = None) -> str:
         """The code for a value that must have this type, copied if it could be shared."""
-        code, kind = self.expr(node, this)
+        code, kind = self.wanted(node, wanted, this)
         if kind != wanted:
             raise LangError(f"expected {'an' if wanted == 'int' else 'a'} {wanted}, got a {kind}")
         return self.copied(code, kind)
@@ -285,12 +307,12 @@ class Compiler:
                 return self.branch(ref, args, limit, body, this)
             return self.call(ref, args, this)
         if value is not None:
-            code, kind = self.expr(value, this)
-            if kind == "py" and ref.type in ("int", "string"):
+            code, kind = self.wanted(value, ref.type, this)
+            if kind == "py" and ref.type in KINDS:
                 code, kind = self.to.from_library(code, ref.type), ref.type
             return self.store(ref, code, kind)
         if args is not None:
-            values = [self.expr(a, this) for a in args]
+            values = [self.wanted(a, element(ref.type) if is_list(ref.type) else "", this) for a in args]
             if ref.fields is not None and not ref.field:
                 return self.store(ref, self.create(ref, values), ref.type)
             if any(kind != element(ref.type) for _, kind in values):
@@ -325,8 +347,10 @@ class Compiler:
         required = max((i + 1 for i, k in enumerate(keys) if not ref.fields[k][1]), default=0)
         if not required <= len(values) <= len(keys):
             self.fail(ref, f"{ref.type} takes {', '.join(keys)}")
-        for key, (_, kind) in zip(keys, values):
-            if kind != ("int" if key.startswith("int") else "string"):
+        for i, (key, (code, kind)) in enumerate(zip(keys, values)):
+            if kind == "int" and key_type(key) == "double":
+                values[i] = code, kind = self.to.widen(code), "double"
+            if kind != key_type(key):
                 self.fail(ref, f"{key} cannot hold a {kind}")
         return self.to.create(ref.type, list(zip(keys, (code for code, _ in values))))
 
@@ -347,28 +371,35 @@ class Compiler:
             return self.to.joined(ref.word, tests), proven
         if isinstance(ref, Calculation):
             (left, kind), (right, other) = (self.expr(a, this) for a in args)
-            if kind != other:
-                self.fail(ref, f"cannot compare {kind} with {other}")
+            self.comparable(ref, kind, other)
             if ref.action == "Equals":
                 return self.to.equals(left, right, kind), []
-            if kind != "int":
-                self.fail(ref, f"{ref.action} only works on int")
             return f"{left} {'>' if ref.action == 'Over' else '<'} {right}", []
         if ref.action == "HasValue":
             name = self.place(ref)
             if name is None or not (ref.nullable or ref.lazy):
                 self.fail(ref, "HasValue needs an existing nullable variable")
             return self.to.has_value(name), [ref.key if ref.lazy else ref.path]
+        if ref.type == "bool" and not ref.action:
+            return self.read(ref), []
+        if ref.action == "Near":
+            return self.to.near(self.read(ref), *(self.typed(a, "double", this) for a in args)), []
         if len(args) != 1:
             self.fail(ref, f"{ref.action} takes one value")
         left, (right, kind) = self.read(ref), self.expr(args[0], this)
-        if kind != ref.type:
-            self.fail(ref, f"cannot compare {ref.type} with {kind}")
+        self.comparable(ref, ref.type, kind)
         if ref.action == "Equals":
             return self.to.equals(left, right, kind), []
-        if ref.type != "int":
-            self.fail(ref, f"{ref.action} only works on int")
         return f"{left} {'>' if ref.action == 'Over' else '<'} {right}", []
+
+    def comparable(self, ref: Any, kind: str, other: str) -> None:
+        numbers = kind in NUMBERS and other in NUMBERS
+        if kind != other and not numbers:
+            self.fail(ref, f"cannot compare {kind} with {other}")
+        if ref.action != "Equals" and not numbers:
+            self.fail(ref, f"{ref.action} only works on int and double")
+        if ref.action == "Equals" and {kind, other} & {"double", "listDouble"}:
+            self.fail(ref, "a double is rarely exact, so use Near(value, 0.001), Over or Under")
 
     def forget(self, path: str) -> None:
         """A path (or a whole model) may be null again: it needs a new check."""
@@ -388,7 +419,7 @@ class Compiler:
                     found.add(ref.key)
                 if ref.action and args and args[-1][0] == "ref":
                     out = args[-1][1]
-                    if ref.action == "Int" or out.fields is not None and not out.field:
+                    if ref.action in ("Int", "ToDouble") or out.fields is not None and not out.field:
                         found.add(out.path)
             for item in node[1:]:
                 if isinstance(item, (list, tuple)):
@@ -489,6 +520,8 @@ class Compiler:
                 code, kind = name, arg.type
             else:
                 code, kind = self.expr(node, this)
+            if kind == "int" and p.type == "double":
+                code, kind = self.widen(node, code, kind, "double")
             if isinstance(p.fields, Interface) and kind in p.fields.implementations:
                 codes.append(self.to.copy(code, kind))
                 continue
@@ -510,7 +543,7 @@ class Compiler:
             failures.append((f"{name} {inverse[check.op]} {bound}", check.message(param)))
         if failures and param.invalid_default is not None:
             self.open(self.to.if_(self.to.any_failed([test for test, _ in failures])))
-            self.emit(self.to.assign(name, str(param.invalid_default)))
+            self.emit(self.to.assign(name, self.wanted(("lit", param.invalid_default), param.type)[0]))
             self.close()
             return  # A fallback can be a sentinel outside the accepted range.
         for test, message in failures:
@@ -531,7 +564,7 @@ class Compiler:
             raw = f"_given_{p.key}" if optional else p.key
             signature.append((raw, p.type, optional))
             if optional:
-                fallback, _ = self.expr(("lit", p.argument_default))
+                fallback, _ = self.wanted(("lit", p.argument_default), p.type)
                 self.emit(self.to.local(p.key, self.to.or_(raw, fallback)))
             if is_list(p.type):
                 self.emit(self.to.declare_range(p.key))
@@ -548,7 +581,7 @@ class Compiler:
             self.emit(self.to.local(bounds[key], self.find(key)))
         out = self.declare(result)
         self.return_context = result, bounds
-        self.block(body, inputs[0].key if inputs[0].type == "int" else None)
+        self.block(body, Item.of(inputs[0].key, inputs[0].type) if inputs[0].type in NUMBERS else None)
         if not body or body[-1][0] != "return":
             self.validate(result, bounds)
             self.emit(self.to.give_back(out))
@@ -571,11 +604,30 @@ class Compiler:
             if out.type != "int" or not out.nullable:
                 self.fail(ref, "text may not be a number, so use int?")
             self.store(out, self.to.to_int(self.read(ref)), "int", maybe_null=True)
+        elif a == "ToDouble":
+            out = self.target(args[0], ref.line)
+            if out.type != "double" or not out.nullable:
+                self.fail(ref, "text may not be a number, so use double?")
+            self.store(out, self.to.to_double(self.read(ref)), "double", maybe_null=True)
+        elif a == "DivMod":
+            outs = [self.target(node, ref.line) for node in args[1:]]
+            if outs[0].path == outs[1].path:
+                self.fail(ref, "DivMod needs two different variables for its answers")
+            code, by = self.read(ref), self.number(args[0], this)
+            answers = [self.fresh("_quotient"), self.fresh("_rest")]     # an answer may replace an input
+            for answer, op in zip(answers, "/%"):
+                self.emit(self.to.local(answer, self.to.math(op, code, by, "int")))
+            for out, answer in zip(outs, answers):
+                self.store(out, answer, "int")
+        elif a in ONLY_ON:
+            values = [self.read(ref), *(self.typed(n, ref.type, this) for n in args[:-1])]
+            kind = "int" if a in ("Floor", "Ceiling", "Round") else ref.type
+            self.store(self.target(args[-1], ref.line), self.to.maths(a, values, ref.type), kind)
         elif a == "Or":
             name = self.place(ref)
             if name is None or not (ref.nullable or ref.lazy):
                 self.fail(ref, "Or needs an existing nullable variable")
-            fallback, kind = self.expr(args[0], this)
+            fallback, kind = self.wanted(args[0], ref.type, this)
             if kind != ref.type:
                 self.fail(ref, f"the fallback must be a {ref.type}")
             self.store(self.target(args[1], ref.line), self.to.or_(name, fallback), ref.type)
@@ -590,7 +642,7 @@ class Compiler:
             name = self.place(ref) or self.declare(ref)
             self.emit(self.to.append(name, added))
         elif a in ("Sum", "Max"):
-            self.store(self.target(args[0], ref.line), self.to.total(a, self.read(ref)), "int")
+            self.store(self.target(args[0], ref.line), self.to.total(a, self.read(ref), element(ref.type)), element(ref.type))
         else:
             self.loop(ref, args)
 

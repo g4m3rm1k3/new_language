@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from collections.abc import Iterable
 from typing import Any, NoReturn
 
-from core.names import ACTIONS, Ref
+from core.names import BLOCK_ACTIONS, Ref
 from core.nodes import refs_in
 from core.source import LangError
 from core.values import checked, EnumDef, Fields, is_list, own
@@ -25,8 +25,12 @@ ACTION_RULES = {
     "Int": ActionRule((1,), ("string",)),
     "Length": ActionRule((1,), ("string", "list")),
     "Add": ActionRule((1,), ("list",)),
-    "Sum": ActionRule((1,), ("listInt",)),
-    "Max": ActionRule((1,), ("listInt",)),
+    "Sum": ActionRule((1,), ("listInt", "listDouble")),
+    "Max": ActionRule((1,), ("listInt", "listDouble")),
+    "DivMod": ActionRule((3,)),
+    "ToDouble": ActionRule((1,)),
+    **dict.fromkeys(("AtLeast", "AtMost", "Atan2"), ActionRule((2,))),
+    **dict.fromkeys(("Abs", "Sqrt", "Sin", "Cos", "Tan", "Floor", "Ceiling", "Round"), ActionRule((1,))),
     "Or": ActionRule((2,)),
     "For": ActionRule((1, 2, 3), ("list",)),
     "ForUpdate": ActionRule((1,), ("list",)),
@@ -47,11 +51,24 @@ def check_action(ref: Ref, args: list[Node]) -> None:
         fail(f"wrong number of values for {ref.action}")
 
 
-def destination(ref: Ref, args: list[Node]) -> Ref | None:
-    """The variable a call writes its answer to, if it has one."""
-    gives = ref.action in ("Int", "Length", "Sum", "Max", "Or", "String") \
-        or ref.action == "For" and len(args) == 2 or ref.action not in (*ACTIONS, "String")
-    return args[-1][1] if gives and args and args[-1][0] == "ref" else None
+def destinations(ref: Ref, args: list[Node]) -> list[Ref]:
+    """The variables a call writes its answers to: its last value, or last two for DivMod."""
+    if ref.action in ("Read", "Add", "ForUpdate", *BLOCK_ACTIONS) or ref.action == "For" and len(args) != 2:
+        return []
+    last = args[-2:] if ref.action == "DivMod" else args[-1:]
+    return [node[1] for node in last] if all(node[0] == "ref" for node in last) else []
+
+
+def whole_division(node: Node) -> bool:
+    """Whether an int calculation divides, which drops the fraction."""
+    return node[0] == "math" and (node[1] == "/" or whole_division(node[2]) or whole_division(node[3]))
+
+
+def check_widening(node: Node) -> None:
+    """An int may become a double, but not after it has lost its fraction."""
+    if whole_division(node):
+        raise LangError("/ between ints drops the fraction before this becomes a double; "
+                        "make one side a double, as in 5.0 / 2")
 
 
 def uses(node: object, read: set[str], written: list[Ref]) -> None:
@@ -83,8 +100,8 @@ def uses(node: object, read: set[str], written: list[Ref]) -> None:
                     read.add(ref.key)
                 if ref.action == "Each":
                     args = []               # only names the item
-                elif destination(ref, args):
-                    args = args[:-1]        # an answer may be ignored
+                else:
+                    args = args[:len(args) - len(destinations(ref, args))]      # an answer may be ignored
             elif args is not None or node[3] is not None:
                 written.append(ref)
             uses(args, read, written)
@@ -106,8 +123,7 @@ def always_sets(statements: Block, key: str) -> bool:
         if s[0] == "stmt":
             _, ref, args, value, _, block = s
             if ref.action:
-                out = destination(ref, args) if block is None else None
-                if out and out.key == key and not out.field:
+                if block is None and any(out.key == key and not out.field for out in destinations(ref, args)):
                     return True
             elif ref.key == key and not ref.field and (args is not None or value is not None):
                 return True

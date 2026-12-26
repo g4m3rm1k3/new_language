@@ -8,8 +8,8 @@ from core.checks import matching_signature
 from core.names import ACTIONS, BUILTIN_TYPES, name_pattern, Ref
 from core.nodes import Check, COMPARISONS, Example, refs_in
 from core.source import LangError, tokenize
-from core.statements import StatementParser
-from core.values import checked, element, EnumDef, EnumValue, Fields, Interface, is_list, own
+from core.statements import number, StatementParser, WORDS
+from core.values import element, EnumDef, EnumValue, Fields, holds, Interface, is_list, NUMBERS, own, widened
 from core.types import Block, Value, Node
 
 
@@ -57,11 +57,9 @@ class Parser(StatementParser):
 
     def example_value(self) -> Value:
         kind, text, line = self.t[self.i]
-        if kind == "num" or text == "-":
-            return self.parameter_value([])
+        if kind in ("num", "str") or text == "-" or text in WORDS:
+            return self.plain_value()
         self.next()
-        if kind == "str":
-            return text[1:-1]
         name, _, member = text.partition(".")
         definition = self.models.get(name)
         if isinstance(definition, EnumDef) and member in definition.members:
@@ -207,7 +205,7 @@ class Parser(StatementParser):
         if (not re.fullmatch(r"[a-z]+", name) or name in self.models
                 or name in (*BUILTIN_TYPES, "list", "this", "end", "global", "if", "else", "loop",
                             "function", "return", "enum", "interface", "implements", "model",
-                            "print", "and", "or")):
+                            "print", "and", "or", *WORDS)):
             raise LangError(f"line {line}: a type name must be one new lowercase word")
         return name, line
 
@@ -251,15 +249,13 @@ class Parser(StatementParser):
             f = Ref(text, at, self.actions)
             if f.glob or f.action or is_list(f.type) or f.key in fields:
                 raise LangError(f"line {at}: '{text}' cannot be a field "
-                                "(fields are int or string, not ending in an action)")
+                                "(fields are int, double, bool or string, not ending in an action)")
             default, optional = f.base_default(), f.nullable
             if self.peek() == "=":
                 self.next()
-                kind, value, _ = self.next()
-                wanted = "num" if f.type == "int" else "str"
-                if kind != wanted:
+                default = widened(self.plain_value(), f.type)
+                if not holds(default, f.type):
                     raise LangError(f"line {at}: wrong default for {text}")
-                default = checked(int(value)) if kind == "num" else value[1:-1]
                 optional = True
             self.expect(";")
             fields[f.key] = (default, optional)
@@ -277,20 +273,40 @@ class Parser(StatementParser):
                                     "with matching parameter types and requirements", code="NL104", token=line)
             api.implementations.add(name)
 
-    def parameter_value(self, earlier: list[Ref], allow_string: bool = False) -> int | str:
+    def plain_value(self) -> Value:
+        """A number, text, true or false."""
+        negative = self.peek() == "-"
+        if negative:
+            self.next()
+        kind, text, line = self.next()
+        if kind == "num":
+            return -number(text) if negative else number(text)
+        if not negative and kind == "str":
+            return text[1:-1]
+        if not negative and text in WORDS:
+            return WORDS[text]
+        raise LangError(f"line {line}: expected a value such as 5, 0.5, true or \"text\"", token=line)
+
+    def parameter_value(self, earlier: list[Ref], kind_wanted: str = "int") -> Value:
+        """A default or a bound: a literal of the wanted type, or for a bound an earlier number."""
+        kind, value, line = self.t[self.i]
+        if kind_wanted != "int":
+            if any(p.key == value and p.type in NUMBERS for p in earlier):
+                return self.next()[1]
+            found = widened(self.plain_value(), kind_wanted)
+            if not holds(found, kind_wanted):
+                raise LangError(f"line {line}: expected a {'quoted ' if kind_wanted == 'string' else ''}{kind_wanted}"
+                                f"{' default' if kind_wanted in ('string', 'bool') else ''}")
+            return found
         negative = self.peek() == "-"
         if negative:
             self.next()
         kind, value, line = self.next()
-        if allow_string:
-            if negative or kind != "str":
-                raise LangError(f"line {line}: expected a quoted string default")
-            return value[1:-1]
-        if kind == "num":
-            number = int(value) * (-1 if negative else 1)
-            if not -2**31 <= number < 2**31:
+        if kind == "num" and value.isdigit():
+            whole = int(value) * (-1 if negative else 1)
+            if not -2**31 <= whole < 2**31:
                 raise LangError(f"line {line}: value is outside the int range")
-            return number
+            return whole
         if not negative and any(p.key == value and p.type == "int" for p in earlier):
             return value
         expected = "an integer or an earlier int parameter" if earlier else "an integer"
@@ -306,27 +322,29 @@ class Parser(StatementParser):
         elif self.peek() in COMPARISONS:
             raise LangError(f"line {param.line}: put ':' before a requirement")
         while self.peek() in COMPARISONS:
-            if param.type != "int":
-                raise LangError(f"line {param.line}: inline checks need an int parameter")
+            if param.type not in NUMBERS:
+                raise LangError(f"line {param.line}: inline checks need an int parameter or a double")
             op = self.next()[1]
-            checks.append(Check(op, self.parameter_value(earlier)))
+            if param.type == "double" and op in ("==", "!="):
+                raise LangError(f"line {param.line}: a double is rarely exact, so use < <= > or >=")
+            checks.append(Check(op, self.parameter_value(earlier, param.type)))
         param.checks = tuple(checks)
         if self.peek() == "???":
             self.next()
             if not checks:
                 raise LangError(f"line {param.line}: '???' needs a requirement first")
-            param.invalid_default = param.argument_default = self.parameter_value([])
+            param.invalid_default = param.argument_default = self.parameter_value([], param.type)
             return
         if self.peek() == "?":
             self.next()
             if not checks:
                 raise LangError(f"line {param.line}: '?' needs a requirement first")
-            param.invalid_default = self.parameter_value([])
+            param.invalid_default = self.parameter_value([], param.type)
         if self.peek() == "??":
             self.next()
-            if param.type not in ("int", "string"):
-                raise LangError(f"line {param.line}: only int and string inputs have defaults")
-            param.argument_default = self.parameter_value([], param.type == "string")
+            if param.type not in BUILTIN_TYPES:
+                raise LangError(f"line {param.line}: only int, double, bool and string inputs have defaults")
+            param.argument_default = self.parameter_value([], param.type)
 
     def function(self, owner: str | None = None, signature: bool = False) -> None:
         """function keepOver(receiver, inputs..., result) { ... }"""

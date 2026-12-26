@@ -1,13 +1,15 @@
 """Writes Python. The rules are checked in compiler.py."""
 
+import inspect
 from typing import Any
-from core.values import is_list
+from core.values import is_list, key_type, KINDS, number_text
 from core.types import Functions, Value
 
-DEFAULT = {"int": "0", "string": '""'}
+DEFAULT = {"int": "0", "string": '""', "double": "0.0", "bool": "False"}
 null = "None"
 
-HELPERS = '''import re
+HELPERS = '''import math
+import re
 from dataclasses import dataclass, replace
 
 
@@ -29,6 +31,52 @@ def divide(a, b):
     return i32(a // b)
 
 
+def fin(x):
+    if not math.isfinite(x):
+        raise OverflowError("double overflow")
+    return x
+
+
+def real_divide(a, b):
+    if b == 0:
+        raise ZeroDivisionError("cannot divide by 0")
+    return fin(a / b)
+
+
+def square_root(x):
+    if x < 0:
+        raise ValueError("cannot take the square root of a negative number")
+    return math.sqrt(x)
+
+
+def round_half_up(x):
+    return i32(math.floor(x) + (x - math.floor(x) >= 0.5))
+
+
+def total(items):
+    result = 0.0
+    for item in items:
+        result += item
+    return fin(result)
+
+
+def to_double(text):
+    text = text.strip()
+    if not re.fullmatch(r"[+-]?([0-9]+(\\.[0-9]*)?|\\.[0-9]+)([eE][+-]?[0-9]+)?", text):
+        return None
+    x = float(text)
+    return x if math.isfinite(x) else None
+
+
+NUMBER_TEXT
+
+
+def text(value):
+    if isinstance(value, float):
+        return number_text(value)
+    return "null" if value is None else str(value).lower() if isinstance(value, bool) else str(value)
+
+
 def read_line():
     try:
         return input()
@@ -45,13 +93,15 @@ def to_int(text):
 
 
 def from_library(value, kind):
+    if kind is float and type(value) is int:
+        value = float(value)
     if type(value) is not kind:
         raise TypeError(f"the library gave {value!r}, not {kind.__name__}")
     return value
 
 
 def show_list(items):
-    return "[" + ", ".join(map(str, items)) + "]"
+    return "[" + ", ".join(map(text, items)) + "]"
 
 
 def indexes(count, bounds):
@@ -65,6 +115,8 @@ def indexes(count, bounds):
         raise IndexError("range goes outside the list")
     return result
 '''
+
+HELPERS = HELPERS.replace("NUMBER_TEXT", inspect.getsource(number_text).strip())
 
 depth, pass_line = 1, ["pass"]
 close: list[str] = []
@@ -102,10 +154,10 @@ def interface(name: str, methods: Any) -> list[str]:
 def model(name: str, fields: Any, api: Any, library: bool) -> list[str]:
     lines, shown = [], []
     for key, (default, _) in fields.items():
-        kind = "int" if key.startswith("int") else "str"
+        kind = KINDS[key_type(key)].__name__
         lines.append(f"    {prop(key)}: {kind} = {default!r}")
-        label = key.split("?")[-1] if "?" in key else key[3 if kind == "int" else 6:]
-        shown.append(f"{label}={{'null' if self.{prop(key)} is None else self.{prop(key)}}}")
+        label = key.split("?")[-1] if "?" in key else key[len(key_type(key)):]
+        shown.append(f"{label}={{text(self.{prop(key)})}}" if kind in ("float", "bool") else f"{label}={{'null' if self.{prop(key)} is None else self.{prop(key)}}}")
     title = name[0].upper() + name[1:]
     if api:
         for method, params in api.methods.items():
@@ -117,7 +169,7 @@ def model(name: str, fields: Any, api: Any, library: bool) -> list[str]:
 def prompt(code: str) -> str: return f'print({code}, end="", flush=True)'
 def handler(name: str) -> str: return f"def {name}(*_):"
 def shared(names: list[str]) -> str: return "nonlocal " + ", ".join(names)
-def from_library(code: str, kind: str) -> Value: return f"from_library({code}, {'int' if kind == 'int' else 'str'})"
+def from_library(code: str, kind: str) -> Value: return f"from_library({code}, {KINDS[kind].__name__})"
 def declare_range(name: str) -> str: return f"{name}_range = (0, -1, 1)"
 def local(name: str, code: str) -> str: return f"{name} = {code}"
 def assign(name: str, code: str) -> str: return f"{name} = {code}"
@@ -138,16 +190,33 @@ def copy(code: str, kind: str) -> str: return f"list({code})" if is_list(kind) e
 def list_of(items: str, kind: str) -> str: return "[" + ", ".join(items) + "]"
 def math(op: str, a: str, b: str, kind: str) -> str:
     if op in ("/", "%"):
-        return f"{'divide' if op == '/' else 'remainder'}({a}, {b})"
-    return f"i32({a} {op} {b})" if kind == "int" else f"({a} {op} {b})"
-def text(code: str) -> str: return f"str({code})"
+        return f"{'real_' if op + kind == '/double' else ''}{'divide' if op == '/' else 'remainder'}({a}, {b})"
+    return f"i32({a} {op} {b})" if kind == "int" else f"fin({a} {op} {b})" if kind == "double" else f"({a} {op} {b})"
+def widen(code: str) -> str: return f"float({code})"
+def truth(value: bool) -> str: return str(value)
+def near(value: str, other: str, limit: str) -> str: return f"abs({value} - {other}) <= {limit}"
+def maths(action: str, values: list[str], kind: str) -> str:
+    inside = ", ".join(values)
+    if action in ("AtLeast", "AtMost"):
+        return f"{'max' if action == 'AtLeast' else 'min'}({inside})"
+    if action == "Abs":
+        return f"i32(abs({inside}))" if kind == "int" else f"abs({inside})"
+    if action in ("Floor", "Ceiling"):
+        return f"i32(math.{'floor' if action == 'Floor' else 'ceil'}({inside}))"
+    return f"{ {'Sqrt': 'square_root', 'Round': 'round_half_up'}.get(action, 'math.' + action.lower())}({inside})"
+def to_double(code: str) -> str: return f"to_double({code})"
+def text(code: str, kind: str) -> str:
+    return f"text({code})" if kind in ("double", "bool") else f"str({code})"
 def has_value(name: str) -> str: return f"{name} is not None"
 def equals(a: str, b: str, kind: str) -> str: return f"{a} == {b}"
-def show(code: str, kind: str) -> str: return f"print(show_list({code}))" if is_list(kind) else f"print({code})"
+def show(code: str, kind: str) -> str:
+    return f"print(show_list({code}))" if is_list(kind) else \
+        f"print(text({code}))" if kind in ("double", "bool") else f"print({code})"
 def to_int(code: str) -> str: return f"to_int({code})"
 def or_(name: str, fallback: str) -> str: return f"({fallback} if {name} is None else {name})"
 def length(code: str, kind: str) -> str: return f"len({code})"
-def total(action: str, code: str) -> str: return f"i32(sum({code}))" if action == "Sum" else f"max({code})"
+def total(action: str, code: str, kind: str) -> str:
+    return f"max({code})" if action == "Max" else f"total({code})" if kind == "double" else f"i32(sum({code}))"
 def give_back(name: str) -> str: return f"return {name}"
 def contract_error(message: str) -> str: return f"raise ValueError({string(message)})"
 def joined(word: str, tests: list[str]) -> str: return f" {word} ".join(tests)

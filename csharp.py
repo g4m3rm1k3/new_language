@@ -1,12 +1,12 @@
 """Writes C#. The rules are checked in compiler.py."""
 
 from typing import Any
-from core.values import element, is_list
+from core.values import element, is_list, key_type
 from core.types import Functions
 
-CS_TYPE = {"int": "int", "string": "string"}
+CS_TYPE = {"int": "int", "string": "string", "double": "double", "bool": "bool"}
 null = "null"
-DEFAULT = {"int": "0", "string": '""'}
+DEFAULT = {"int": "0", "string": '""', "double": "0.0", "bool": "false"}
 
 HELPERS = r'''
 static class Rt
@@ -39,7 +39,44 @@ static class Rt
     public static int? ToInt(string text) =>
         System.Text.RegularExpressions.Regex.IsMatch(text.Trim(), @"^[+-]?[0-9]+\z")
         && int.TryParse(text.Trim(), out var n) ? n : null;
-    public static string Show<T>(List<T> list) => "[" + string.Join(", ", list) + "]";
+    public static string Show<T>(List<T> list) => "[" + string.Join(", ", list.Select(item => Text(item))) + "]";
+    public static double? ToDouble(string text) =>
+        System.Text.RegularExpressions.Regex.IsMatch(text.Trim(), @"^[+-]?([0-9]+(\.[0-9]*)?|\.[0-9]+)([eE][+-]?[0-9]+)?\z")
+        && double.TryParse(text.Trim(), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var n)
+        && double.IsFinite(n) ? n : null;
+    // Doubles are always finite, as ints never wrap around.
+    public static double Fin(double x) => double.IsFinite(x) ? x : throw new OverflowException("double overflow");
+    public static double Divide(double a, double b) =>
+        b == 0 ? throw new DivideByZeroException("cannot divide by 0") : Fin(a / b);
+    public static double Remainder(double a, double b)
+    {
+        if (b == 0) throw new DivideByZeroException("cannot take a remainder by 0");
+        double r = a % b;
+        return r != 0 && r < 0 != b < 0 ? r + b : r;
+    }
+    public static double Sqrt(double x) =>
+        x < 0 ? throw new ArgumentException("cannot take the square root of a negative number") : Math.Sqrt(x);
+    public static int Round(double x) => checked((int)(Math.Floor(x) + (x - Math.Floor(x) >= 0.5 ? 1 : 0)));
+    public static string Text(object? value) => value switch
+    {
+        null => "null", bool b => b ? "true" : "false", double d => Number(d), _ => value.ToString() ?? "",
+    };
+    // The shortest digits that give back this double, written as JavaScript writes them.
+    static string Number(double value)
+    {
+        if (value == 0) return "0";
+        var parts = Math.Abs(value).ToString("R", System.Globalization.CultureInfo.InvariantCulture).Split('E');
+        var halves = parts[0].Split('.');
+        int point = halves[0].Length + (parts.Length > 1 ? int.Parse(parts[1], System.Globalization.CultureInfo.InvariantCulture) : 0);
+        string digits = string.Concat(halves), sign = value < 0 ? "-" : "";
+        point -= digits.Length - digits.TrimStart('0').Length;
+        digits = digits.Trim('0');
+        int size = digits.Length;
+        if (size <= point && point <= 21) return sign + digits.PadRight(point, '0');
+        if (0 < point && point <= 21) return sign + digits[..point] + "." + digits[point..];
+        if (-6 < point && point <= 0) return sign + "0." + new string('0', -point) + digits;
+        return sign + digits[0] + (size > 1 ? "." + digits[1..] : "") + "e" + (point > 0 ? "+" : "-") + Math.Abs(point - 1);
+    }
     public static int Length(string s) => s.EnumerateRunes().Count();
 }
 '''
@@ -96,14 +133,17 @@ def interface(name: str, methods: Any) -> list[str]:
 def model(name: str, fields: Any, api: Any, library: bool) -> list[str]:
     lines, shown = [], []
     for key, (default, _) in fields.items():
-        kind = "int" if key.startswith("int") else "string"
-        value = "null" if default is None else string(default) if kind == "string" else str(default)
+        kind = key_type(key)
+        value = "null" if default is None else string(default) if kind == "string" else \
+            truth(default) if kind == "bool" else repr(default)
         q = "?" if "?" in key else ""
         lines.append(f"    public {kind}{q} {prop(key)} {{ get; set; }} = {value};")
         label = key.split("?")[-1] if q else key[len(kind):]
         part = f'(({prop(key)}){".ToString()" if q and kind == "int" else ""} ?? "null")'
         if q and kind == "int":
             part = f'({prop(key)}?.ToString() ?? "null")'
+        elif kind in ("double", "bool"):
+            part = f"Rt.Text({prop(key)})"
         elif not q:
             part = prop(key)
         shown.append(f'"{label}=" + {part}')
@@ -138,21 +178,36 @@ def loop(i: str, items: str) -> str: return f"foreach (var {i} in Rt.Indexes({it
 def count(n: str, first: str, last: str) -> str:
     return f"for (long i{n} = {first}, last{n} = {last}; i{n} <= last{n}; i{n}++)"
 def count_item(n: str) -> str: return f"(int)i{n}"
-def value(name: str, kind: str) -> str: return name + (".Value" if kind == "int" else "!")
+def value(name: str, kind: str) -> str: return name + ("!" if kind == "string" else ".Value")
 def copy(code: str, kind: str) -> str: return f"new {cs_type(kind)}({code})" if is_list(kind) else f"({code} with {{ }})"
 def list_of(items: str, kind: str) -> str: return f"new {cs_type(kind)} {{ " + ", ".join(items) + " }"
 def math(op: str, a: str, b: str, kind: str) -> str:
     if op in ("/", "%"):
         return f"Rt.{'Divide' if op == '/' else 'Remainder'}({a}, {b})"
-    return f"({a} {op} {b})"
-def text(code: str) -> str: return f"({code}).ToString()"
+    return f"Rt.Fin({a} {op} {b})" if kind == "double" else f"({a} {op} {b})"
+def widen(code: str) -> str: return f"(double)({code})"
+def truth(value: bool) -> str: return "true" if value else "false"
+def near(value: str, other: str, limit: str) -> str: return f"Math.Abs({value} - {other}) <= {limit}"
+def maths(action: str, values: list[str], kind: str) -> str:
+    inside = ", ".join(values)
+    if action in ("Sqrt", "Round"):
+        return f"Rt.{action}({inside})"
+    if action in ("Floor", "Ceiling"):
+        return f"checked((int)Math.{action}({inside}))"
+    return f"Math.{ {'AtLeast': 'Max', 'AtMost': 'Min'}.get(action, action)}({inside})"
+def to_double(code: str) -> str: return f"Rt.ToDouble({code})"
+def text(code: str, kind: str) -> str:
+    return f"Rt.Text({code})" if kind in ("double", "bool") else f"({code}).ToString()"
 def has_value(name: str) -> str: return f"{name} != null"
 def equals(a: str, b: str, kind: str) -> str: return f"{a}.SequenceEqual({b})" if is_list(kind) else f"{a} == {b}"
-def show(code: str, kind: str) -> str: return f"Console.WriteLine({f'Rt.Show({code})' if is_list(kind) else code});"
+def show(code: str, kind: str) -> str:
+    code = f"Rt.Show({code})" if is_list(kind) else f"Rt.Text({code})" if kind in ("double", "bool") else code
+    return f"Console.WriteLine({code});"
 def to_int(code: str) -> str: return f"Rt.ToInt({code})"
 def or_(name: str, fallback: str) -> str: return f"{name} ?? {fallback}"
 def length(code: str, kind: str) -> str: return f"{code}.Count" if is_list(kind) else f"Rt.Length({code})"
-def total(action: str, code: str) -> str: return f"{code}.{action}()"
+def total(action: str, code: str, kind: str) -> str:
+    return f"Rt.Fin({code}.Aggregate(0.0, (a, b) => a + b))" if (action, kind) == ("Sum", "double") else f"{code}.{action}()"
 def give_back(name: str) -> str: return f"return {name};"
 def contract_error(message: str) -> str: return f"throw new ArgumentException({string(message)});"
 def joined(word: str, tests: list[str]) -> str: return {"and": " && ", "or": " || "}[word].join(tests)

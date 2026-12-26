@@ -35,6 +35,7 @@ EXPECTED = {
     "fizzbuzz": "1\n2\nFizz\n4\nBuzz\nFizz\n7\n8\nFizz\nBuzz\n11\nFizz\n13\n14\nFizzBuzz\n",
     "loop": "11\n12\n21\n22\n1\n2\n3\n2147483646\n2147483647\n6\n1\n3\n10\n",
     "changes": "15\n40\n80\nFizzBuzz!\n9\n6\n3\n1\n3\n7\n-5\n30\n",
+    "numbers": (here/"tests/numbers.txt").read_text(),
     "joined": "either 3\neither 5\nboth 15\neither 15\nset\nnot set\nin\n10\nfunction\n",
     "print": "hi\n7\n-2\n3\n[1, 2]\nTwo\nBox(Wide=4)\n4\nab\nsmall\n1\n2\n7\n",
     "steps": "1\n4\nneg\nvars\nfield\nfunction\n3\n",
@@ -50,6 +51,10 @@ RUNTIME = {
     "explicit sentinel": "contract failed: intBalance > 0",
     "remainder by zero": "cannot take a remainder by 0",
     "divide by zero": "cannot divide by 0",
+    "sqrt of negative": "square root of a negative",
+    "double overflow": "double overflow",
+    "double divide by zero": "cannot divide by 0",
+    "divmod by zero": "cannot divide by 0",
     "divide overflow": "overflow",
 }
 CASES = {
@@ -62,6 +67,11 @@ CASES = {
     intR = 1 + 2 * 9 / 3; print intR; intA = 7; intA(*3, /2); print intA;
     ifIntA(/3)Equals(3) { stringS = "half"; print stringS; }
  """, ""),
+ "numbers": ((here/"tests/numbers.nl").read_text(), ""),
+ "sqrt of negative": ("doubleX = -1; doubleXSqrt(doubleY); print doubleY;", ""),
+ "double overflow": ("doubleX = 1e300; print doubleX * doubleX;", ""),
+ "double divide by zero": ("doubleX = 1; doubleY = 0; print doubleX / doubleY;", ""),
+ "divmod by zero": ("intX = 1; intY = 0; intXDivMod(intY, intA, intB); print intA;", ""),
  "joined": ("""
     enum size { Small, Big }
     function kind(intX, stringOut) {
@@ -451,6 +461,25 @@ with tempfile.TemporaryDirectory() as d:
         except Exception as e:
             check("rejects " + label, type(e).__name__ == "LangError", e)
     for label, source, message in [
+        ("lost fraction", "doubleX = 5 / 2; print doubleX;", "drops the fraction"),
+        ("lost fraction in a sum", "intA = 5; doubleX = 1.5 + intA / 2; print doubleX;", "drops the fraction"),
+        ("lost fraction in a call", "function f(doubleA, doubleB) { doubleB = doubleA; } doubleX = 1; doubleX.F(doubleY); listDoubleL(7 / 2); print listDoubleL; print doubleY;", "drops the fraction"),
+        ("double in an int", "intA = 1.5; print intA;", "use Round, Floor or Ceiling"),
+        ("double equals", "doubleA = 1; ifDoubleAEquals(1) { print 1; }", "use Near"),
+        ("steps double equals", "doubleA = 1; ifDoubleA(*2)Equals(2) { print 1; }", "use Near"),
+        ("double contract equals", "function f(doubleA : == 1, intB) { intB = 1; }", "rarely exact"),
+        ("near without tolerance", "doubleA = 1; ifDoubleANear(1) { print 1; }", "wrong number of values"),
+        ("bool equals true", "boolA = true; ifBoolAEquals(true) { print 1; }", "write ifBoolA"),
+        ("bool from an int", "boolA = 1; print boolA;", "cannot hold a int"),
+        ("bool sum", "boolA = true; print boolA + boolA;", "cannot use + on bool"),
+        ("bool in brackets", "boolA(true); print boolA;", "set a bool with ="),
+        ("bool over", "boolA = true; ifBoolAOver(0) { print 1; }", "cannot compare bool with int"),
+        ("text as a test", "stringA = \"x\"; ifStringA { print 1; }", "needs to end in"),
+        ("same divmod answers", "intA = 7; intADivMod(2, intB, intB); print intB;", "two different variables"),
+        ("divmod on a double", "doubleA = 7; doubleADivMod(2, intB, intC); print intB; print intC;", "a step starts with"),
+        ("text plus double", "stringA = \"x\" + 1.5; print stringA;", "to put a number in text"),
+        ("huge double", "doubleA = 1e999; print doubleA;", "double overflow"),
+        ("model called true", "model true { intA; }", "a type name must be"),
         ("old print", "intA = 1; intAPrint();", "write print intA;"),
         ("old dotted print", "listIntA(1); listIntA.Print();", "write print listIntA;"),
         ("old this print", "loop(1, 2) { thisPrint(); }", "write print this;"),
