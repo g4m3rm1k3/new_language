@@ -2,6 +2,7 @@
 import importlib.util
 import re
 import pathlib
+from dataclasses import replace
 from typing import Any
 
 from core.checks import matching_signature
@@ -352,7 +353,21 @@ class Parser(StatementParser):
             if param.type == "double" and op in ("==", "!="):
                 raise LangError(f"line {param.line}: a double is rarely exact, so use < <= > or >=")
             checks.append(Check(op, self.parameter_value(earlier, param.type)))
+            if self.peek() == "?" and self.peek(1) == "fail":       # the reason for the comparisons before it
+                self.next()
+                self.next()
+                kind, text, at = self.next()
+                if kind != "str":
+                    raise LangError(f"line {at}: say why, as in ? fail \"Not enough money\"", token=at)
+                checks = [check if check.why is not None else replace(check, why=text[1:-1]) for check in checks]
         param.checks = tuple(checks)
+        if self.peek() in ("?", "??", "???") and self.peek(1) == "fail":
+            at = self.t[self.i + 1][2]
+            raise LangError(f"line {at}: fail goes after a requirement and one ?, as in "
+                            "intAmount : > 0 ? fail \"Nothing to take\"", token=at)
+        if self.peek() in ("?", "???") and any(check.why is not None for check in checks):
+            at = self.t[self.i][2]
+            raise LangError(f"line {at}: a bad {param.key} either fails or gets another value, not both", token=at)
         if self.peek() == "???":
             self.next()
             if not checks:

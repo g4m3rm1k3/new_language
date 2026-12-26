@@ -134,7 +134,7 @@ function definitions(source, read, loading = []) {
   // Whether a call can fail: a fail line, a requirement without a fallback, or a call that can fail and is not handled.
   const canFail = (from, open, methods = {}) => {
     const close = closing(from, open), block = from.indexOf("{", close), stop = from.indexOf(";", close);
-    if (parts(from.slice(open + 1, close)).some(p => /:/.test(p) && !/\?\?\?|[^?]\?(?!\?)/.test(p.slice(p.indexOf(":"))))) return true;
+    if (parts(from.slice(open + 1, close)).some(p => /:/.test(p) && (/\?\s*fail\b/.test(p) || !/\?\?\?|[^?]\?(?!\?)/.test(p.slice(p.indexOf(":")))))) return true;
     const inside = block >= 0 && (stop < 0 || block < stop) ? from.slice(block, closing(from, block)) : "";
     return /\bfail\b/.test(inside) || !/\bFailed\b|\)\s*Or\s*\(/.test(inside)
       && (Object.entries(found.functions).some(([name, f]) => f.fails && new RegExp(`${name}\\s*\\(`).test(inside))
@@ -534,6 +534,10 @@ function suggest(source, offset, read = () => "", auto = "") {
   const inModel = holder === "model" || holder === "interface";
   if (inModel || isHeader) {
     if (at.statement && fits("function") && typed) offer("function", "function ${1:name}($2) {\n\t$0\n}", "", 5, { kind: "word" });
+    if (isHeader && /[^?]\?\s*$/.test(at.args) && fits("fail")) { // a bad value stops the function
+      offer("fail", 'fail "$0"', "say why it is wrong", 0, { kind: "word", doc: "Stop and say why, when the requirement is broken.", example: 'function withdraw(intBalance, intAmount : <= intBalance ? fail "Not enough money", intLeft) { }' });
+      return { start: at.start, items };
+    }
     if (isHeader && !/(^|,)\s*$/.test(at.args) || inModel && !at.statement) return none;
     offerNew(true);
     return { start: at.start, items };

@@ -38,7 +38,8 @@ EXPECTED = {
     "changes": "15\n40\n80\nFizzBuzz!\n9\n6\n3\n1\n3\n7\n-5\n30\n",
     "numbers": (here/"tests/numbers.txt").read_text(),
     "failures": (here/"tests/failures.txt").read_text(),
-    "failures example": "Could not withdraw: Not enough money\n100\n0\n70\n50\n[Not enough money]\n",
+    "failures example": "Could not withdraw: Not enough money\n100\n0\n70\n50\n[Not enough money]\nIt does not split in two\n",
+    "reasons": "none\nlots\n4\nfull\nlots\n4\n",
     "nested": (here/"tests/nested.txt").read_text(),
     "answers": (here/"tests/answers.txt").read_text(),
     "value if": "old timer\nadult\nchild\n-1\n4\n2.5\nBig\n[1, 2, 3]\n[1, 2]\n[0, 2]\nleft: small\n8\n",
@@ -80,6 +81,17 @@ CASES = {
  "numbers": ((here/"tests/numbers.nl").read_text(), ""),
  "failures": ((here/"tests/failures.nl").read_text(), ""),
  "failures example": ((here/"examples/failures.nl").read_text(), ""),
+ "reasons": ('''
+    interface bag { function take(intN : > 0 <= 5 ? fail "ignored", intOut : >= 0); }
+    model box implements bag { intHas = 5; function take(intN : > 0 ? fail "none" <= 5 ? fail "lots", intOut : >= 0 ? fail "full") { intOut = self.intHas - intN; } }
+    function use(intN, bagB, intOut) { bagB.take(intN, intOut); }
+    boxA; intX = 0;
+    boxA.take(0, intX)Failed(stringWhy) { printLine stringWhy; }
+    boxA.take(6, intX)Failed(stringWhy) { printLine stringWhy; }
+    boxA.take(1, intX)Failed(stringWhy) { printLine stringWhy; } printLine intX;
+    boxA.intHas = 2; boxA.take(4, intX)Failed(stringWhy) { printLine stringWhy; }
+    intSix = 6; intSixUse(boxA, intX)Failed(stringWhy) { printLine stringWhy; } printLine intX;
+ ''', ""),
  "unhandled fail": ('function f(intA, intO) { fail "Not enough money"; } intA = 1; intAF(this); printLine intA;', ""),
  "bug behind Or": ('function f(intA, intB : > -1, intO) { intO = intA / intB | Floor; } intA = 1; printLine intAF(0)Or(9);', ""),
  "bug behind Failed": ('function f(intA, intB : > 0, intO) { intO = intA * intB; } intA = 2147483647; intAF(2, this)Failed() { printLine 1; } printLine intA;', ""),
@@ -753,6 +765,12 @@ with tempfile.TemporaryDirectory() as d:
                "function twice(intN, intOut) { intOut = intN * 2; } function safe(intN, intM : > 0 ? 1, intOut) { intOut = intN; } "
                "function calm(intN, intOut) { intOut = intNWithdraw(5)Or(0) + 1; } intW = 100; ")
     for label, source, problem in [
+        ('fail and a value', 'function f(intA, intB : > 0 ? fail "x" < 9 ? 1, intO) { intO = 1; }', 'either fails or gets another value'),
+        ('fail and one value for both', 'function f(intA, intB : > 0 ? fail "x" ??? 1, intO) { intO = 1; }', 'either fails or gets another value'),
+        ('reason missing', 'function f(intA, intB : > 0 ? fail, intO) { intO = 1; }', 'say why'),
+        ('reason is a number', 'function f(intA, intB : > 0 ? fail 5, intO) { intO = 1; }', 'say why'),
+        ('fail without a requirement', 'function f(intA, intB ? fail "x", intO) { intO = 1; }', 'fail goes after a requirement'),
+        ('fail when missing', 'function f(intA, intB : > 0 ?? fail "x", intO) { intO = 1; }', 'fail goes after a requirement'),
         ('new answer without a value', 'intWWithdraw(5, intL)Failed(stringWhy) { printLine stringWhy; } printLine intL;', 'intL has no value when this fails'),
         ('new answer set on one path', 'intWWithdraw(5, intL)Failed() { if(intWOver(3)) { intL = 1; } } printLine intL;', 'intL has no value when this fails'),
         ('new answer read too early', 'intWWithdraw(5, intL)Failed() { printLine intL; intL = 1; } printLine intL;', 'because the call failed'),

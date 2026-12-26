@@ -113,6 +113,10 @@ const PLACES = [
   ["intWalletWithdraw(1)|", ["Withdraw"], ["Failed"]],
   ["function half(intPart, intOut) { fa|", ["fail"]],
   ["fai|", [], ["fail"]],
+  ["function take(intHave, intN : > 0 ? f|, intLeft) { intLeft = intHave - intN; }", ["fail"]],
+  ["function take(intHave, intN : > 0 ?? f|, intLeft) { intLeft = intHave - intN; }", []],
+  ["function take(intHave, intN : > 0 ? fail \"no\", intLeft) { intLeft = intHave - intN; } intWalletTake(1, this)|", ["Failed"]],
+  ["function take(intHave, intN : > 0 ? 1, intLeft) { intLeft = intHave - intN; } intWalletTake(1, this)|", []],
   ["retu|", [], ["return"]]
 ];
 

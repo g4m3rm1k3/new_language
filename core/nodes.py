@@ -1,7 +1,7 @@
 """The pieces of a parsed program that are not plain tuples."""
 import operator
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from collections.abc import Iterator
 from typing import Any
 
@@ -56,8 +56,11 @@ COMPARISONS = {"<": operator.lt, "<=": operator.le, ">": operator.gt,
 class Check:
     op: str
     bound: int | float | str  # literal or input name
+    why: str | None = field(default=None, compare=False)      # the reason after ? fail
 
     def message(self, param: Ref) -> str:
+        if self.why is not None:
+            return self.why
         return f"contract failed: {param.key} {self.op} "\
             f"{self.bound if isinstance(self.bound, str) else display(self.bound)}"
 

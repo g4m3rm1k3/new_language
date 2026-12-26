@@ -64,8 +64,7 @@ same filename. Edit the NL source and regenerate the outputs.
 ## When something fails
 
 ```nl
-function withdraw(intBalance, intAmount : > 0, intLeft) {
-    if(intAmountOver(intBalance)) { fail "Not enough money"; }
+function withdraw(intBalance, intAmount : <= intBalance ? fail "Not enough money", intLeft) {
     intLeft = intBalance - intAmount;
 }
 
@@ -77,8 +76,9 @@ printLine intWallet;                       // 100, as it was
 printLine intWalletWithdraw(500)Or(0);     // 0
 ```
 
-`fail` says why. `Failed` handles it on the line that can fail, and `Or` gives another value.
-A broken requirement is handled the same way. Without either, the program stops.
+`? fail` says why when the requirement is broken. Inside a function, `fail "...";` does the same
+for anything a requirement can't say. `Failed` handles it on the line that can fail, and `Or` gives another value.
+Without either, the program stops.
 See [failures](examples/failures.nl) and [the guide](docs/guide.md#16-when-something-fails).
 
 ## Inline requirements

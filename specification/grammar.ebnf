@@ -19,7 +19,8 @@ function     = signature, block ;
 signature    = "function", identifier, "(", [ params ], ")" ;
 params       = param, { ",", param }, [ "," ] ;
 param        = typedName, [ requirement ], [ fallback ] ;
-requirement  = ":", comparison, { comparison } ;
+requirement  = ":", comparison, [ reason ], { comparison, [ reason ] } ;
+reason       = "?", "fail", string ;                       (* not together with a ? or ??? value *)
 comparison   = ( "<" | "<=" | ">" | ">=" | "==" | "!=" ), ( signed | typedName ) ;
 fallback     = "???", signed | "?", signed, [ "??", signed ]
              | "??", ( signed | string | bool ) ;

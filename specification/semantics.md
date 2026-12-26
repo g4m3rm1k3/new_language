@@ -164,7 +164,10 @@ also be its own destination. See the `destination alias` case.
 
 `fail expr;` stops a function and gives the reason, which is text. It works only in a
 function and nothing may follow it in its block. A broken requirement without a fallback is
-also a failure, with a reason such as `contract failed: intAmount > 0`. A failure leaves every
+also a failure. `intAmount : > 0 ? fail "Nothing to take"` gives its reason. Without one the reason
+is `contract failed: intAmount > 0`. A reason is quoted text and covers the comparisons before it that
+have none yet, so each comparison can have its own. It cannot be combined with a `?` or `???`
+value for the same input. `??` still applies to a missing value. Matching an interface ignores reasons. A failure leaves every
 function it passes through until a line handles it. Unhandled, it stops the program.
 
 | Write | When something on the left fails |

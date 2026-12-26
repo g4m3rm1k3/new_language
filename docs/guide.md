@@ -1873,6 +1873,7 @@ stops: line 1: contract failed: intLeft >= 0
 | After the requirement | Bad value | Missing value |
 | --- | --- | --- |
 | nothing | stops | stops |
+| `? fail "why"` | stops and [says why](#16-when-something-fails) | stops |
 | `? 1` | becomes 1 | stops |
 | `?? 2` | stops | becomes 2 |
 | `? 1 ?? 2` | becomes 1 | becomes 2 |
@@ -1936,6 +1937,99 @@ printLine intWalletWithdraw(500);
 ```text
 70
 stops: line 2: Not enough money
+```
+
+A requirement can say why in the same place. After `:` you write what must be true, and after
+`? fail` what to say when it isn't.
+
+```nl
+function withdraw(intBalance, intAmount : <= intBalance ? fail "Not enough money", intLeft) {
+    intLeft = intBalance - intAmount;
+}
+intWallet = 100;
+printLine intWalletWithdraw(30);
+printLine intWalletWithdraw(500);
+```
+
+```text
+70
+stops: line 1: Not enough money
+```
+
+Each comparison can have its own reason.
+
+```nl
+function withdraw(intBalance, intAmount : > 0 ? fail "Nothing to take" <= intBalance ? fail "Not enough money", intLeft) {
+    intLeft = intBalance - intAmount;
+}
+intWallet = 100;
+intWalletWithdraw(-5, this)Failed(stringWhy) { printLine stringWhy; }
+intWalletWithdraw(500, this)Failed(stringWhy) { printLine stringWhy; }
+```
+
+```text
+Nothing to take
+Not enough money
+```
+
+One reason can cover several, and the answer can have one too.
+
+```nl
+function book(intSeats, intPeople : > 0 <= 8 ? fail "Book for 1 to 8 people", intLeft : >= 0 ? fail "Full") {
+    intLeft = intSeats - intPeople;
+}
+intSeats = 5;
+intSeatsBook(9, this)Failed(stringWhy) { printLine stringWhy; }
+intSeatsBook(6, this)Failed(stringWhy) { printLine stringWhy; }
+```
+
+```text
+Book for 1 to 8 people
+Full
+```
+
+A missing value can still get a default with `??`.
+
+```nl
+function withdraw(intBalance, intAmount : <= intBalance ? fail "Not enough money" ?? 10, intLeft) {
+    intLeft = intBalance - intAmount;
+}
+intWallet = 100;
+printLine intWalletWithdraw();
+intWalletWithdraw(500, this)Failed(stringWhy) { printLine stringWhy; }
+```
+
+```text
+90
+Not enough money
+```
+
+A bad value either fails or gets another value.
+
+```nl
+function withdraw(intBalance, intAmount : > 0 ? fail "Nothing to take" <= 50 ? 50, intLeft) {
+    intLeft = intBalance - intAmount;
+}
+```
+
+```text
+error: line 1: a bad intAmount either fails or gets another value, not both
+```
+
+```nl
+function withdraw(intBalance, intAmount : > 0 ? fail, intLeft) { intLeft = intBalance - intAmount; }
+```
+
+```text
+error: line 1: say why, as in ? fail "Not enough money"
+```
+
+```nl
+function withdraw(intBalance, intAmount : > 0 ?? fail "Say how much", intLeft) { intLeft = intBalance - intAmount; }
+```
+
+```text
+error: line 1: fail goes after a requirement and one ?, as in intAmount : > 0 ? fail "Nothing to take"
 ```
 
 ### Do something about it

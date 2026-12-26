@@ -1,9 +1,10 @@
 // What to do when something fails.
 target csharp, python;
 
-// 1. A function says why it failed.
-function withdraw(intBalance, intAmount : > 0, intLeft) {
-    if(intAmountOver(intBalance)) { fail "Not enough money"; }
+// 1. Each requirement can say why a value is wrong.
+function withdraw(intBalance,
+                  intAmount : > 0 ? fail "Nothing to take" <= intBalance ? fail "Not enough money",
+                  intLeft) {
     intLeft = intBalance - intAmount;
 }
 example withdraw(100, 30) = 70;
@@ -33,3 +34,11 @@ listIntAmountsEach(intAmount) {
 }
 printLine intWallet;
 printLine listStringProblems;
+
+// 5. fail also works inside a function, for what a requirement can't say.
+function half(intTotal, intOut) {
+    if(intTotal(%2)Equals(1)) { fail "It does not split in two"; }
+    intOut = intTotal / 2 | Round;
+}
+intSweets = 7;
+intSweetsHalf(this)Failed(stringWhy) { printLine stringWhy; }
