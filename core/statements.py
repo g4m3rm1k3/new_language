@@ -44,6 +44,7 @@ class StatementParser:
         self.owners: list[tuple[str, set[str], dict[str, Ref], int]] = []
         self.each_items: list[Ref] = []
         self.receiver: Ref | None = None
+        self.self_type: str | None = None     # the model whose function is being read
         self.has_return = False
         self.serial = 0
         self.links = 0                  # numbers the hidden values between chained calls
@@ -744,6 +745,10 @@ class StatementParser:
         owner: str | None = None
         if "::" in word:
             owner, word = word.split("::")
+        if re.match(r"self(?![a-z0-9_])", word):
+            raise LangError(f"line {line}: self only works in a function of a model", token=line)
+        if self.self_type and not self.each_items and re.match(r"this[A-Z.]", word):
+            raise LangError(f"line {line}: write self{word[4:]}; this is the item of a loop", token=line)
         if self.receiver and not self.each_items and re.match(r"this[A-Z.]", word):
             word = self.receiver.key + word[4:]
         if self.each_items and re.match(r"this[A-Z.]", word):
@@ -755,6 +760,9 @@ class StatementParser:
             ref.path = ref.key + (f".{ref.field}" if ref.field else "")
         else:
             ref = Ref(word, line, self.actions, self.models, self.functions)
+        if self.self_type and ref.key == f"{self.self_type}Self":
+            ref.key = "self"
+            ref.path = ref.key + (f".{ref.field}" if ref.field else "")
         ref.loop_item = not owner and ref.key in [item.key for item in self.each_items]
         if owner:
             for name, reserved, declarations, _ in reversed(self.owners):

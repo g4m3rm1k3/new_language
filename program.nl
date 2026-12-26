@@ -49,9 +49,9 @@ model user {
     string?Email;          // optional
     intVisits = 1;         // default value
 
-    // Methods are pure: userSelf is a copy, and the last value is the result.
+    // Methods are pure: self is a copy, and the last value is the result.
     function birthday(userResult) {
-        userResult = userSelf;
+        userResult = self;
         userResult.intAge(+1);
     }
 }

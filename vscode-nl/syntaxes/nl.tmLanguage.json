@@ -207,7 +207,7 @@
       "match": "\\bon[A-Z]\\w*"
     },
     {
-      "match": "\\b(this)([A-Z]\\w*)?(?!\\w)",
+      "match": "\\b(this|self)([A-Z]\\w*)?(?!\\w)",
       "captures": {
         "1": {
           "name": "variable.language.this.nl"

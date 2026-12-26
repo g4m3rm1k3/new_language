@@ -64,7 +64,7 @@ product      = atom, { ( "*" | "/" | "%" ), atom } ;
 atom         = integer | double | "pi" | bool | string | ref | call | pick | enumValue | "this" | "-", atom | "(", expr, ")" ;
 
 (* Lexical forms. A compound name is a single word token. *)
-ref          = [ identifier, "::" ], ( typedName | "this", capitalName ),
+ref          = [ identifier, "::" ], ( typedName | "this", capitalName | "self", [ capitalName ] ),   (* self only in a model's function *)
                { ".", identifier, [ "?", capitalName ] } ;
 typedName    = ( type | "global", capitalType ), [ "?" ], capitalName ;
 type         = plainType | "list", ? plainType with its first letter uppercased ? ;

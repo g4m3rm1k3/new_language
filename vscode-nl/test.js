@@ -12,7 +12,7 @@ const START = `function withdraw(intBalance, intAmount, intResult) { intResult =
 function shout(stringText, stringOut) { stringOut = stringText + "!"; }
 function isAdult(intYears, boolOut) { boolOut = intYearsOver(17); }
 enum size { Small, Large }
-model pet { stringName; intAge = 1; sizeCoat = size.Small; function older(intYears, petOut) { petOut = petSelf; petOut.intAge(+intYears); } }
+model pet { stringName; intAge = 1; sizeCoat = size.Small; function older(intYears, petOut) { petOut = self; petOut.intAge(+intYears); } }
 listStringNames("Ann", "Bob");
 listIntPrices(5, 12);
 intWallet = 100;
@@ -70,6 +70,8 @@ const PLACES = [
   ["listStringNamesEach(Length, Sizes|);", ["listIntSizes"], ["intSizes", "listStringSizes"]],
   ["printLine if(intWalletOver(3), 1)|;", ["ElseIf", "Else"]],
   ["pri|", ["printLine", "print"]],
+  ["model cat { intAge; function f(intOut) { intOut = 2 * self.|; } }", ["intAge"]],
+  ["model cat { intAge; function f(catOut) { catOut = sel|; } }", ["self"], ["catSelf"]],
   ["// Nam|", []],
   ['printLine "Nam|";', []],
   ['printLine "a"; printLine Nam|;', ["listStringNames"]],

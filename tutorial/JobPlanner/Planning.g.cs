@@ -4,7 +4,7 @@ using System;
 
 public static class NameLangApi
 {
-    public static int fn_single_Minutes(Single singleSelf, Operation operationKind, int intParts)
+    public static int fn_single_Minutes(Single self, Operation operationKind, int intParts)
     {
         checked
         {
@@ -31,7 +31,7 @@ public static class NameLangApi
             {
                 intCycle = 2;
             }
-            intResult = (singleSelf.Setup + (intCycle * intParts));
+            intResult = (self.Setup + (intCycle * intParts));
             if (intResult <= 0)
             {
                 throw new ArgumentException("line 12: contract failed: intResult > 0");
@@ -39,7 +39,7 @@ public static class NameLangApi
             return intResult;
         }
     }
-    public static int fn_fixture_Minutes(Fixture fixtureSelf, Operation operationKind, int intParts)
+    public static int fn_fixture_Minutes(Fixture self, Operation operationKind, int intParts)
     {
         checked
         {
@@ -66,7 +66,7 @@ public static class NameLangApi
             {
                 intCycle = 1;
             }
-            intResult = (fixtureSelf.Setup + (intCycle * intParts));
+            intResult = (self.Setup + (intCycle * intParts));
             if (intResult <= 0)
             {
                 throw new ArgumentException("line 25: contract failed: intResult > 0");

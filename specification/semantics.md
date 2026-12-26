@@ -19,9 +19,9 @@ After a requirement, `?`, `??` and `???` introduce defaults.
 
 Keywords are contextual. Declaration heads are `target using from as enum
 interface implements model function example`. Control and expression words include
-`if elseIf else ElseIf Else loop untilMax return this print printLine and or end global`. Python additionally
+`if elseIf else ElseIf Else loop untilMax return this self print printLine and or end global`. Python additionally
 uses `handler` and the `py` prefix. Type names use lowercase ASCII letters.
-The built-in types and `list this end global if else loop function return enum interface
+The built-in types and `list this self end global if else loop function return enum interface
 implements model print printLine and or true false pi` are unavailable as user type names. Avoid contextual keywords
 as identifiers. Use ASCII identifiers for cross-target source.
 
@@ -199,8 +199,8 @@ interface. Every required method must match in ordered types, comparisons and
 defaults, including the result. Bounds that reference earlier inputs use
 their spelled names. Interface types are input-only. Calling through an
 interface selects the concrete model's method. A matching method name alone
-does not opt a model in. The implicit receiver is a copy called `modelSelf`,
-where `model` is the declared model name.
+does not opt a model in. The implicit receiver is a copy called `self`.
+`self` exists only there. `modelSelf` and `this.field` for the receiver are rejected.
 
 The action spelling uppercases only the first character of a declared function
 or method name. Thus `estimate` becomes `Estimate` and `minutes` becomes

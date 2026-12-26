@@ -188,7 +188,7 @@ function variables(code, offset, types, actions) {
     if (!home || body !== home) continue;
     const owner = blocks.filter(([a, b, k]) => k === "type" && a < m.index && m.index < b).at(-1);
     const model = owner && /\bmodel\s+([a-z]+)[^{}]*$/.exec(code.slice(0, owner[0]));
-    if (model) found.set(model[1] + "Self", { name: model[1] + "Self", type: model[1], empty: false, rest: "Self" });
+    if (model) found.set("self", { name: "self", type: model[1], empty: false, rest: "Self" });
     for (const p of parts(code.slice(open + 1, end))) {
       const variable = split(/^[\w?]+/.exec(p)?.[0] ?? "", types);
       if (variable) found.set(variable.name, variable);

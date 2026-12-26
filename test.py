@@ -339,7 +339,7 @@ CASES = {
               'intZ = 3; if(intZUnder(4)) { intZDoubled(intZ); } printLine intZ;', ""),
  "users": ((here/"users.nl").read_text().replace("target csharp, python;", ""), ""),
  "optional string": ('string?A; string?A = "hi"; if(string?AHasValue()) { printLine string?A; }', ""),
- "model global and function": ('model pet { stringName; int?Legs; function rename(stringNew, petOut) { petOut = petSelf; petOut.stringName = stringNew; } } '
+ "model global and function": ('model pet { stringName; int?Legs; function rename(stringNew, petOut) { petOut = self; petOut.stringName = stringNew; } } '
               'petA; if(petAEquals(petA)) { globalPetB("Rex", 4); } petB.Rename("Max", petC); printLine petC; printLine petB; printLine petA;', ""),
  **{f"if chain {n}": ((here/"conditions.nl").read_text().replace("target csharp, python;", ""), f"{n}\n")
     for n in ("41", "7", "3", "abc")},
@@ -460,7 +460,7 @@ with tempfile.TemporaryDirectory() as d:
     (d/"lists.nl").write_text((here/"lists.nl").read_text())
     (d/"m.nl").write_text("function twice(intA, intB) { intB = intA + intA; } "
                           "function four(intA, intB) { intATwice(intT); intTTwice(intB); } "
-                          "model pet { stringName; function hello(stringOut) { stringOut = petSelf.stringName; } }")
+                          "model pet { stringName; function hello(stringOut) { stringOut = self.stringName; } }")
     (d/"a.nl").write_text("using b;"); (d/"b.nl").write_text("using a;")
     (d/"run.nl").write_text("print;")
     def both(label, source, want):
@@ -609,7 +609,7 @@ with tempfile.TemporaryDirectory() as d:
          'listIntL(1, 2); listIntLEach(printLine if(thisOver(1), "big")Else("small")); listIntLEach(printLine this + intX); '
          'listStringS("a"); listStringSEach(printLine thisLength());',
          "Rex!\nTom!\n610\nsmall\nbig\n11\n12\n1\n")
-    both("each call", 'function shout(stringText, stringOut) { stringOut = stringText + "!"; }\nfunction withdraw(intA, intB, intOut) { intOut = intA - intB; }\nfunction isBig(intA, boolOut) { boolOut = intAOver(10); }\nmodel pet { stringName; function label(stringOut) { stringOut = "pet " + petSelf.stringName; } }\nlistStringNames("Ann", "Bob");\nlistStringNamesEach(Shout, printLine);\nlistStringNamesEach(Shout, listStringLoud); printLine listStringLoud;\nlistStringNamesEach(Shout()Shout(), print); printLine;\nlistStringNamesEach(Length, listIntSizes); printLine listIntSizes;\nlistStringNamesEach(Shout, this); printLine listStringNames;\nlistIntPrices(5, 12, 20); listIntPricesEach(Withdraw(3), listIntCheaper); printLine listIntCheaper;\nlistIntPricesEach(Withdraw(3)Withdraw(1), printLine); listIntPricesEach(IsBig, listBoolBig); printLine listBoolBig;\npetA("Rex"); listPetAll(petA); listPetAllEach(Label, printLine);\nintOff = 2; loop(1, 2) { listIntPricesEach(Withdraw(intOff), this); } printLine listIntPrices;\n',
+    both("each call", 'function shout(stringText, stringOut) { stringOut = stringText + "!"; }\nfunction withdraw(intA, intB, intOut) { intOut = intA - intB; }\nfunction isBig(intA, boolOut) { boolOut = intAOver(10); }\nmodel pet { stringName; function label(stringOut) { stringOut = "pet " + self.stringName; } }\nlistStringNames("Ann", "Bob");\nlistStringNamesEach(Shout, printLine);\nlistStringNamesEach(Shout, listStringLoud); printLine listStringLoud;\nlistStringNamesEach(Shout()Shout(), print); printLine;\nlistStringNamesEach(Length, listIntSizes); printLine listIntSizes;\nlistStringNamesEach(Shout, this); printLine listStringNames;\nlistIntPrices(5, 12, 20); listIntPricesEach(Withdraw(3), listIntCheaper); printLine listIntCheaper;\nlistIntPricesEach(Withdraw(3)Withdraw(1), printLine); listIntPricesEach(IsBig, listBoolBig); printLine listBoolBig;\npetA("Rex"); listPetAll(petA); listPetAllEach(Label, printLine);\nintOff = 2; loop(1, 2) { listIntPricesEach(Withdraw(intOff), this); } printLine listIntPrices;\n',
          'Ann!\nBob!\n[Ann!, Bob!]\nAnn!!Bob!!\n[3, 3]\n[Ann!, Bob!]\n[2, 9, 17]\n1\n8\n16\n[false, true, true]\npet Rex\n[1, 8, 16]\n')
     both("each lambda and range", 'function shout(stringText, stringOut) { stringOut = stringText + "!"; }\nfunction withdraw(intA, intB, intOut) { intOut = intA - intB; }\nfunction dear(listIntItems, listIntOut) { listIntItemsEach(intI => intI * 100, listIntOut); }\nmodel pet { stringName; listIntToys; }\nlistIntPrices(5, 12, 20, 31);\nlistIntPricesEach(intP => intP * 2, listIntDouble); printLine listIntDouble;\nlistIntPricesEach(intP => intP + 1, this); printLine listIntPrices;\nlistIntPricesEach(intP => intP + 0.5, listDoubleHalf); printLine listDoubleHalf;\nlistIntPricesEach(intP => intP * 2, printLine);\nlistIntPricesEach(intP => printLine intP);\nlistIntPricesEach(intP => intPWithdraw(1, intX => print intX)); printLine;\nlistIntPricesEach(end, 0, -1) { print this; print " "; } printLine;\nlistIntPricesEach(end, 0, -1, intP) { print intP; print " "; } printLine;\nlistIntPricesEach(1, 2, 1, printLine);\nlistIntPricesEach(1, end, 2, intP => 0, this); printLine listIntPrices;\nlistIntPricesEach(0, end, 2, Withdraw(1), listIntOdd); printLine listIntOdd;\nintFirst = 1; intStep = 1; listIntPricesEach(intFirst, intFirst + 1, intStep, print this * 10); printLine;\nlistIntCopy; listIntPricesEach(intP => listIntCopyAdd(intP + 1)); printLine listIntCopy;\nlistIntPricesDear(listIntPrices); printLine listIntPrices;\nloop(1, 2, intRow) { listIntCopyEach(intP => intP * intRow, print); } printLine;\npetA("Rex"); petA.listIntToysAdd(4); petA.listIntToysEach(intT => intT + 1, this); printLine petA.listIntToys;\nlistIntPricesEach(intP => if(intPOver(5), "dear")Else("cheap"), listStringL); printLine listStringL;\nlistIntNone; listIntNoneEach(end, 0, -1, printLine); listIntNoneEach(intP => intP, listIntCopy); printLine listIntCopy;\n',
          '[10, 24, 40, 62]\n[6, 13, 21, 32]\n[6.5, 13.5, 21.5, 32.5]\n12\n26\n42\n64\n6\n13\n21\n32\n5122031\n32 21 13 6 \n32 21 13 6 \n13\n21\n[6, 0, 21, 0]\n[5, 20]\n0210\n[7, 1, 22, 1]\n[600, 0, 2100, 0]\n71221142442\n[5]\n[dear, cheap, dear, cheap]\n[]\n')
@@ -761,6 +761,14 @@ with tempfile.TemporaryDirectory() as d:
     b = sh(["dotnet", "build", str(d/"t.csproj"), "-o", str(d/"out"), "--nologo"])
     x = sh(["dotnet", str(d/"out"/"t.dll")])
     check("module in C#", x.stdout == "[12, 20]\n", (b.stdout[-800:], x))
+    pet = "model pet {{ stringName; intAge; function f(petOther, boolOut) {{ {} }} }}\n"
+    rejects("typed self", pet.format("boolOut = petSelf.intAgeOver(1);"))
+    rejects("this for the model", pet.format("boolOut = this.intAgeOver(1);"))
+    rejects("self outside a model", "intA = self.intB; printLine intA;")
+    rejects("self in a plain function", "function f(intA, intB) { intB = self.intA; }")
+    rejects("self as a type name", "model self { intA; }")
+    both("self", pet.format("boolOut = selfEquals(petOther) and self.intAgeOver(1);") +
+         'petA("Rex", 3); printLine petA.F(petA);', "true\n")
     # Only the helpers a program uses are written, with the ones those need.
     for source, sharp, py in (
             ("intA = 1; printLine intA;", [], []),

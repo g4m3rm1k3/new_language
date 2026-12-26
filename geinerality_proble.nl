@@ -24,7 +24,7 @@ model counter implements delivery {
         if(priorityKindEquals(priority.Standard)) { intExtra = 0; }
         elseIf(priorityKindEquals(priority.Rush)) { intExtra = 500; }
         elseIf(priorityKindEquals(priority.Overnight)) { intExtra = 1500; }
-        intResult = counterSelf.intBase + intExtra;
+        intResult = self.intBase + intExtra;
     }
 }
 
@@ -36,7 +36,7 @@ model courier implements delivery {
         if(priorityKindEquals(priority.Standard)) { intExtra = 300; }
         elseIf(priorityKindEquals(priority.Rush)) { intExtra = 700; }
         elseIf(priorityKindEquals(priority.Overnight)) { intExtra = 1200; }
-        intResult = courierSelf.intBase + intExtra;
+        intResult = self.intBase + intExtra;
     }
 }
 
@@ -46,7 +46,7 @@ model customer {
     string?Email;
 
     function visit(customerResult) {
-        customerResult = customerSelf;
+        customerResult = self;
         customerResult.intVisits(+1);
     }
 }

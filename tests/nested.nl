@@ -1,9 +1,9 @@
 // Models, lists and enums inside models. Expected output: nested.txt
 enum shape { Line, Arc }
-model point { doubleX; doubleY = 0; function gap(pointOther, doubleOut) { doubleD = pointOther.doubleX - pointSelf.doubleX; doubleDAbs(doubleOut); } }
+model point { doubleX; doubleY = 0; function gap(pointOther, doubleOut) { doubleD = pointOther.doubleX - self.doubleX; doubleDAbs(doubleOut); } }
 model move { pointFrom; pointTo; shapeKind = shape.Arc; listPointPath; listIntTags; int?Line;
-  function reversed(moveOut) { moveOut = moveSelf; moveOut.pointFrom = moveSelf.pointTo; moveOut.pointTo = moveSelf.pointFrom; }
-  function size(doubleOut) { moveSelf.pointFrom.Gap(moveSelf.pointTo, doubleOut); } }
+  function reversed(moveOut) { moveOut = self; moveOut.pointFrom = self.pointTo; moveOut.pointTo = self.pointFrom; }
+  function size(doubleOut) { self.pointFrom.Gap(self.pointTo, doubleOut); } }
 model job { moveFirst; stringName = "none"; }
 pointA(1, 2); pointB(5); moveM(pointA, pointB); printLine moveM;
 pointA.doubleX = 99; printLine moveM.pointFrom; moveM.pointFrom.doubleX(+0.5); printLine moveM.pointFrom.doubleX; printLine pointA;

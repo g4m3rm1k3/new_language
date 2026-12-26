@@ -203,7 +203,7 @@ class Parser(StatementParser):
         line = self.next()[2]
         _, name, _ = self.next()
         if (not re.fullmatch(r"[a-z]+", name) or name in self.models
-                or name in (*BUILTIN_TYPES, "list", "this", "end", "global", "if", "else", "loop",
+                or name in (*BUILTIN_TYPES, "list", "this", "self", "end", "global", "if", "else", "loop",
                             "function", "return", "enum", "interface", "implements", "model",
                             *PRINTS, "and", "or", *WORDS)):
             raise LangError(f"line {line}: a type name must be one new lowercase word")
@@ -275,6 +275,18 @@ class Parser(StatementParser):
                     raise LangError(f"line {line}: {name} must implement {fields.implements}.{method} "
                                     "with matching parameter types and requirements", code="NL104", token=line)
             api.implementations.add(name)
+
+    def name_self(self, owner: str) -> None:
+        """Give every self in a method its type, so it splits like any other name."""
+        depth, i = 1, self.i
+        while depth and self.t[i][0] != "eof":
+            kind, text, line = self.t[i]
+            if text == f"{owner}Self" or text.startswith(f"{owner}Self."):
+                raise LangError(f"line {line}: write self{text[len(owner) + 4:]} instead of {text}", token=line)
+            if kind == "word" and re.match(r"self(?![a-z0-9_])", text):
+                self.t[i] = (kind, f"{owner}Self{text[4:]}", line)
+            depth += {"{": 1, "}": -1}.get(text, 0)
+            i += 1
 
     def plain_value(self) -> Value:
         """A number, text, true or false."""
@@ -355,11 +367,12 @@ class Parser(StatementParser):
         _, name, _ = self.next()
         word = name[:1].upper() + name[1:]
         params = []
-        if owner:           # a method always sees its own model as xxxSelf
+        if owner:           # a method always sees its own model as self
             if word in ACTIONS or f"{owner}.{word}" in self.functions:
                 raise LangError(f"line {line}: '{name}' is already used in {owner}")
             word = f"{owner}.{word}"
             params.append(Ref(f"{owner}Self", line, self.actions, self.models))
+            params[0].key = params[0].path = "self"
         self.expect("(")
         while self.peek() != ")":
             _, text, at = self.next()
@@ -396,7 +409,9 @@ class Parser(StatementParser):
         self.expect("{")
         body = []
         self.start_owner(name, {p.key for p in params})
-        self.receiver = params[0]
+        self.receiver, self.self_type = params[0], owner
+        if owner:
+            self.name_self(owner)
         self.has_return = False
         start = self.i
         while self.peek() != "}":
@@ -422,7 +437,7 @@ class Parser(StatementParser):
                 raise LangError(f"line {at}: a function cannot print")
         self.next()
         self.finish_owner(body)
-        self.receiver = None
+        self.receiver = self.self_type = None
         if implicit_result and not self.has_return:
             raise LangError(f"line {line}: {name} needs a result parameter or return expression")
         self.functions[word] = (params, body)

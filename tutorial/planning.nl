@@ -14,7 +14,7 @@ model single implements timing {
         if(operationKindEquals(operation.Profile)) { intCycle = 4; }
         elseIf(operationKindEquals(operation.Pocket)) { intCycle = 7; }
         elseIf(operationKindEquals(operation.Drill)) { intCycle = 2; }
-        intResult = singleSelf.intSetup + intCycle * intParts;
+        intResult = self.intSetup + intCycle * intParts;
     }
 }
 
@@ -27,7 +27,7 @@ model fixture implements timing {
         if(operationKindEquals(operation.Profile)) { intCycle = 2; }
         elseIf(operationKindEquals(operation.Pocket)) { intCycle = 4; }
         elseIf(operationKindEquals(operation.Drill)) { intCycle = 1; }
-        intResult = fixtureSelf.intSetup + intCycle * intParts;
+        intResult = self.intSetup + intCycle * intParts;
     }
 }
 

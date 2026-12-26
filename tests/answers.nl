@@ -3,9 +3,9 @@ function withdraw(intBalance : > 0, intAmount : > 0 <= intBalance, intResult : >
 function isLarge(intA, boolOut) { boolOut = intAOver(50); }
 function price(intEach, intCount : > 0 ?? 2, intOut) { intOut = intEach * intCount; }
 model point { doubleX; doubleY;
-  function to(pointOther, pointOut) { pointOut(pointOther.doubleX - pointSelf.doubleX, pointOther.doubleY - pointSelf.doubleY); }
-  function size(doubleOut) { doubleSquares = pointSelf.doubleX * pointSelf.doubleX + pointSelf.doubleY * pointSelf.doubleY; doubleSquaresSqrt(doubleOut); }
-  function gap(pointOther, doubleOut) { pointSelf.To(pointOther)Size(doubleOut); } }
+  function to(pointOther, pointOut) { pointOut(pointOther.doubleX - self.doubleX, pointOther.doubleY - self.doubleY); }
+  function size(doubleOut) { doubleSquares = self.doubleX * self.doubleX + self.doubleY * self.doubleY; doubleSquaresSqrt(doubleOut); }
+  function gap(pointOther, doubleOut) { self.To(pointOther)Size(doubleOut); } }
 intWallet = 100;
 printLine intWalletWithdraw(30);
 printLine intWalletWithdraw(30)Withdraw(20);

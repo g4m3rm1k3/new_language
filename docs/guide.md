@@ -1135,7 +1135,7 @@ printLine listIntSizes;
 A model's own functions work on a list of that model.
 
 ```nl
-model pet { stringName; function label(stringOut) { stringOut = "pet " + petSelf.stringName; } }
+model pet { stringName; function label(stringOut) { stringOut = "pet " + self.stringName; } }
 petRex("Rex");
 petTom("Tom");
 listPetAll(petRex, petTom);
@@ -1877,17 +1877,17 @@ Rex
 
 ### Functions in a model
 
-Inside, the model is called `petSelf` (its type, then `Self`). Call it with a dot. It
-works on a copy, so give back a changed one.
+Inside, the model is called `self`. It is a copy, so give back a changed one. Call the
+function with a dot.
 
 ```nl
 model pet {
     stringName; intAge = 1;
     function older(intYears, petOut) {
-        petOut = petSelf;
+        petOut = self;
         petOut.intAge(+intYears);
     }
-    function label(stringOut) { stringOut(petSelf.stringName, +", ", +petSelf.intAge); }
+    function label(stringOut) { stringOut(self.stringName, +", ", +self.intAge); }
 }
 petRex("Rex", 3);
 printLine petRex.Label();
@@ -1900,6 +1900,51 @@ printLine petRex.Label();
 Rex, 3
 Rex, 5
 Rex, 4
+```
+
+`self` needs no type, because it can only be one thing. Don't use `this` for the model:
+`this` is the item of a loop.
+
+```nl
+model team {
+    listStringNames;
+    function hello(stringGreeting, listStringOut) {
+        self.listStringNamesEach(stringName => stringGreeting + stringName, listStringOut);
+    }
+}
+teamRed;
+teamRed.listStringNamesAdd("Ann");
+teamRed.listStringNamesAdd("Bob");
+teamRed.Hello("Hi ", listStringLines);
+printLine listStringLines;
+```
+
+```text
+[Hi Ann, Hi Bob]
+```
+
+```nl
+model pet { stringName; function label(stringOut) { stringOut = petSelf.stringName; } }
+```
+
+```text
+error: line 1: write self.stringName instead of petSelf.stringName
+```
+
+```nl
+model pet { stringName; function label(stringOut) { stringOut = this.stringName; } }
+```
+
+```text
+error: line 1: write self.stringName; this is the item of a loop
+```
+
+```nl
+printLine self.stringName;
+```
+
+```text
+error: line 1: self only works in a function of a model
 ```
 
 ### Models in models, and lists of them
@@ -1959,11 +2004,11 @@ An interface says which functions a model must have. A function can then take an
 interface shape { function area(doubleOut); }
 model square implements shape {
     doubleSide;
-    function area(doubleOut) { doubleOut = squareSelf.doubleSide * squareSelf.doubleSide; }
+    function area(doubleOut) { doubleOut = self.doubleSide * self.doubleSide; }
 }
 model oblong implements shape {
     doubleWidth; doubleHeight;
-    function area(doubleOut) { doubleOut = oblongSelf.doubleWidth * oblongSelf.doubleHeight; }
+    function area(doubleOut) { doubleOut = self.doubleWidth * self.doubleHeight; }
 }
 function paint(intCoats, shapeWall, doubleOut) { doubleOut = shapeWall.Area() * intCoats; }
 squareSmall(2);

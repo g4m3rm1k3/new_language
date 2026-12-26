@@ -7,7 +7,7 @@ listDoubleL(1, 2.5); listDoubleLSum(doubleT); printLine listDoubleL; printLine d
 printLine -0.5; printLine 0.0; printLine 1e21; printLine 1.5e-7; printLine 0.000001234; printLine 100.25; printLine 5e-324; printLine 1.7976931348623157e308; printLine 5.684341886080802e-14; printLine 9007199254740993.0;
 model spot { doubleX; doubleY = 0.5; boolSeen = false; double?Z; intN = 3;
 function apart(spotTwo, doubleOut : >= 0) {
-    doubleDx = spotTwo.doubleX - spotSelf.doubleX; doubleDy = spotTwo.doubleY - spotSelf.doubleY;
+    doubleDx = spotTwo.doubleX - self.doubleX; doubleDy = spotTwo.doubleY - self.doubleY;
     doubleSum = doubleDx * doubleDx + doubleDy * doubleDy; doubleSumSqrt(doubleOut); }
 }
 spotA(1); printLine spotA; spotA.doubleX(+0.25); spotA.boolSeen = true; printLine spotA; stringT("x=", +spotA.doubleX, +true); printLine stringT;

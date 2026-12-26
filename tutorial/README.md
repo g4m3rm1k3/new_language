@@ -105,7 +105,7 @@ model prototype implements timing {
     intSetup = 1;
 
     function minutes(operationKind, intParts : > 0 <= 1000, intResult : > 0) {
-        intResult = prototypeSelf.intSetup + 9 * intParts;
+        intResult = self.intSetup + 9 * intParts;
     }
 }
 ```
