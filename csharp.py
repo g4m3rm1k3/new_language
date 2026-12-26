@@ -42,6 +42,11 @@ HELPERS = r'''    public static List<int> Indexes(int count, (int Start, int End
     {
         try { return call(); } catch (Failure) { return fallback(); }
     }
+    // The same, after a call to .NET, where anything may fail.
+    public static T OrAny<T>(Func<T> call, Func<T> fallback)
+    {
+        try { return call(); } catch (Exception) { return fallback(); }
+    }
     public static int? ToInt(string text) =>
         System.Text.RegularExpressions.Regex.IsMatch(text.Trim(), @"^[+-]?[0-9]+\z")
         && int.TryParse(text.Trim(), out var n) ? n : null;
@@ -173,6 +178,9 @@ def model(name: str, fields: Fields, api: Any, library: bool, methods: dict[str,
 
 def prompt(code: str) -> str: return f"Console.Write({code});"
 def local(name: str, code: str) -> str: return f"var {name} = {code};"
+def hold(name: str, kind: Any) -> str: return f"{kind.code} {name};"        # its value follows
+def letter(text: str) -> str: return "'" + (string(text)[1:-1] if text not in ("'", '"') else "\\" + text) + "'"
+def nothing(what: str) -> str: return f'throw new Failure("{what} gave nothing")'
 def assign(name: str, code: str) -> str: return f"{name} = {code};"
 def initialize(name: str, kind: str) -> str:
     return f"{name} ??= {DEFAULT.get(kind, f'new {cs_type(kind)}()')};"
@@ -235,10 +243,13 @@ def total(action: str, code: str, kind: str) -> str:
     return f"Rt.Fin({code}.Aggregate(0.0, (a, b) => a + b))" if (action, kind) == ("Sum", "double") else f"{code}.{action}()"
 def give_back(name: str) -> str: return f"return {name};"
 try_ = "try"
-def caught(name: str) -> str: return f"catch (Failure {name})" if name else "catch (Failure)"
+def caught(name: str, anything: bool = False) -> str:
+    kind = "Exception" if anything else "Failure"
+    return f"catch ({kind} {name})" if name else f"catch ({kind})"
 def reason(name: str) -> str: return f"{name}.Message"
 def fail(why: str, line: int = 0) -> str: return f"throw new Failure({why});" + (f" // line {line}" if line else "")
-def or_failed(call: str, fallback: str) -> str: return f"Rt.OrElse(() => {call}, () => {fallback})"
+def or_failed(call: str, fallback: str, anything: bool = False) -> str:
+    return f"Rt.Or{'Any' if anything else 'Else'}(() => {call}, () => {fallback})"
 def pick(tests: list[str], values: list[str]) -> str:
     return "(" + "".join(f"{test} ? {value} : " for test, value in zip(tests, values)) + values[-1] + ")"
 def joined(word: str, tests: list[str]) -> str: return {"and": " && ", "or": " || "}[word].join(tests)
@@ -260,7 +271,7 @@ def string(text: str) -> str:
 
 
 def wrap(lines: list[str], functions: Functions, types: list[str], library: bool = False, space: str = "",
-         beside: str = "") -> str:
+         beside: str = "", names: list[str] | None = None) -> str:
     """The whole file. beside is code in another file that uses the same helpers."""
     entry = ["public static class NameLangApi", "{"] if library else [
         "class Program", "{", "    static void Main()", "    {",
@@ -278,6 +289,7 @@ def wrap(lines: list[str], functions: Functions, types: list[str], library: bool
     usings = ["using System;"]
     if "List<" in code:
         usings.append("using System.Collections.Generic;")
-    if re.search(r"(?<!Math)\.(Select|SelectMany|Where|All|Any|Sum|Max|Aggregate|SequenceEqual|Count)\(", code):
+    if re.search(r"(?<!Math)\.(Select|SelectMany|Where|All|Any|Sum|Max|Aggregate|SequenceEqual|Count|ToList|ToArray)\(", code):
         usings.append("using System.Linq;")
+    usings += [line for line in names or [] if line not in usings]
     return "\n".join(["// Generated from a .nl file. Edit that instead.", "#nullable enable", *usings, "", code])

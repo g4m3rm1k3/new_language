@@ -3,6 +3,7 @@
 // the whole name (listStringNames), or an action on it (listStringNamesEach).
 // Nothing here needs VS Code, so test.js can check every offer with the compiler.
 
+const dotnet = require("./dotnet");
 const PLAIN = ["string", "int", "double", "bool"];
 const NUMBERS = ["int", "double"];
 const capital = name => name[0].toUpperCase() + name.slice(1);
@@ -295,6 +296,10 @@ function suggest(source, offset, read = () => "", auto = "") {
   const code = mask(source), at = place(code, offset);
   if (!at || /\b(enum|model|interface|function|window|handler|using|from|target|example|as|implements)\s+\w*$/.test(at.lead + at.word)
       && !at.bracket || /^\d/.test(at.word)) return none;
+
+  const ends = /^[\w?]*\s*(\)*;?\s*)?(\n|$)/.test(code.slice(offset)) && !/^[\w?]*\s*;/.test(code.slice(offset));
+  const net = dotnet.suggest(code, offset, at, ends ? ";" : "");
+  if (net) return net;
 
   const defs = definitions(source, read);
   const types = [...Object.keys(defs.models), ...Object.keys(defs.enums)];

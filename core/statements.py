@@ -8,7 +8,8 @@ import pathlib
 import re
 from typing import Any, NoReturn
 
-from core.checks import answer_type, check_answer, check_reachable, constant, type_of, uses
+from core import dotnet
+from core.checks import answer_type, check_answer, check_reachable, constant, has_library, type_of, uses
 from core.names import ACTIONS, AFTER_CALL, ANSWERS, BLOCK_ACTIONS, CONDITIONS, ITEM_TESTS, Ref, works_on
 from core.nodes import BY_ZERO, Calculation, Example, Joined, LOW_FIRST, refs_in, STEPS
 from core.source import LangError
@@ -37,6 +38,9 @@ class StatementParser:
         self.t, self.i = tokens, 0
         self.folder, self.loading = pathlib.Path(folder), loading
         self.libs: dict[str, tuple[str, str | None]] = {}       # local name -> (Python module, member or None)
+        self.spaces: list[str] = []             # .NET namespaces
+        self.picked_types: dict[str, str] = {}  # one .NET type by itself: its name here -> its C# name
+        self.nets: dict[str, dotnet.Net] = {}   # netWatch -> Stopwatch
         self.handlers: list[str] = []
         self.origin: dict[str, Any] = {}     # imported definition -> the file it came from
         self.globals: list[Ref] = []
@@ -83,8 +87,212 @@ class StatementParser:
                 raise LangError(f"line {before}: end this line with ;", token=before)
             raise LangError(f"line {line}: expected '{text}' but found '{got or 'end of file'}'", token=line)
 
+    def is_net(self, word: str) -> bool:
+        """Whether a name comes from .NET: File.Exists, netWatch.Start or, on text, stringName.Trim."""
+        if not self.spaces and not self.picked_types:
+            return False
+        head, _, rest = word.partition(".")
+        text = re.match(r"string[A-Z]\w*$", head) or head == "this" and self.each_items and self.each_items[-1].type == "string"
+        return re.match(r"[A-Z]|net[A-Z]", head) is not None or \
+            bool(text) and rest[:1].isupper() and rest.split(".")[0] not in self.actions
+
+    def net_type(self, name: str, line: int) -> tuple[str, Any]:
+        """A .NET type by its short name: its C# name, and what .NET says about it."""
+        if f"{name[0].lower()}{name[1:]}" in self.models:
+            raise LangError(f"line {line}: your {name[0].lower()}{name[1:]} and .NET's {name} would have the same name in C#; "
+                            "give yours another name", token=line)
+        code = self.picked_types.get(name)
+        if code is None:
+            found = [space for space in self.spaces if name in (dotnet.names(space) or {})]
+            if len(found) > 1:
+                raise LangError(f"line {line}: {name} is in both {found[0]} and {found[1]}; choose one, as in "
+                                f"from {found[0]} using {name};", token=line)
+            if not found:
+                known = [n for space in self.spaces for n in dotnet.names(space) or {} if "." not in n]
+                others = dotnet.spaces(name)
+                hint = f"; add using {others[0]}; at the top" if others else dotnet.close(name, known)
+                raise LangError(f"line {line}: there is no {name} in {' or '.join(self.spaces) or 'what this file uses'}{hint}",
+                                token=line)
+            code = f"{found[0]}.{name}"
+        return code, dotnet.described(code)
+
+    def net_values(self, what: str, forms: list[Any], line: int) -> tuple[Any, list[Any]]:
+        """The values in the brackets, and the form of the method they fit."""
+        values = self.args()
+        within = self.each_items[-1].type if self.each_items else "int"
+        for value in values:
+            if value[0] in ("setthis", "lambda", "change", "end"):
+                raise LangError(f"line {line}: {what} takes values", token=line)
+        given = [(type_of(value, self.functions, within), value[1] if value[0] == "lit" else None) for value in values]
+        chosen = dotnet.choose(forms, given)
+        if chosen is None:
+            if not forms:
+                raise LangError(f"line {line}: {what} needs something NameLang does not have yet, such as a type in < >", token=line)
+            shown = sorted({dotnet.inputs_text(f) for f in forms}, key=len)
+            raise LangError(f"line {line}: {what} takes {' or '.join(shown[:3])}{' and more' if len(shown) > 3 else ''}, "
+                            f"not ({', '.join(kind for kind, _ in given)})", token=line)
+        form, ways = chosen
+        pieces: list[Any] = ["("]
+        for i, (value, way) in enumerate(zip(values, ways)):
+            pieces += [", "] * (i > 0) + [("put", value, way)]
+        return form, [*pieces, ")"]
+
+    def net(self, word: str, line: int) -> Node:
+        """A .NET name and everything after it, such as DateTime.Now.AddDays(1).Year"""
+        head, *rest = word.split(".")
+        pieces: list[Any]
+        empty = settable = called = False
+        what = head
+        about: Any = None
+        more: list[Any]
+        on_type = False             # File, and not an object made from it
+        if head[0].isupper():
+            code, about = self.net_type(head, line)
+            while rest and "type" in about["members"].get(rest[0], {}):     # Environment.SpecialFolder
+                code = about["members"][rest[0]]["type"]
+                about = dotnet.described(code)
+                what += "." + rest.pop(0)
+            if not rest:
+                if self.peek() != "(":
+                    raise LangError(f"line {line}: {what} is a type; make one with {what}(...) or use something in it, "
+                                    f"as in {what}.{next(iter(about['members']), 'Name')}", token=line)
+                if not about["make"]:
+                    raise LangError(f"line {line}: {what} cannot be made; use something in it, as in "
+                                    f"{what}.{next(iter(about['members']), 'Name')}", token=line)
+                pieces = ["new " + what, *self.net_values(what, about["make"], line)[1]]
+                called = True
+            else:
+                pieces, on_type = [what], True
+        elif head.startswith("net"):
+            if head not in self.nets:
+                raise LangError(f"line {line}: {head} does not exist here; make it first, as in {head} = ...;", token=line)
+            code, pieces = self.nets[head].code, [("pyvar", head, line)]
+        else:
+            code, pieces = "string", [("put", ("this",) if head == "this" else ("ref", self.ref(head, line)), "{}")]
+        while True:
+            if not rest:
+                if re.fullmatch(r"\.[A-Z]\w*", self.peek()):
+                    rest = [self.next()[1][1:]]
+                else:
+                    break
+            name = rest.pop(0)
+            if empty:
+                pieces = ["(", *pieces, f' ?? throw new Failure("{what} gave nothing"))']
+                empty = False
+            settable, about = False, dotnet.described(code)
+            if about is None:
+                raise LangError(f"line {line}: NameLang cannot look inside a {dotnet.Net(code)} yet", token=line)
+            member = about["members"].get(name)
+            if member is None and self.peek() == "(":       # netFile.LengthOver(10) tests netFile.Length
+                action = next((a for a in sorted((*CONDITIONS, *ANSWERS), key=len, reverse=True)
+                               if name.endswith(a) and "out" in about["members"].get(name[:-len(a)], {})), None)
+                if action:
+                    self.t.insert(self.i, ("word", action, line))
+                    name = name[:-len(action)]
+                    member = about["members"][name]
+            owner = what if on_type else dotnet.Net(code)
+            if member is None or "type" in member:
+                raise LangError(f"line {line}: {owner} has no {name}{dotnet.close(name, about['members'])}", token=line)
+            if "event" in member:
+                raise LangError(f"line {line}: {name} is an event, and NameLang cannot use those yet", token=line)
+            instead = {"WriteLine": "printLine", "Write": "print", "ReadLine": 'stringNameRead("Name? ");'}.get(name)
+            if code == "System.Console" and instead:
+                raise LangError(f"line {line}: use {instead} instead of Console.{name}", token=line)
+            what += "." + name
+            wants = "forms" in member
+            called = not rest and self.peek() == "("
+            if wants != called:
+                raise LangError(f"line {line}: {what} needs ( )" if wants else f"line {line}: {what} is a value, so leave out ( )",
+                                token=line)
+            entry, more = member, []
+            if wants:
+                forms = [f for f in member["forms"] if f["static"] == on_type]
+                if member["forms"] and not forms:
+                    self.net_owner(owner, name, on_type, line)
+                entry, more = self.net_values(what, forms, line)
+            elif member["static"] != on_type:
+                self.net_owner(owner, name, on_type, line)
+            pieces += ["." + name, *more]
+            settable, on_type, empty = entry.get("set", False), False, entry["null"]
+            code, how = dotnet.waited(entry["out"])
+            if how != "{}":
+                pieces.append(how[2:])
+            if code.endswith("?") and re.fullmatch(r"\.[A-Z]\w*", self.peek()):
+                empty, code = True, code[:-1]
+        kind, how, maybe = dotnet.answer(code)
+        empty = empty or maybe
+        if empty and (isinstance(kind, dotnet.Net) or is_list(kind)):
+            pieces = ["(", *pieces, f' ?? throw new Failure("{what} gave nothing"))']
+            empty = False
+        if self.peek() == "=" and settable:
+            return ("netplace", pieces, code, line, what)
+        front, _, back = how.partition("{}")
+        return ("net", [front, *pieces, back], kind, empty, line, what, called)
+
+    def net_owner(self, owner: str, name: str, on_type: bool, line: int) -> NoReturn:
+        if on_type:
+            raise LangError(f"line {line}: {name} belongs to one {owner}, so make it first, as in "
+                            f"net{owner.split('.')[-1]} = {owner}(...);", token=line)
+        raise LangError(f"line {line}: {name} belongs to {owner} itself, so write {owner}.{name}", token=line)
+
+    def net_line(self, word: str, line: int) -> Node:
+        """A line that starts with a .NET name: netWatch = Stopwatch();   netWatch.Start();   netMail.Subject = "Hi";"""
+        if re.fullmatch(r"net[A-Z]\w*", word) and self.peek(1) == "=":
+            self.i += 2
+            value = self.expr()
+            kind = type_of(value, self.functions, "int")
+            if not isinstance(kind, dotnet.Net):
+                raise LangError(f"line {line}: this gives {'nothing' if kind == 'void' else 'a ' + kind}, so "
+                                + ("leave out the name and =" if kind == "void" else f"name it like {kind}{word[3:]}"), token=line)
+            before = self.nets.get(word)
+            if before and dotnet.fits(kind, None, before.code) is None:
+                raise LangError(f"line {line}: {word} holds a {before}, not a {kind}", token=line)
+            self.nets.setdefault(word, kind)
+            return self.call_end(("pyset", word, value, line), line)
+        self.next()
+        node = self.net(word, line)
+        if node[0] == "netplace":
+            self.next()
+            value = self.expr()
+            fit = dotnet.fits(type_of(value, self.functions, self.each_items[-1].type if self.each_items else "int"),
+                              value[1] if value[0] == "lit" else None, node[2])
+            if fit is None:
+                raise LangError(f"line {line}: {node[4]} takes a {dotnet.Net(node[2])}", token=line)
+            return self.call_end(("netset", node[1], ("put", value, fit[1]), line), line)
+        if self.peek() == "=":
+            raise LangError(f"line {line}: {node[5]} cannot be changed", token=line)
+        if not node[6]:
+            raise LangError(f"line {line}: this line does nothing", token=line)
+        return self.call_end(("pycall", node), line)
+
+    def library_or(self, node: Node) -> Node:
+        """What follows a library call: Or(value) when it fails or gives nothing, or an action on its answer."""
+        if self.peek() == "Or":
+            line = self.next()[2]
+            args = self.args()
+            kind = node[2] if node[0] == "net" else type_of(args[0], self.functions, "int") if args else ""
+            if len(args) != 1 or kind in ("py", "void") or isinstance(kind, dotnet.Net):
+                raise LangError(f"line {line}: Or takes one value to use instead, such as text or a number", token=line)
+            ref = self.hidden_ref(kind, line)
+            ref.action = "Or"
+            return self.chained(("answer", ref, args, node))
+        if node[0] == "net" and self.linked() and self.peek() not in (*CONDITIONS, *AFTER_CALL, "Each"):
+            if isinstance(node[2], dotnet.Net) or node[2] == "void":
+                raise LangError(f"line {node[4]}: write .{self.peek()} with a dot, because it is from .NET", token=node[4])
+            _, word, line = self.next()
+            if word not in self.actions and word in (dotnet.described(node[2]) or {"members": {}})["members"]:
+                raise LangError(f"line {line}: write .{word} with a dot, because it is from .NET", token=line)
+            ref = self.link(node[2], word, line)
+            return self.chained(("answer", ref, self.call_args(ref), node))
+        return node
+
     def external(self, word: str, line: int) -> Node | None:
         """A library call or a py variable. Returns None for ordinary names."""
+        if self.is_net(word):
+            node = self.net(word, line)
+            if node[0] == "netplace":
+                raise LangError(f"line {line}: a value cannot be changed here", token=line)
+            return self.library_or(node)
         head, *attrs = word.split(".")
         if re.fullmatch(r"py[A-Z]\w*", head):
             root = ("pyvar", head, line)
@@ -108,7 +316,8 @@ class StatementParser:
                 if self.peek() != ")":
                     self.expect(",")
             self.next()
-        return ("ext", root, attrs, args, named)
+        node = ("ext", root, attrs, args, named)
+        return self.library_or(node) if args is not None else node
 
     def value(self) -> Node:
         if self.peek() in self.handlers:
@@ -216,17 +425,16 @@ class StatementParser:
             raise LangError(f"line {line}: '{word}' must come straight after an if")
         if re.fullmatch(r"py[A-Z]\w*", word) and self.peek(1) == "=":
             self.i += 2
-            node = ("pyset", word, self.value(), line)
-            self.expect(";")
-            return node
+            return self.call_end(("pyset", word, self.value(), line), line)
+        if self.is_net(word):
+            return self.net_line(word, line)
         head = word.split(".")[0]
         if head in self.libs or re.fullmatch(r"py[A-Z]\w*", head):
             self.next()
             call = self.external(word, line)
-            if call is None or call[3] is None:
+            if call is None or call[0] != "ext" or call[3] is None:
                 raise LangError(f"line {line}: this line does nothing")
-            self.expect(";")
-            return ("pycall", call)
+            return self.call_end(("pycall", call), line)
         if word == "this":
             node = self.expr()
             self.expect(";")
@@ -255,7 +463,10 @@ class StatementParser:
             self.next()
             value = self.truth() if ref.type == "bool" and not ref.action else self.expr()
             alone = value[2][0] if value[0] == "is" and getattr(value[1], "action", "") == "True" else value
-            if alone[0] == "answer" and not alone[1].piped and not ref.action:
+            first = alone
+            while first[0] == "answer" and first[3] is not None:
+                first = first[3]
+            if alone[0] == "answer" and first[0] == "answer" and not alone[1].piped and not ref.action:
                 used = alone[1].action.split(".")[-1]
                 inputs = "..., " if alone[2] else ""
                 raise LangError(f"line {line}: put the name last instead of using =, as in "
@@ -273,6 +484,8 @@ class StatementParser:
             if ref.action not in BLOCK_ACTIONS:
                 raise LangError(f"line {line}: '{word}' does not take a block")
             block = self.braces(line)
+        elif self.peek() in AFTER_CALL and value is not None and has_library(value):
+            return self.call_end(("stmt", ref, args, value, None, None), line)
         else:
             self.expect(";")
         if ref.action and args is None:
@@ -402,7 +615,7 @@ class StatementParser:
             self.next()
             test = self.whole_test()
             self.without_this(start, line, f"use {item.key}, the lambda's own name")
-        elif re.match(r"this(?![a-z])", word):
+        elif re.match(r"this(?![a-z])", word) or word not in self.actions and self.is_net(word):
             self.each_items.append(item)
             self.next()
             test = self.exact_test(word, line)
@@ -499,7 +712,7 @@ class StatementParser:
                 return self.each_block(ref, self.hidden_item(kind, line), span, line)
             if word in PRINTS:
                 return self.each_printed(ref, kind, span, line)
-            if word[:1].isupper():
+            if word[:1].isupper() and (word in self.actions or not self.is_net(word)):
                 return self.each_called(ref, kind, span, line)
             capital = word[:1].upper() + word[1:]
             if f"{kind}.{capital}" in self.functions and self.peek(1) in (",", ")", "("):
@@ -576,7 +789,7 @@ class StatementParser:
         item = self.hidden_item(kind, line)
         item.loop_item = True
         self.each_items.append(item)
-        inner = self.ref(word, line) if re.match(r"this(?![a-z])", word) and word != "this" else None
+        inner = self.ref(word, line) if re.match(r"this(?![a-z])", word) and word != "this" and not self.is_net(word) else None
         if inner and inner.action == "Each":
             self.next()
             before, self.each_inside = self.each_inside, True
@@ -762,6 +975,10 @@ class StatementParser:
 
     def test(self, word: str, name: str, line: int) -> tuple[Any, list[Node]]:
         """One test, such as thisOver(3) or intAOver(3)."""
+        if name != "this" and self.is_net(name):
+            found = self.external(name, line)
+            assert found is not None
+            return self.tested(found, type_of(found, self.functions, "int"), word, line)
         if self.peek() == "(" and self.peek(1) in (*STEPS, ")") and (
                 name == "this" or not self.ref(name, line).action):
             return self.test_steps(word, name, line)
@@ -788,7 +1005,10 @@ class StatementParser:
             raise LangError(f"line {line}: define {last.action} above this line before testing its answer", token=line)
         if last.action not in ANSWERS and last.action not in self.functions:
             raise LangError(f"line {line}: '{word}' needs to end in Over, Under, Equals or HasValue", token=line)
-        kind = answer_type(last, self.functions)
+        return self.tested(node, answer_type(last, self.functions), word, line)
+
+    def tested(self, node: Node, kind: str, word: str, line: int) -> tuple[Calculation, list[Node]]:
+        """The test after an answer of this type. A bool is a test by itself."""
         if not self.linked():
             if is_list(kind):
                 raise LangError(f"line {line}: test a list with Any, Every or Length", token=line)
@@ -837,7 +1057,7 @@ class StatementParser:
                 raise LangError(f"line {at}: follow '{got}' with a whole test, "
                                 "such as this(%5)Equals(0)", token=at)
             plain = re.sub(r"^if(?=[A-Z])", "", word)
-            if plain[0].isupper():
+            if plain[0].isupper() and not self.is_net(word):
                 raise LangError(f"line {at}: write {plain[0].lower()}{plain[1:]} after '{got}', "
                                 f"not {word}", token=at)
             tests.append(("test", *self.exact_test(word, at)))
@@ -848,7 +1068,7 @@ class StatementParser:
         kind, word, line = self.next()
         if kind != "word" or word in WORDS or word in PRINTS:
             raise LangError(f"line {line}: an if needs a test, such as if(intAgeOver(17))", token=line)
-        if word[0].isupper():
+        if word[0].isupper() and not self.is_net(word):
             raise LangError(f"line {line}: write {word[0].lower()}{word[1:]} inside if( )", token=line)
         ref, args = self.exact_test(word, line)
         return self.joined(ref, args) if self.peek() in ("and", "or") else (ref, args)
@@ -1043,7 +1263,7 @@ class StatementParser:
         """intPrice * 90 / 100 | Round: the whole calculation on the left goes into the action on the right."""
         self.next()
         _, word, line = self.next()
-        if left[0] not in ("math", "lit", "pick", "answer", "ref", "this"):
+        if left[0] not in ("math", "lit", "pick", "answer", "ref", "this", "net"):
             raise LangError(f"line {line}: | works on a calculation", token=line)
         if word in CONDITIONS or not re.fullmatch(r"[A-Za-z]\w*", word):
             raise LangError(f"line {line}: put an action after |, as in | Round", token=line)
@@ -1051,6 +1271,8 @@ class StatementParser:
             raise LangError(f"line {line}: write 'or' between two tests, not '|'", token=line)
         if word[0].islower():
             raise LangError(f"line {line}: write {word[0].upper()}{word[1:]} after |, with a capital", token=line)
+        if left[0] == "net":
+            raise LangError(f"line {line}: | is for calculations; an answer can use {word} directly, as in {left[5]}{word}()", token=line)
         if left[0] in ("ref", "this") or left[0] == "answer" and not left[1].piped:
             name = "the answer" if left[0] == "answer" else "this" if left[0] == "this" else left[1].path
             inputs = "" if word in ANSWERS and word not in ("AtLeast", "AtMost", "Atan2", "Or") else "..."

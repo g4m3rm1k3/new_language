@@ -16,6 +16,9 @@ Read [the portable semantics](specification/semantics.md) and
   the guide in the same commit. `python -m tests.guide` runs its programs in all three ways.
   `--fill` first writes the output of new programs. It never replaces output, so a changed
   result fails: check it before removing the old output.
+- `core/dotnet_names.cs` lists the names of .NET, `core/dotnet.py` picks from them, and
+  `dotnet_run.py` builds and runs a program that uses them. The list is kept in `~/.namelang`.
+  A guide program that uses .NET starts with ```` ```nl csharp ````.
 - When changing semantics, update the interpreter and both targets. Add expected
   output and rejection cases to `test.py`. Run `python test.py`. Preserve tests
   for invalid versus missing defaults, aliases, scoped values and ambiguous names.

@@ -6,7 +6,7 @@ from collections.abc import Iterator
 from typing import Any
 
 from core.names import Ref
-from core.source import LangError
+from core.source import LangError, SourceLine
 from core.values import display, shown
 
 
@@ -69,9 +69,25 @@ def located(error: LangError, node: Any) -> LangError:
     """The same error, saying which line it came from."""
     if re.search(r"line \d+:", str(error)):
         return error
-    line = node[2] if node[0] in ("print", "return", "fail") else next((ref.line for ref in refs_in(node)), None)
+    line = line_of(node)
     return error if line is None else \
         type(error)(f"line {line}: {error}", code=error.code, token=line, file=error.file)
+
+
+def line_of(node: Any) -> int | None:
+    """The line a statement starts on."""
+    def places(piece: object) -> Iterator[int]:
+        if isinstance(piece, SourceLine):
+            yield piece
+        elif isinstance(piece, (list, tuple)):
+            for item in piece:
+                yield from places(item)
+
+    if node[0] in ("print", "return", "fail"):
+        return int(node[2])
+    if node[0] in ("pyset", "netset", "pycall", "net"):
+        return next(places(node[-1:]), None) or next(places(node), None)
+    return next((ref.line for ref in refs_in(node)), None) or next(places(node), None)
 
 
 def refs_in(node: object) -> Iterator[Ref]:

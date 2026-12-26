@@ -114,8 +114,11 @@ class WindowParser(Parser):
     def window(self) -> None:
         for token in ("target", "csharp", ";", "using", "winui", ";"):
             self.expect(token)
+        self.targets = ["csharp"]
         while self.peek() in ("using", "from"):
             self.using()
+        if self.spaces or self.picked_types:
+            self.error("a window cannot use the names of .NET yet")
         if self.libs or "String" in self.actions:
             self.error("WinUI requires local NL modules and reserves the String action")
         self.actions.append("String")

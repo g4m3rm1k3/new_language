@@ -114,6 +114,8 @@ def type_of(node: Node, functions: Functions, this: str) -> str:
     if kind == "math":
         sides = [type_of(side, functions, this) for side in node[2:]]
         return "string" if "string" in sides else "double" if "double" in sides or node[1] == "/" else sides[0]
+    if kind == "net":
+        return node[2]
     return "bool" if kind == "is" else "py"
 
 
@@ -266,7 +268,7 @@ def always_sets(statements: Block, key: str) -> bool:
     for s in statements:
         while s[0] == "bind":
             s = s[3]
-        if s[0] in ("return", "fail") or s[0] == "change" and s[1].key == key and not s[1].field:
+        if s[0] in ("return", "fail") or s[0] == "pyset" and s[1] == key or s[0] == "change" and s[1].key == key and not s[1].field:
             return True
         if s[0] == "map" and s[4] and s[4][0] == "ref" and s[4][1].key == key and not s[4][1].field:
             return True
@@ -318,6 +320,22 @@ def read_before_set(statements: Block, key: str) -> int | None:
     return None
 
 
+def library_read(statements: Block, name: str) -> int | None:
+    """The line that uses a py or net variable before these statements have given it a value."""
+    def used(node: object) -> int | None:
+        if not isinstance(node, (list, tuple)):
+            return None
+        if node[:2] == ("pyvar", name):
+            return int(node[2])
+        return next((line for item in node if (line := used(item)) is not None), None)
+
+    for s in statements:
+        line = used(s[2] if s[0] == "pyset" else s)
+        if line is not None or always_sets([s], name):
+            return line
+    return None
+
+
 def made_by(call: Node) -> list[Ref]:
     """The variables that a call on its own line sets."""
     while call[0] == "bind":
@@ -325,6 +343,11 @@ def made_by(call: Node) -> list[Ref]:
     if call[0] == "stmt":
         return destinations(call[1], call[2]) if call[1].action else [call[1]]
     return [call[1]] if call[0] == "change" else []
+
+
+def has_library(node: object) -> bool:
+    """Whether a piece of the program uses a library, where anything may fail."""
+    return isinstance(node, (list, tuple)) and (node[:1] in (("ext",), ("net",), ("netset",)) or any(map(has_library, node)))
 
 
 def check_failures(functions: Functions, code: object) -> None:
@@ -344,7 +367,7 @@ def check_failures(functions: Functions, code: object) -> None:
             return node.action in functions and function_fails(node.action)
         if not isinstance(node, (list, tuple)):
             return False
-        if node[:1] == ("fail",):
+        if node[:1] in (("fail",), ("ext",), ("net",), ("netset",)):
             return True
         if node[:1] == ("failed",):
             return fails(node[3])

@@ -8,7 +8,7 @@ import re
 from collections.abc import Callable
 from typing import Any
 
-from core.checks import bind_arguments, bind_inputs, check_action, check_answer, made_by, needs_rounding, picked_type
+from core.checks import bind_arguments, bind_inputs, check_action, check_answer, has_library, made_by, needs_rounding, picked_type
 from core.names import ANSWERS, BLOCK_ACTIONS, ITEM_TESTS, ONLY_ON, Ref
 from core.nodes import BY_ZERO, Calculation, COMPARISONS, FAIL_TEXT, FunctionReturn, Joined, located, LOW_FIRST, NUMBER_IN_TEXT
 from core.source import ContractError, LangError
@@ -148,8 +148,10 @@ class Interpreter:
                 return self.answer(ref, args, this)
             if ref.action == "Or":
                 try:
+                    if start[0] == "ext":
+                        return from_library(self.eval(start, this), ref.type, ref.line)
                     return self.eval(start, this)
-                except ContractError:
+                except (LangError if has_library(start) else ContractError):
                     return self.fit(self.wanted(args[0], ref.type, this), ref.type)
             self.scopes.append({ref.key: self.eval(start, this)})
             try:
@@ -193,7 +195,7 @@ class Interpreter:
         except LangError:
             raise
         except Exception as e:
-            raise LangError(f"line {line}: {name}: {e}")
+            raise LangError(f"line {line}: {e}")
 
     def make_handler(self, name: str, body: Block) -> None:
         def call(*_: object) -> None:
@@ -266,11 +268,13 @@ class Interpreter:
         _, call, why, block, _ = s
         try:
             self.run([call], this)
-        except ContractError as error:
+        except (LangError if has_library(call) else ContractError) as error:
             for ref in made_by(call):       # the block gives these their value
                 if self.find(ref.key) is None:
                     self.scopes[-1][ref.key] = ref.default()
-            self.scopes.append({why.key: error.why} if why else {})
+            if call[0] == "pyset" and self.find(call[1]) is None:
+                (self.scopes[0] if len(self.scopes) == 2 else self.scopes[-1])[call[1]] = None
+            self.scopes.append({why.key: re.sub(r"^line \d+: ", "", str(error))} if why else {})
             try:
                 self.scoped(block, this)
             finally:

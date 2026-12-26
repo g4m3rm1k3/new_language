@@ -5,6 +5,7 @@ import pathlib
 from dataclasses import replace
 from typing import Any
 
+from core import dotnet
 from core.checks import matching_signature
 from core.names import ACTIONS, AFTER_CALL, BUILTIN_TYPES, name_pattern, Ref
 from core.nodes import Check, COMPARISONS, Example, refs_in
@@ -112,6 +113,8 @@ class Parser(StatementParser):
         path = self.folder / f"{source}.nl"
         if path.is_file():
             return self.load(source, path, member, alias, line)
+        if source[:1].isupper():
+            return self.use_dotnet(source, member, alias, line)
         if importlib.util.find_spec(source.partition(".")[0]) is None:
             raise LangError(f"line {line}: there is no {source}.nl or Python library '{source}'")
         if member is None and alias is None and "." in source:
@@ -122,6 +125,27 @@ class Parser(StatementParser):
                 or name_pattern().match(local):
             raise LangError(f"line {line}: '{local}' cannot be used as a library name")
         self.libs[local] = (source, member)
+
+    def use_dotnet(self, space: str, member: str | None, alias: str | None, line: int) -> None:
+        """using System.IO;   from System.IO using File;   from System.IO using File as Disk;"""
+        if self.targets != ["csharp"]:
+            raise LangError(f"line {line}: {space} is part of .NET, so start the file with target csharp;", token=line)
+        found = dotnet.names(space)
+        if found is None:
+            known = [path.stem for path in dotnet.folder().glob("System*.json")]
+            raise LangError(f"line {line}: there is no {space}.nl, and .NET has no {space}{dotnet.close(space, known)}", token=line)
+        if member is None:
+            if alias:
+                raise LangError(f"line {line}: leave out 'as {alias}'; its names are used as they are, such as {next(iter(found))}",
+                                token=line)
+            self.spaces.append(space)
+            return
+        if member not in found:
+            raise LangError(f"line {line}: {space} has no {member}{dotnet.close(member, found)}", token=line)
+        name = alias or member
+        if not re.fullmatch(r"[A-Z]\w*", name) or name in self.picked_types:
+            raise LangError(f"line {line}: give {member} a new name with a capital, as in as My{member}", token=line)
+        self.picked_types[name] = found[member]["name"]
 
     def load(self, source: str, path: pathlib.Path, member: str | None, alias: str | None, line: int) -> None:
         """Bring models and functions in from another .nl file."""
@@ -446,7 +470,7 @@ class Parser(StatementParser):
         for _, text, at in self.t[start:self.i]:
             text = text.split("::")[-1]
             head = text.split(".")[0]
-            if head in self.libs or re.fullmatch(r"py[A-Z]\w*", head):
+            if head in self.libs or re.fullmatch(r"py[A-Z]\w*", head) or self.is_net(text):
                 raise LangError(f"line {at}: '{text}' is not allowed in a function")
             if name_pattern(self.models).match(text.partition(".")[0]):
                 r = Ref(text, at, self.actions, self.models, self.functions)

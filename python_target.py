@@ -11,7 +11,14 @@ DEFAULT = {"int": "0", "string": '""', "double": "0.0", "bool": "False"}
 null = "None"
 
 # Only the ones a program uses are written.
-HELPERS = '''def or_else(call, fallback):
+HELPERS = '''def or_any(call, fallback):
+    try:
+        return call()
+    except Exception:
+        return fallback()
+
+
+def or_else(call, fallback):
     try:
         return call()
     except Failure:
@@ -258,10 +265,14 @@ def total(action: str, code: str, kind: str) -> str:
     return f"max({code})" if action == "Max" else f"total({code})" if kind == "double" else f"int32(sum({code}))"
 def give_back(name: str) -> str: return f"return {name}"
 try_ = "try:"
-def caught(name: str) -> str: return f"except Failure as {name}:" if name else "except Failure:"
+def hold(name: str, kind: str) -> str: return ""       # a name needs no declaration
+def caught(name: str, anything: bool = False) -> str:
+    kind = "Exception" if anything else "Failure"
+    return f"except {kind} as {name}:" if name else f"except {kind}:"
 def reason(name: str) -> str: return f"str({name})"
 def fail(why: str, line: int = 0) -> str: return f"raise Failure({why})" + (f"  # line {line}" if line else "")
-def or_failed(call: str, fallback: str) -> str: return f"or_else(lambda: {call}, lambda: {fallback})"
+def or_failed(call: str, fallback: str, anything: bool = False) -> str:
+    return f"or_{'any' if anything else 'else'}(lambda: {call}, lambda: {fallback})"
 def joined(word: str, tests: list[str]) -> str: return f" {word} ".join(tests)
 def any_failed(tests: list[str]) -> str: return " or ".join(tests)
 

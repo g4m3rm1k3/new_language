@@ -131,6 +131,30 @@ const PLACES = [
   ["retu|", [], ["return"]]
 ];
 
+// The same for .NET: every method and value it offers must compile.
+const NET = "target csharp;\nusing System;\nusing System.IO;\nfrom System.Text using StringBuilder as Builder;\n"
+  + 'netFile = FileInfo("a");\nnetFolder = netFile.Directory;\nnetLine = Builder();\nstringText = "a"; printLine stringText;\n';
+const NET_PLACES = [
+  ["printLine File.Ex|;", ["Exists"], ["ReadAllText"]],
+  ["printLine File.ReadAllT|;", ["ReadAllText", "ReadAllTextAsync"], ["WriteAllText"]],
+  ["File.Del|", ["Delete"], ["Exists"]],
+  ["printLine File.|;", ["AppendText"], ["Delete", "Equals", "AppendAllTextAsync"]],
+  ["printLine netFile.|;", ["AppendText", "Attributes"], ["ReadAllText", "Delete"]],
+  ["printLine netFile.Na|;", ["Name"], ["FullName"]],
+  ["netFile.|", ["AppendText"], ["Name"]],
+  ["printLine netFolder.Par|;", ["Parent"]],
+  ["printLine netFolder.Parent.Na|;", ["Name"]],
+  ["netLine.Len|", ["Length"]],
+  ["printLine netLine.ToS|;", ["ToString"]],
+  ["printLine stringText.Tri|;", ["Trim", "TrimEnd", "TrimStart"]],
+  ["printLine Environment.SpecialFolder.Desk|;", ["Desktop", "DesktopDirectory"]],
+  ["printLine DateTime.Now.Ye|;", ["Year"]],
+  ["printLine Fil|;", ["File", "FileAccess"], ["Stopwatch"]],
+  ["netOther = FileInf|; printLine netOther.Name;", ["FileInfo"]],
+  ["printLine netF|;", ["netFile", "netFolder"]],
+  ["Console.Wri|", [], ["Write", "WriteLine"]]
+];
+
 const read = name => { try { return fs.readFileSync(path.join(root, name + ".nl"), "utf8"); } catch { return ""; } };
 const offers = source => {
   const at = source.indexOf("|"), whole = (source.slice(0, at) + source.slice(at + 1)).replace(/¦/g, "|"); // ¦ is a real pipe
@@ -157,6 +181,17 @@ for (const [line, first, never = []] of PLACES) {
     programs.push({ line, label: item.label, source: item.whole.slice(0, item.start) + inside + item.whole.slice(item.at) });
   }
 }
+const sharp = [];
+for (const [line, first, never = []] of NET_PLACES) {
+  const found = offers(NET + line), labels = found.map(i => i.label);
+  if (first.some((l, i) => labels[i] !== l)) fail(`${line}\n     wanted ${first.join(", ")}\n     got    ${labels.slice(0, 8).join(", ")}`);
+  for (const l of never) if (labels.includes(l)) fail(`${line} offers ${l}`);
+  for (const item of found) { // what still needs a value from you is not a whole line yet
+    if (item.kind === "word" || /\$0/.test(item.insert)) continue;
+    const inside = item.insert.replace(/\$\{\d+:([^}]*)\}/g, "$1");
+    sharp.push({ line, label: item.label, source: item.whole.slice(0, item.start) + inside + item.whole.slice(item.at) });
+  }
+}
 const py = `
 import json, pathlib, sys
 from compiler import compile_source
@@ -164,17 +199,16 @@ from core.source import LangError
 out = []
 for source in json.load(sys.stdin):
     try:
-        for target in ("csharp", "python"): compile_source(source, target, pathlib.Path("."))
+        for target in ("csharp",) if source.startswith("target") else ("csharp", "python"): compile_source(source, target, pathlib.Path("."))
         out.append("")
     except LangError as e: out.append(str(e))
-import re
 from core.names import ACTIONS
 print(json.dumps([out, ACTIONS]))`;
 const run = spawnSync(process.env.PYTHON || "python", ["-B", "-c", py],
-  { cwd: root, input: JSON.stringify(programs.map(p => p.source)), encoding: "utf8", env: { ...process.env, PYTHONUTF8: "1" } });
+  { cwd: root, input: JSON.stringify([...programs, ...sharp].map(p => p.source)), encoding: "utf8", env: { ...process.env, PYTHONUTF8: "1" } });
 if (run.status) throw new Error(run.stderr);
 const [errors, builtin] = JSON.parse(run.stdout);
-errors.forEach((e, i) => e && fail(`${programs[i].line} -> ${programs[i].label}: ${e}`));
+errors.forEach((e, i) => e && fail(`${[...programs, ...sharp][i].line} -> ${[...programs, ...sharp][i].label}: ${e}`));
 for (const name of builtin) if (!ACTIONS[name]) fail(`${name} is an action, but autocomplete does not know it`);
 for (const name of Object.keys(ACTIONS)) if (!builtin.includes(name)) fail(`autocomplete offers ${name}, which is not an action`);
 
@@ -192,6 +226,7 @@ const PROBLEMS = [
   ["intAge = 5;\n  if(intAgeWithin(9, 2)) { printLine 1; }", "intAgeWithin", "Within(2, 9)"],
   ["function", null, ""],
   ["using lists;\nlistIntA(1);\nprintLine listIntA;", undefined],
+  ["target csharp;\nusing System.IO;\nprintLine File.ReadAllTxt(\"a\");", "File.ReadAllTxt", "did you mean ReadAllText?"],
   ["printLine 1;", undefined],
   ["target csharp;\nusing winui;\nwindow half {\n", null, ""]
 ];
@@ -207,6 +242,6 @@ Promise.all(PROBLEMS.map(async ([source, under, part]) => {
 })).then(() => {
   const imported = place({ file: path.join(root, "lists.nl"), line: 3, message: "line 3: wrong" }, "intA = 1;\nusing lists;", file);
   if (imported.line !== 1 || imported.message !== "lists.nl, line 3: wrong") fail(`imported file: ${JSON.stringify(imported)}`);
-  console.log(`${PLACES.length} places, ${programs.length} offers compiled, ${PROBLEMS.length + 1} underlines, ${failed} failed`);
+  console.log(`${PLACES.length + NET_PLACES.length} places, ${programs.length + sharp.length} offers compiled, ${PROBLEMS.length + 1} underlines, ${failed} failed`);
   process.exit(failed ? 1 : 0);
 });

@@ -16,9 +16,10 @@ import python_target
 from collections.abc import Callable, Iterable
 from types import ModuleType
 from typing import Any, NoReturn
-from core.checks import always_sets, audit, bind_arguments, bind_inputs, check_action, check_answer, needs_rounding, one_type, read_before_set
+from core.checks import always_sets, audit, bind_arguments, bind_inputs, check_action, check_answer, has_library, library_read, needs_rounding, one_type, read_before_set
+from core.dotnet import Net
 from core.examples import run_example
-from core.nodes import Calculation, FAIL_TEXT, Joined, located, NUMBER_IN_TEXT
+from core.nodes import Calculation, FAIL_TEXT, Joined, line_of, located, NUMBER_IN_TEXT
 from core.parser import Parser
 from core.source import LangError, tokenize
 from core.values import element, EnumDef, Fields, Interface, is_list, shown, KINDS, NUMBERS
@@ -52,12 +53,16 @@ class Compiler:
         self.global_keys = {r.key for r in global_refs}
         self.in_handler = False
         self.library = False                    # other code calls the result
-        self.outside: list[tuple[Ref, str]] | None = None    # variables that must be made before a try
+        self.at: int | None = None              # the line being compiled
+        self.trace = ""                         # the .nl file, when C# must report its lines
+        self.outside: list[tuple[Ref | str, str]] | None = None    # variables that must be made before a try
         for r in global_refs:
             if r.key not in self.scopes[0]:
                 self.declare(r)
 
     def emit(self, text: str) -> None:
+        if self.trace and self.at:      # so C# reports the line of the .nl file
+            self.lines.append(f'#line {int(self.at)} "{self.trace}"')
         self.lines.append("    " * self.depth + text)
 
     def open(self, header: str) -> None:
@@ -139,6 +144,8 @@ class Compiler:
         if ref.type == "int" and kind == "double":
             raise needs_rounding(ref)
         if kind != ref.type or (maybe_null and not ref.nullable):
+            if maybe_null and kind == ref.type:
+                self.fail(ref, f"this may give nothing, so name it {ref.type}?{ref.key[len(ref.type):]}, or say what to use instead with Or(...)")
             self.fail(ref, f"{ref.key} cannot hold a {kind}{'?' if maybe_null else ''}")
         name = self.place(ref)
         if name is None:
@@ -181,6 +188,13 @@ class Compiler:
             return this, getattr(this, "kind", "int")
         if kind == "ext":
             return self.external(node, this), "py"
+        if kind == "net":
+            if node[3]:
+                raise LangError(f"line {node[4]}: {node[5]} may give nothing; put it in a name with ?, such as "
+                                f"{node[2]}?Found, or say what to use instead with Or(...)", token=node[4])
+            if node[2] == "void":
+                raise LangError(f"line {node[4]}: {node[5]} gives nothing back, so it stands on its own line", token=node[4])
+            return self.net(node[1], this), node[2]
         if kind == "handlerref":
             return self.handlers[node[1]], "py"
         if kind == "math":
@@ -208,9 +222,14 @@ class Compiler:
             if start is None:
                 return self.answer(ref, args, this)
             if ref.action == "Or":
-                return self.to.or_failed(self.expr(start, this)[0], self.typed(args[0], ref.type, this)), ref.type
+                code = self.net(start[1], this) if start[0] == "net" else self.expr(start, this)[0]
+                if start[0] == "net" and start[3]:
+                    code = f"{code} ?? {self.to.nothing(start[5])}"
+                elif start[0] == "ext":
+                    code = self.to.from_library(code, ref.type)
+                return self.to.or_failed(code, self.typed(args[0], ref.type, this), has_library(start)), ref.type
             code = self.expr(start, this)[0]
-            if ref.action in ("Sum", "Max", *ITEM_TESTS) and start[1].action == "Where":
+            if ref.action in ("Sum", "Max", *ITEM_TESTS) and start[0] == "answer" and start[1].action == "Where":
                 code = self.to.once(code)       # read once, so no list is needed
             self.scopes.append({ref.key: code})     # the call itself stands in for a name
             code, given = self.answer(ref, args, this)
@@ -255,6 +274,24 @@ class Compiler:
             raise LangError(f"expected an int, got a {kind}")
         return code
 
+    def net(self, pieces: list[Any], this: Any) -> str:
+        """A .NET name with its values: text as it is, a net variable, or a value going into .NET."""
+        code = ""
+        for piece in pieces:
+            if isinstance(piece, str):
+                code += piece
+            elif piece[0] == "pyvar":
+                found = self.find(piece[1])
+                if found is None:
+                    raise LangError(f"line {piece[2]}: {piece[1]} does not exist here", token=piece[2])
+                code += found
+            elif piece[2] == "char":
+                code += self.to.letter(piece[1][1])
+            else:
+                value, kind = self.expr(piece[1], this)
+                code += piece[2].replace("{}", self.copied(value, kind) if piece[2] == "{}" else value)
+        return code
+
     def external(self, node: Node, this: Any) -> str:
         _, (kind, name, line), attrs, args, named = node
         if kind == "pyvar":
@@ -275,12 +312,16 @@ class Compiler:
 
     def py_set(self, s: Node, this: Any) -> None:
         _, name, node, line = s
-        code, _ = self.expr(node, this)
+        code, kind = self.expr(node, this)
         found = self.find(name)
         if found is None:
-            if len(self.scopes) != (2 if self.in_handler else 1):
+            if len(self.scopes) != (2 if self.in_handler else 1) and not isinstance(kind, Net):
                 raise LangError(f"line {line}: create {name} outside of blocks first")
             found = self.scopes[-1][name] = self.fresh(name)
+            if self.outside is not None:        # made before the try
+                self.outside.append((name, self.to.hold(found, kind)))
+            elif isinstance(kind, Net):
+                return self.emit(self.to.local(found, code))
         self.emit(self.to.assign(found, code))
 
     def handler(self, s: Node) -> None:
@@ -302,6 +343,7 @@ class Compiler:
 
     def block(self, statements: Block, this: Any = None) -> None:
         for s in statements:
+            self.at = line_of(s) or self.at
             try:
                 self.step(s, this)
             except LangError as error:
@@ -347,7 +389,9 @@ class Compiler:
         elif s[0] == "handler":
             self.handler(s)
         elif s[0] == "pycall":
-            self.emit(self.external(s[1], this))
+            self.emit(self.net(s[1][1], this) + ";" if s[1][0] == "net" else self.external(s[1], this))
+        elif s[0] == "netset":
+            self.emit(self.to.assign(self.net(s[1], this), self.net([s[2]], this)))
         elif s[0] == "pyset":
             self.py_set(s, this)
         else:
@@ -357,25 +401,26 @@ class Compiler:
         """A call, and what to do when it fails."""
         _, call, why, block, line = s
         start, before = len(self.lines), list(self.checked_keys)
-        made: list[tuple[Ref, str]] = []
+        made: list[tuple[Ref | str, str]] = []
         self.outside = made
         self.open(self.to.try_)
         self.block([call], this)
         self.close()
         self.outside = None
         for ref, _ in made:
-            if not always_sets(block, ref.key):
-                raise LangError(f"line {line}: {ref.key} has no value when this fails; give it one above this line "
+            key = ref if isinstance(ref, str) else ref.key
+            if not always_sets(block, key):
+                raise LangError(f"line {line}: {key} has no value when this fails; give it one above this line "
                                 "or in the Failed block", token=line)
-            early = read_before_set(block, ref.key)
+            early = library_read(block, key) if isinstance(ref, str) else read_before_set(block, key)
             if early is not None:
-                raise LangError(f"line {early}: {ref.key} has no value yet, because the call failed", token=early)
-        self.lines[start:start] = ["    " * self.depth + code for _, code in made]
+                raise LangError(f"line {early}: {key} has no value yet, because the call failed", token=early)
+        self.lines[start:start] = ["    " * self.depth + code for _, code in made if code]
         self.checked_keys = before
         for path in self.spoiled(call):
             self.forget(path)
         failure = self.fresh("failure") if why else ""
-        self.open(self.to.caught(failure))
+        self.open(self.to.caught(failure, has_library(call)))
         self.scopes.append({})
         if why:
             name = self.scopes[-1][why.key] = self.fresh(why.key)
@@ -393,6 +438,8 @@ class Compiler:
                 return self.branch(ref, args, limit, body, this)
             return self.call(ref, args, this)
         if value is not None:
+            if value[0] == "net" and value[3] and value[2] == ref.type:
+                return self.store(ref, self.net(value[1], this), ref.type, True)
             code, kind = self.wanted(value, ref.type, this)
             if kind == "py" and ref.type in KINDS:
                 code, kind = self.to.from_library(code, ref.type), ref.type
@@ -824,7 +871,7 @@ def compile_source(source: str, target: str, folder: str | pathlib.Path = ".", *
 
 
 def compile_program(parser: Parser, program: Block, target: str, *, library: bool = False, space: str = "",
-                    beside: Callable[[], str] | None = None) -> str:
+                    beside: Callable[[], str] | None = None, trace: str = "") -> str:
     """Emit a parsed program, including any imported definitions. beside gives code that uses the same helpers."""
     if library and (target != "csharp" or program or parser.globals):
         raise LangError("a C# library needs definitions only, without executable statements")
@@ -833,18 +880,23 @@ def compile_program(parser: Parser, program: Block, target: str, *, library: boo
                                or any(t[1].startswith("py") and t[1][2:3].isupper()
                                       for t in parser.t)):
         raise LangError("Python libraries and py variables need 'target python;' only")
+    dotnet_names = [f"using {space};" for space in getattr(parser, "spaces", [])] + \
+        [f"using {name} = {code};" for name, code in getattr(parser, "picked_types", {}).items()]
+    if target != "csharp" and dotnet_names:
+        raise LangError("the names of .NET need 'target csharp;' only")
     for name, definition in parser.models.items():
         if isinstance(definition, Fields):
             method_names = [word.split(".")[1] for word in parser.functions if word.startswith(name + ".")]
             definition.names = to.property_names(name, definition, method_names)
     # Globals used by the main program; functions never see them.
     compiler = Compiler(parser.globals, to, parser.functions, parser.models)
+    compiler.trace = trace
     compiler.block(program)
     functions = []
     for word, (_, body) in parser.functions.items():
         if body is not None:
             inner = Compiler([], to, parser.functions, parser.models)
-            inner.library = library
+            inner.library, inner.trace = library, trace
             functions.append(inner.function(word))
     audit(parser.functions, program)        # last, so type errors are reported first
     types = []
@@ -860,7 +912,7 @@ def compile_program(parser: Parser, program: Block, target: str, *, library: boo
             types.append(to.model(name, definition, api, library, methods))
     if target == "python":
         return to.wrap(compiler.lines, functions, types, parser.libs)
-    return to.wrap(compiler.lines, functions, types, library, space, beside() if beside else "")
+    return to.wrap(compiler.lines, functions, types, library, space, beside() if beside else "", dotnet_names)
 
 
 def is_window(source: str) -> bool:

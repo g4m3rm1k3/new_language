@@ -1,0 +1,3 @@
+Bread, 3
+Cake, 12
+Tea, 2

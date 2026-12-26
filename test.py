@@ -879,6 +879,60 @@ with tempfile.TemporaryDirectory() as d:
     rejects("name clash", "function twice(intA, intB) { } using m;")
     rejects("library in a function", "using math; function f(intA, intB) { intB = math.factorial(intA); }")
     rejects("library for C#", "using math;", "csharp")
+    x = sh([sys.executable, str(here/"namelang.py"), str(here/"tests/dotnet.nl")])      # paths start at the folder it runs in
+    check(".NET by its own names", x.stdout == (here/"tests/dotnet.txt").read_text() and not x.returncode, x)
+    (d/"t.nl").write_text('target csharp;\nusing System.IO;\n\nprintLine "first";\nif(File.Exists("no")Equals(false)) {\n    stringA = File.ReadAllText("no/file");\n    printLine stringA;\n}')
+    x = sh([sys.executable, str(here/"namelang.py"), str(d/"t.nl")])
+    check(".NET failure tells the line", x.stdout == "first\n" and x.stderr.startswith("error: line 6: Could not find") and x.returncode == 1, x)
+    code = compile_source((d/"t.nl").read_text(), "csharp", d)
+    check(".NET names stay as they are", 'stringA = File.ReadAllText("no/file");' in code and "using System.IO;" in code and "#line" not in code, code)
+    both("a library that fails", """using json;
+pyData = json.loads("{bad")Failed(stringWhy) { pyData = json.loads("[1]"); } printLine pyData;
+intA = json.loads("x")Or(3); printLine intA; intA = json.loads("4")Or(3); printLine intA; intA = json.loads("4.5")Or(5); printLine intA;
+json.loads("x")Failed() { printLine "no"; }""", "[1]\n3\n4\n5\nno\n")
+    rejects("library value unset when it fails", 'using json; pyData = json.loads("{")Failed() { printLine 1; } printLine pyData;')
+    for label, source, message in [
+        ("without the target", None, "start the file with target csharp;"),
+        ("unknown namespace", "using System.OI;", "did you mean System.IO?"),
+        ("typo in a type", 'printLine Fil.Exists("a");', "did you mean File?"),
+        ("typo in a name", 'printLine File.ReadAllTxt("a");', "did you mean ReadAllText?"),
+        ("missing using", "netWatch = Stopwatch();", "add using System.Diagnostics; at the top"),
+        ("in two namespaces", "using System.Threading; using System.Timers; netT = Timer();", "from System.Threading using Timer;"),
+        ("wrong input", "printLine File.ReadAllText(5);", "takes (string path) or"),
+        ("too few inputs", "netA = FileInfo();", "FileInfo takes (string fileName), not ()"),
+        ("missing brackets", 'printLine File.ReadAllText;', "needs ( )"),
+        ("brackets on a value", 'netA = FileInfo("a"); printLine netA.Length();', "leave out ( )"),
+        ("object needed", "printLine FileInfo.Length;", "make it first"),
+        ("type needed", 'netD = DateTime(2030, 1, 1); printLine netD.Now;', "write DateTime.Now"),
+        ("wrong type", 'intA = File.ReadAllText("a"); printLine intA;', "cannot hold a string"),
+        ("maybe nothing", 'stringA = Environment.GetEnvironmentVariable("A"); printLine stringA;', "name it string?A"),
+        ("maybe nothing in print", 'printLine Environment.GetEnvironmentVariable("A");', "may give nothing"),
+        ("nothing back", 'stringA = File.Delete("a"); printLine stringA;', "gives nothing back"),
+        ("net name for text", 'netA = File.ReadAllText("a");', "name it like stringA"),
+        ("other type in a net name", 'netA = FileInfo("a"); netA = DirectoryInfo("a");', "holds a FileInfo"),
+        ("missing net name", "netA.Start();", "make it first"),
+        ("fixed value", 'netA = FileInfo("a"); netA.Name = "b";', "cannot be changed"),
+        ("second way to print", 'Console.WriteLine("a");', "use printLine"),
+        ("event", "AppDomain.CurrentDomain.ProcessExit = 3;", "cannot use those yet"),
+        ("in a function", 'function f(stringA, stringOut) { stringOut = File.ReadAllText(stringA); }', "not allowed in a function"),
+        ("own model with its name", 'model file { intN; } printLine File.Exists("a");', "give yours another name"),
+        ("unset when it fails", 'netA = StreamReader("a")Failed() { printLine 1; } printLine netA.ReadToEnd();', "netA has no value when this fails"),
+        ("read before it is set", 'netA = StreamReader("a")Failed() { printLine netA.ReadToEnd(); netA = StreamReader("b"); }', "has no value yet"),
+        ("empty Failed", 'File.Delete("a")Failed() { }', "say what to do when it fails"),
+        ("dot left out", 'printLine File.ReadAllText("a")Trim();', "write .Trim with a dot"),
+        ("needless alias", "using System.Text as t;", "leave out 'as t'"),
+        ("py name", 'pyA = FileInfo("a");', "target python"),
+        ("object in text", 'stringA = "Now " + DateTime.Now; printLine stringA;', "cannot use + on string and DateTime"),
+        ("net name outside its block", 'if(File.Exists("a")) { netA = FileInfo("a"); } printLine netA.Name;', "does not exist here"),
+    ]:
+        head = "target csharp;\nusing System;\nusing System.IO;\n"
+        if source is None:
+            head, source = "", "using System.IO;"
+        try:
+            compile_source(head + source, "csharp", d)
+            check(f"rejects .NET: {label}", False)
+        except LangError as e:
+            check(f"rejects .NET: {label}", message in str(e), e)
     out = compile_source((here/"modules.nl").read_text(), "csharp", here)
     (d/"Program.cs").write_text(out)
     (d/"t.csproj").write_text(PROJ)

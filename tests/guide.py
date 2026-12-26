@@ -48,6 +48,9 @@ def run(folder):
         wanted = wanted.rstrip("\n")
         typed = tag[6:].split(",") if tag.startswith("input=") else []
         try:
+            if tag == "csharp":         # .NET names only exist there
+                csharp.append((line, number, compile_source(source, "csharp", folder), [], plain(wanted)))
+                continue
             code = compile_source(source, "python", folder)
             sharp = None if tag == "python" else compile_source(source, "csharp", folder)
         except LangError as error:
@@ -81,7 +84,7 @@ def run(folder):
                                capture_output=True, text=True)
         if build.returncode:
             return len(blocks), wrong + [build.stdout[-1500:]]
-        shown = subprocess.run(["dotnet", str(d / "out/guide.dll")], capture_output=True, text=True).stdout
+        shown = subprocess.run(["dotnet", str(d / "out/guide.dll")], capture_output=True, text=True, cwd=folder).stdout
         answers = dict(part.split("\n", 1) for part in shown.split("\x01")[1:])
         for line, _, _, _, wanted in csharp:
             if plain(answers.get(str(line), "nothing")) != wanted:
@@ -100,6 +103,13 @@ def fill(folder):
         typed = tag[6:].split(",") if tag.startswith("input=") else []
         try:
             compile_source(source, "python" if tag == "python" else "csharp", folder)
+            if tag == "csharp":
+                with tempfile.TemporaryDirectory() as d:
+                    (pathlib.Path(d) / "p.nl").write_text(source, encoding="utf-8")
+                    done = subprocess.run([sys.executable, str(folder / "namelang.py"), str(pathlib.Path(d) / "p.nl")],
+                                          capture_output=True, text=True, encoding="utf-8", cwd=folder)
+                    shown = done.stdout + re.sub("^error:", "stops:", done.stderr)
+                return f"{block[0]}\n```text\n{shown.rstrip()}\n```\n"
             shown = captured(lambda: interpret(source, folder), typed, LangError)
         except LangError as error:
             shown = f"error: {error}"

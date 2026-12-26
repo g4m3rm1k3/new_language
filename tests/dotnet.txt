@@ -1,0 +1,48 @@
+Bread, 3
+Cake, 12
+Tea, 2
+Bread, 3
+Cake, 12
+Tea, 2
+4
+false
+8
+over 10
+PRICES.TXT
+1
+big
+missing
+not there
+007
+Bread, 3 + Cake, 12 + Tea, 2
+a/b/c
+folder
+abcde
+2
+2
+2
+[Cake, 12]
+[]
+Bread, 3
+Cake, 12
+Tea, 2
+2
+Thursday
+1
+false
+ab
+no home
+still none
+1
+why
+lost
+not deleted
+Directory.GetParent gave nothing
+a
+b
+25
+Bread, 3
+Cake, 12
+Tea, 2
+!
+7!

@@ -80,6 +80,7 @@ printLine intWalletWithdraw(500)Or(0);     // 0
 for anything a requirement can't say. `Failed` handles it on the line that can fail, and `Or` gives another value.
 Without either, the program stops.
 See [failures](examples/failures.nl) and [the guide](docs/guide.md#16-when-something-fails).
+For .NET by its own names, press F5 on [files](examples/files.nl).
 
 ## Inline requirements
 
@@ -337,7 +338,7 @@ and runs the body at most three times.
 
 Functions work on local copies. The last parameter holds the result unless
 the single-parameter integer shorthand is used. Functions cannot
-print, read input, use globals or call Python libraries. Define helpers before
+print, read input, use globals or call a library. Define helpers before
 functions that call them. A model method receives an implicit copy
 called `self`. Call it with `userBuyer.birthday(userOlder);`.
 Model field defaults use `=`, as in `intVisits = 1;`.
@@ -346,6 +347,9 @@ Keep reusable definitions in sibling NL files without a target or executable
 statements. Import all definitions with `using lists;` or one with
 `from lists using keepOver as keepBig;`. Python imports, `py` variables and
 event handlers require the Python target. Run only trusted code with Python imports.
+With `target csharp;`, `using System.IO;` brings in .NET, with
+[its own names](docs/guide.md#23-net) and `net` variables. `python namelang.py` builds and runs
+such a program. The first time, it reads the names of the installed .NET into `~/.namelang`.
 
 ## Enums, interfaces and C# applications
 

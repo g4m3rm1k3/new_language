@@ -13,9 +13,12 @@ from core.parser import Parser
 from core.source import LangError, tokenize
 
 
-def run(source: str, folder: str | pathlib.Path = ".") -> None:
+def run(source: str, folder: str | pathlib.Path = ".", name: str = "program.nl") -> None:
     parser = Parser(tokenize(source), folder)
     program = parser.program()
+    if parser.spaces or parser.picked_types:       # the names of .NET only exist in C#
+        from dotnet_run import run_csharp
+        return run_csharp(parser, program, name)
     audit(parser.functions, program)
     Interpreter(parser.globals, parser.functions, parser.libs).run(program)
 
@@ -25,6 +28,6 @@ if __name__ == "__main__":
         sys.exit(__doc__)
     try:
         path = pathlib.Path(sys.argv[1])
-        run(path.read_text(encoding="utf-8"), path.parent)
+        run(path.read_text(encoding="utf-8"), path.parent, str(path.resolve()))
     except (LangError, OSError) as e:
         sys.exit(f"error: {e}")

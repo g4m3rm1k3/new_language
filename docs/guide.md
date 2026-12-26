@@ -30,8 +30,9 @@ differently. For the exact rules, see [semantics](../specification/semantics.md)
 [Interfaces](#20-interfaces) ·
 [Scope](#21-where-a-variable-lives) ·
 [Other files](#22-other-files) ·
-[Python only](#23-python-only) ·
-[Not there yet](#24-not-there-yet)
+[.NET](#23-net) ·
+[Python only](#24-python-only) ·
+[Not there yet](#25-not-there-yet)
 
 ## 1. How to read a name
 
@@ -3074,7 +3075,411 @@ printLine "both";
 both
 ```
 
-## 23. Python only
+## 23. .NET
+
+With `target csharp;` a program can use everything in .NET, by the names .NET gives it. The
+`using` line says where they are from. Here `File` is from `System.IO`:
+
+```nl csharp
+target csharp;
+using System.IO;
+stringText = File.ReadAllText("examples/prices.txt");
+print stringText;
+```
+
+```text
+Bread, 3
+Cake, 12
+Tea, 2
+```
+
+It becomes `stringText = File.ReadAllText("examples/prices.txt");` in C#, so what you learn here
+is .NET itself. The name on the left still tells the type, and it is checked. So is every .NET name:
+
+```nl csharp
+target csharp;
+using System.IO;
+printLine File.ReadAllTxt("examples/prices.txt");
+```
+
+```text
+error: line 3: File has no ReadAllTxt; did you mean ReadAllText?
+```
+
+```nl csharp
+target csharp;
+using System.IO;
+intText = File.ReadAllText("examples/prices.txt");
+printLine intText;
+```
+
+```text
+error: line 3: intText cannot hold a string
+```
+
+```nl csharp
+target csharp;
+using System.IO;
+printLine File.ReadAllText(5);
+```
+
+```text
+error: line 3: File.ReadAllText takes (string path) or (string path, Encoding encoding), not (int)
+```
+
+```nl csharp
+target csharp;
+using System.IO;
+netWatch = Stopwatch();
+```
+
+```text
+error: line 3: there is no Stopwatch in System.IO; add using System.Diagnostics; at the top
+```
+
+### Lists, tests and text
+
+What .NET gives is an ordinary value. A list of text is a `listString`, and true or false is a test:
+
+```nl csharp
+target csharp;
+using System.IO;
+listStringLines = File.ReadAllLines("examples/prices.txt");
+listStringLinesEach(printLine);
+if(File.Exists("examples/prices.txt")) { printLine "found"; }
+boolThere = File.Exists("nothing.txt");
+printLine boolThere;
+```
+
+```text
+Bread, 3
+Cake, 12
+Tea, 2
+found
+false
+```
+
+Text has .NET's names too, after a dot. In an `Each` or a `Where`, so does `this`:
+
+```nl csharp
+target csharp;
+using System.IO;
+listStringLines = File.ReadAllLines("examples/prices.txt");
+listStringLinesEach(this.ToUpper(), printLine);
+listStringLinesWhere(this.StartsWith("C"), listStringCakes);
+printLine listStringCakes;
+printLine listStringLinesWhere(File.Exists(this));
+stringCode = "7";
+printLine stringCode.PadLeft(3, "0");
+printLine stringCode.PadLeft(3, "0").Replace("7", "8");
+```
+
+```text
+BREAD, 3
+CAKE, 12
+TEA, 2
+[Cake, 12]
+[]
+007
+008
+```
+
+The dot tells you where a name is from: `.Trim()` is .NET's, `Length()` without a dot is NameLang's.
+
+```nl csharp
+target csharp;
+using System.IO;
+printLine File.ReadAllText("examples/prices.txt").Trim()Length();
+```
+
+```text
+24
+```
+
+```nl csharp
+target csharp;
+using System.IO;
+printLine File.ReadAllText("examples/prices.txt")Trim();
+```
+
+```text
+error: line 3: write .Trim with a dot, because it is from .NET
+```
+
+### Objects
+
+A name that starts with `net` holds a .NET object. Make one with its type and brackets. There is
+no `new`:
+
+```nl csharp
+target csharp;
+using System;
+using System.IO;
+netFile = FileInfo("examples/prices.txt");
+printLine netFile.Name;
+if(netFile.LengthOver(10)) { printLine "more than 10 letters"; }
+netDay = DateTime(2030, 1, 31);
+printLine netDay.AddDays(1).Month;
+printLine netDay.DayOfWeek;
+```
+
+```text
+prices.txt
+more than 10 letters
+2
+Thursday
+```
+
+Some values can be changed, with `=`:
+
+```nl csharp
+target csharp;
+using System.Text;
+netLine = StringBuilder("abc");
+netLine.Append("def");
+netLine.Length = 4;
+printLine netLine.ToString();
+```
+
+```text
+abcd
+```
+
+```nl csharp
+target csharp;
+using System.IO;
+netFile = FileInfo("a.txt");
+netFile.Name = "b.txt";
+```
+
+```text
+error: line 4: netFile.Name cannot be changed
+```
+
+An object made in a block belongs to that block:
+
+```nl csharp
+target csharp;
+using System.IO;
+listStringNames("examples/prices.txt", "nothing.txt");
+listStringNamesEach() {
+    netFile = FileInfo(this);
+    printLine netFile.Exists;
+}
+```
+
+```text
+true
+false
+```
+
+`net` is only for objects. Text and numbers keep their own names:
+
+```nl csharp
+target csharp;
+using System.IO;
+netText = File.ReadAllText("examples/prices.txt");
+```
+
+```text
+error: line 3: this gives a string, so name it like stringText
+```
+
+### Choices, and any number of values
+
+A .NET choice is written with its type, like an enum. `Path.Combine` takes as many values as you give:
+
+```nl csharp
+target csharp;
+using System;
+using System.IO;
+if(Environment.GetFolderPath(Environment.SpecialFolder.Desktop)Equals("nowhere")) { printLine "odd"; }
+printLine Path.Combine("a", "b", "c").Replace("\", "/");
+```
+
+```text
+a/b/c
+```
+
+### When it may give nothing
+
+.NET says which answers can be empty, so they need a name with `?`, or an `Or`:
+
+```nl csharp
+target csharp;
+using System;
+string?Home = Environment.GetEnvironmentVariable("NOT_SET_ANYWHERE");
+printLine string?HomeOr("no home");
+printLine Environment.GetEnvironmentVariable("NOT_SET_ANYWHERE")Or("still no home");
+```
+
+```text
+no home
+still no home
+```
+
+```nl csharp
+target csharp;
+using System;
+stringHome = Environment.GetEnvironmentVariable("NOT_SET_ANYWHERE");
+printLine stringHome;
+```
+
+```text
+error: line 3: this may give nothing, so name it string?Home, or say what to use instead with Or(...)
+```
+
+### When it fails
+
+`Or` and `Failed` work as they do for your own functions:
+
+```nl csharp
+target csharp;
+using System;
+using System.IO;
+printLine File.ReadAllText("nothing.txt")Or("no prices");
+printLine Int32.Parse("abc")Or(0);
+stringText = File.ReadAllText("nothing.txt")Failed() {
+    printLine "there is no file";
+    stringText = "";
+}
+printLine stringText;
+```
+
+```text
+no prices
+0
+there is no file
+```
+
+```nl csharp
+target csharp;
+using System.IO;
+File.Delete("no/such/folder/a.txt")Failed() { printLine "nothing to delete"; }
+```
+
+```text
+nothing to delete
+```
+
+```nl csharp
+target csharp;
+using System.IO;
+netReader = StreamReader("nothing.txt")Failed() { printLine "no file"; }
+printLine netReader.ReadToEnd();
+```
+
+```text
+error: line 3: netReader has no value when this fails; give it one above this line or in the Failed block
+```
+
+### Waiting
+
+Some names end in `Async`, and give their answer later. NameLang waits for it, so the next line has it:
+
+```nl csharp
+target csharp;
+using System.IO;
+stringText = File.ReadAllTextAsync("examples/prices.txt");
+print stringText;
+```
+
+```text
+Bread, 3
+Cake, 12
+Tea, 2
+```
+
+### One name instead of all
+
+When two places have the same name, choose one:
+
+```nl csharp
+target csharp;
+using System.Threading;
+using System.Timers;
+netTimer = Timer(1000);
+```
+
+```text
+error: line 4: Timer is in both System.Threading and System.Timers; choose one, as in from System.Threading using Timer;
+```
+
+```nl csharp
+target csharp;
+from System.Timers using Timer;
+netTimer = Timer(1000);
+printLine netTimer.Interval;
+```
+
+```text
+1000
+```
+
+```nl csharp
+target csharp;
+from System.IO using File as Disk;
+printLine Disk.Exists("nothing.txt");
+```
+
+```text
+false
+```
+
+### Keep your own rules apart
+
+A function cannot use .NET, so what it does depends only on what goes in. Read first, then hand it over:
+
+```nl csharp
+target csharp;
+using System.IO;
+function shout(stringText, stringLoud) { stringLoud = stringText + "!"; }
+printLine File.ReadAllText("examples/prices.txt").Trim()Shout();
+```
+
+```text
+Bread, 3
+Cake, 12
+Tea, 2!
+```
+
+```nl csharp
+target csharp;
+using System.IO;
+function load(stringPath, stringText) { stringText = File.ReadAllText(stringPath); }
+```
+
+```text
+error: line 3: 'File.ReadAllText' is not allowed in a function
+```
+
+Put functions like these in a file of their own, without a `target`, and any target can use them.
+
+Printing stays NameLang's:
+
+```nl csharp
+target csharp;
+using System;
+Console.WriteLine("hello");
+```
+
+```text
+error: line 3: use printLine instead of Console.WriteLine
+```
+
+.NET is only there in C#:
+
+```nl
+using System.IO;
+```
+
+```text
+error: line 1: System.IO is part of .NET, so start the file with target csharp;
+```
+
+Not there yet: types in `< >`, events, lists of objects, and packages from NuGet.
+
+## 24. Python only
 
 With `target python;` a program can use Python libraries. A name that starts with `py`
 holds anything a library gives.
@@ -3095,13 +3500,44 @@ printLine intMonth;
 1
 ```
 
+`Failed` and `Or` work after a library call, as they do for .NET:
+
+```nl python
+target python;
+using json;
+intCount = json.loads("oops")Or(0);
+printLine intCount;
+pyData = json.loads("{bad")Failed() {
+    printLine "using an empty list";
+    pyData = json.loads("[]");
+}
+printLine pyData;
+```
+
+```text
+0
+using an empty list
+[]
+```
+
+```nl python
+target python;
+using json;
+pyData = json.loads("{bad")Failed() { printLine "bad"; }
+printLine pyData;
+```
+
+```text
+error: line 3: pyData has no value when this fails; give it one above this line or in the Failed block
+```
+
 For windows, see the [Tkinter example](../window.nl) and
 [WinUI windows](../specification/winui.md).
 
-## 24. Not there yet
+## 25. Not there yet
 
 - Lookup tables (find a value by name).
-- Dates and times, except through Python.
+- Dates and times, except through .NET or Python.
 - Handling `Failed` for a whole `Each(...)` line. Put the call in a block and handle it there.
 - Passing a function by its name to a function of your own. `Each` on a list can take one.
 - Units, such as mm and inches, as separate types.

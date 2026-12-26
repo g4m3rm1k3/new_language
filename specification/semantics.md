@@ -404,6 +404,27 @@ The interpreter, generated Python and generated C# share the portable core.
 Use local sibling modules for portable imports. Python libraries, named Python
 arguments, `pyName` objects and callback handlers are extensions for interpreted
 or Python-only programs. Handlers can see globals and top-level Python objects.
+.NET is an extension for C#-only programs. A `using` whose name starts with a capital brings
+in a .NET namespace, and needs `target csharp;` alone. `from System.IO using File as Disk;` brings
+in one type. These rules hold:
+
+- A name that starts with a capital is a .NET type. `Type(...)` makes one, `Type.Name` uses what
+  belongs to the type, and `.Name` goes on from an answer. A `string` variable, and `this` when it is
+  text, also take `.Name`. An NL action comes first, so `stringA.Length()` is NL's.
+- The checker knows each name, its inputs and its answer from the installed .NET. It picks the form
+  that fits the values best.
+- `long`, `short`, `byte` and unsigned numbers become `int`, and stop when they do not fit. `float`
+  and `decimal` become `double`, and `char` becomes `string`. Arrays and sequences of `string`,
+  `int`, `double` and `bool` become lists. A `Task` is waited for. Everything else is an object.
+- `netName` holds an object, and only that type of object or one made from it. It lives in the block
+  that sets it first.
+- An answer that .NET marks as possibly null goes into a `?` name or takes `Or(...)`. An object that
+  turns out to be null is a failure.
+- `Failed` and `Or` after a library call handle whatever stops that line, in Python too.
+- Functions stay pure, so they cannot use libraries. Libraries and models cannot share a C# name.
+- Not there: types in `< >`, events, `ref` and `out` inputs, operators on objects, lists of objects,
+  packages from NuGet, and .NET names in WinUI windows.
+
 `python compiler.py --library file.nl Out.g.cs --namespace Shop.Logic` writes C# for other
 code to call. A type `move` becomes `Move`. A field loses its type, so `doubleSpeed` becomes
 `Speed`, unless two fields would then share a name. Model functions become methods.

@@ -4,8 +4,8 @@
 file         = [ targets ], { import }, { definition | example | statement } ;
 targets      = "target", target, { ",", target }, ";" ;
 target       = "csharp" | "python" ;
-import       = "using", identifier, ";"
-             | "from", identifier, "using", identifier, [ "as", identifier ], ";" ;
+import       = "using", ( identifier | capitalName, { ".", capitalName } ), ";"      (* a capital: .NET *)
+             | "from", identifier, { ".", identifier }, "using", identifier, [ "as", identifier ], ";" ;
 definition   = enum | interface | model | function ;
 example      = "example", identifier, "(", [ literal, { ",", literal } ], ")",
                ( "=", literal | "fails" ), ";" ;

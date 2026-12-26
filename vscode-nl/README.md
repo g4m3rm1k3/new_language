@@ -35,6 +35,8 @@ keys and `Enter`. `Ctrl+Space` opens the list again.
 | `intPrice / 2 \|` | `Round`, `Floor`, `Ceiling` and what else fits a double |
 | `listIntPricesWhere(` | the tests that fit an item: `Over`, `Within`, your functions that give a bool, or `this` |
 | `listStringNamesEach(` | `printLine`, `print`, `stringName => ...`, your functions that take a string |
+| `File.` with `using System.IO;` | the real names of .NET: `ReadAllText`, `Exists`, and what goes into them |
+| `netFile.` | what that .NET object has: `Name`, `Length` |
 | after a call that can fail | `Failed` on its own line, `Or` inside another line |
 | `intWalletWithdraw(3, Left` | `intLeft`, because the answer is an int |
 

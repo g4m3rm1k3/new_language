@@ -97,7 +97,7 @@
       }
     },
     {
-      "match": "\\b(from)\\s+(\\w+)\\s+(using)\\s+(\\w+)(?:\\s+(as)\\s+(\\w+))?",
+      "match": "\\b(from)\\s+([\\w.]+)\\s+(using)\\s+(\\w+)(?:\\s+(as)\\s+(\\w+))?",
       "captures": {
         "1": {
           "name": "keyword.control.nl"
@@ -167,6 +167,21 @@
       "match": "\\b(?:if|elseIf|else|ElseIf|Else|Failed)\\b(?=\\s*[({])"
     },
     {
+      "name": "support.class.dotnet.nl",
+      "match": "(?<![\\w.?])[A-Z]\\w*(?=\\.[A-Z])"
+    },
+    {
+      "match": "(=)\\s*([A-Z]\\w*)(?=\\()",
+      "captures": {
+        "1": {
+          "name": "keyword.operator.nl"
+        },
+        "2": {
+          "name": "support.class.dotnet.nl"
+        }
+      }
+    },
+    {
       "name": "entity.name.function.action.nl",
       "match": "(?<=Each\\(|Where\\(|Every\\(|Any\\()[A-Z]\\w*"
     },
@@ -200,7 +215,7 @@
     },
     {
       "name": "variable.other.python.nl",
-      "match": "\\bpy[A-Z]\\w*"
+      "match": "\\b(?:py|net)[A-Z]\\w*"
     },
     {
       "name": "entity.name.function.nl",
@@ -254,6 +269,10 @@
           "name": "constant.other.enum.nl"
         }
       }
+    },
+    {
+      "name": "variable.other.property.nl",
+      "match": "(?<=\\.)[A-Z]\\w*"
     },
     {
       "match": "\\b(global)(List)(Int|String|Double|Bool)([A-Z]\\w*?)(HasValue|Equals|Length|Read|Each|Int|Add|Sum|Max|Or|Where|Every|Any)?(?!\\w)",
