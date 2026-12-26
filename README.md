@@ -184,9 +184,11 @@ int?AgeOr(0, intShown);
 `int?` and `string?` start at null. The question mark inside a name describes
 its type. A question mark after a requirement describes a fallback.
 Arithmetic supports `+`, `-`, `*`, `/` (rounds down), `%` (remainder) and parentheses. Use `+` to join strings.
-Set a value with `=`. Change it with steps, which run left to right:
-`intTotal(+5, *2);` or `stringWord(+"Buzz");`. Changing a variable that does not
-exist is an error, and so is setting one that is never used, so misspelled names
+Set a value with `intAge = 5;` or `intAge(5);`. In parentheses, a first value
+without a sign starts fresh and each step adds to it, which also puts numbers in
+text: `stringLine("Total: ", +intTotal);`. A sign first changes the current value:
+`intTotal(+5, *2);` or `stringLine(+" cents");`. A new variable starts from 0 or
+empty text. Setting a variable that is never used is an error, so misspelled names
 are caught. A function must set its result on every path.
 New variables belong to the current block. Use `globalIntCount` to declare
 a shared value and `intCount` to access it.

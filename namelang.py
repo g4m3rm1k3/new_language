@@ -17,6 +17,7 @@ ACTIONS = ["ForUpdate", "HasValue", "Equals", "Length", "Print", "Under",
            "Read", "Over", "Each", "For", "Int", "Add", "Sum", "Max", "Or"]
 BLOCK_ACTIONS = ("Equals", "HasValue", "Over", "Under", "Each")
 BUILTIN_TYPES = ("listInt", "string", "int")
+NUMBER_IN_TEXT = 'to put a number in text, write it as a step: stringName("Total: ", +intTotal);'
 STEPS = ("+", "-", "*", "/", "%")
 BY_ZERO = {"/": "cannot divide by 0", "%": "cannot take a remainder by 0"}
 # comparison -> how many values it takes
@@ -905,15 +906,24 @@ class Parser:
         return not ref.action and ref.type in ("int", "string") and self.peek() == "("
 
     def changed(self, ref, word):
-        """intTotal(+5, *2): apply each step to a variable that already exists."""
-        if self.peek(1) not in STEPS:
-            raise LangError(f"line {ref.line}: write {word} = ...; to set a value, "
-                            f"or start with a step, as in {word}(+...)", token=ref.line)
-        return ("change", ref, self.steps(("ref", ref), word))
-
-    def steps(self, left, word):
-        """(+2, *3, %5) after a value: each step applies to the result so far."""
+        """stringLine("Total: ", +intTotal) starts fresh; intTotal(+5, *2) changes it."""
+        first = self.peek(1)
+        if first in STEPS:
+            return ("change", ref, self.steps(("ref", ref), word, ref.type == "string"), first)
+        if first == ")":
+            raise LangError(f"line {ref.line}: {word}() needs a value, as in {word}(...)", token=ref.line)
         self.expect("(")
+        start = self.atom()
+        if ref.type == "string" and not (start[0] == "lit" and isinstance(start[1], str)):
+            start = ("math", "join", ("lit", ""), start)
+        if self.peek() != ")":
+            self.expect(",")
+        return ("change", ref, self.steps(start, word, ref.type == "string", opened=True), None)
+
+    def steps(self, left, word, text=False, opened=False):
+        """(+2, *3, %5) after a value: each step applies to the result so far."""
+        if not opened:
+            self.expect("(")
         while self.peek() != ")":
             _, op, at = self.next()
             if op not in STEPS:
@@ -922,7 +932,7 @@ class Parser:
             right = self.atom()
             if op in BY_ZERO and right == ("lit", 0):
                 raise LangError(f"line {at}: {BY_ZERO[op]}", token=at)
-            left = ("math", op, left, right)
+            left = ("math", "join" if text and op == "+" else op, left, right)
             if self.peek() != ")":
                 self.expect(",")
         self.next()
@@ -930,7 +940,9 @@ class Parser:
 
     def test_steps(self, word, name, line):
         """ifIntA(+2, *3, %5)Equals(0): the variable itself does not change."""
-        left = self.steps(("this",) if name == "this" else ("ref", self.ref(name, line)), word)
+        subject = None if name == "this" else self.ref(name, line)
+        left = self.steps(("ref", subject) if subject else ("this",), word,
+                          subject is not None and subject.type == "string")
         action = self.next()[1]
         if action not in ("Equals", "Over", "Under"):
             raise LangError(f"line {line}: follow the steps with Equals, Over or Under, "
@@ -1223,8 +1235,10 @@ def uses(node, read, written):
         if kind == "lazy":
             return
         if kind == "change":
-            _, ref, value = node
+            _, ref, value, first = node
             written.append(ref)
+            if first is None:
+                return uses(value, read, written)
             while value[0] == "math" and value[2] != ("ref", ref):      # each step's own value
                 uses(value[3], read, written)
                 value = value[2]
@@ -1256,7 +1270,7 @@ def uses(node, read, written):
 def always_sets(statements, key):
     """Whether every path through the statements sets the result or returns."""
     for s in statements:
-        if s[0] == "return":
+        if s[0] == "return" or s[0] == "change" and s[1].key == key and not s[1].field:
             return True
         if s[0] == "stmt":
             _, ref, args, value, _, block = s
@@ -1429,6 +1443,10 @@ class Interpreter:
         if kind == "math":
             _, op, a, b = node
             a, b = self.eval(a, this), self.eval(b, this)
+            if op == "join" and isinstance(b, (int, str, EnumValue)):
+                return a + str(b)
+            if op == "+" and {type(a), type(b)} == {int, str}:
+                raise LangError(NUMBER_IN_TEXT)
             if type(a) is not type(b) or not isinstance(a, (int, str)) or (isinstance(a, str) and op != "+"):
                 raise LangError(f"cannot do {a!r} {op} {b!r}")
             if op in BY_ZERO:   # rounds down, so % 3 is always 0, 1 or 2
@@ -1543,11 +1561,12 @@ class Interpreter:
         return record
 
     def change(self, node, this):
-        _, ref, value = node
-        if ref.lazy and self.get(ref, allow_null=True) is None:
-            self.put(ref, ref.default())        # an owned value starts from nothing
-        elif self.find(ref.key) is None:
-            raise LangError(f"line {ref.line}: {ref.path} does not exist yet; set it first with =")
+        _, ref, value, first = node
+        missing = self.get(ref, allow_null=True) is None if ref.lazy else self.find(ref.key) is None
+        if missing and first is not None:       # a new value starts from nothing
+            if ref.field or first not in ("+", "-"):
+                raise LangError(f"line {ref.line}: {ref.path} has no value for {first} yet")
+            self.put(ref, ref.default())
         self.put(ref, self.eval(value, this))
 
     def count(self, node, this):

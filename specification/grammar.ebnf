@@ -32,7 +32,7 @@ statement    = ref, [ "=", expr | arguments ], ";"
              | "return", expr, ";" ;
 count        = "loop", "(", expr, ",", expr, [ ",", typedName ], ")", block ;
 chain        = ifHead, ( branch | steps ), { elseIfHead, ( branch | steps ) }, [ "else", ( block | inline ) ] ;
-change       = ref, stepList ;   (* int or string reference without an action *)
+change       = ref, ( stepList | "(", atom, { ",", step }, ")" ) ;   (* int or string reference without an action *)
 stepList     = "(", step, { ",", step }, ")" ;
 steps        = stepList, ( "Equals" | "Over" | "Under" ),
                "(", expr, ")", block ;

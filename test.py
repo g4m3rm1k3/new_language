@@ -24,6 +24,8 @@ EXPECTED = {
     "original bound": "5\n",
     "compact checks": "1\n7\n3\n",
     "foobar": "foobar\n",
+    "receipt": "3 x Small = 900 cents\nTotal: 1250 cents\n",
+    "starts": "5\n-5\n-3\n-8\n8\n9\nTotal: -8\n7\nab\nab!\n1\n1\n6\n4\n9\nn=3\nyes\n2\n",
     "prices": "1112\n946\n3\n20\n",
     "divide": "3\n-4\n-4\n3\n-2\n2147483647\n-1073741824\n7\n10\nhalf\n",
     "bakery": "2400\n",
@@ -57,6 +59,20 @@ CASES = {
  """, ""),
  "divide by zero": ("intA = 5; intB = 0; intC = intA / intB; intCPrint();", ""),
  "divide overflow": ("intA = -2147483647 - 1; intB = -1; intC = intA / intB; intCPrint();", ""),
+ "receipt": ((here/"examples/receipt.nl").read_text(), ""),
+ "starts": ("""
+    model box { intWide; stringTag; }
+    intA(5); intAPrint(); intB(-5); intBPrint(); intC(-5, +2); intCPrint(); intC(-5); intCPrint();
+    intC2(+intA, +3); intC2Print(); intA(intA, +4); intAPrint();
+    stringT("Total: ", +intC); stringTPrint(); stringT(7); stringTPrint();
+    stringN(+"a", +"b"); stringNPrint(); stringN(+"!"); stringNPrint();
+    loop(1, 2) { intPass(+1); intPassPrint(); }
+    listIntL(1, 2, 3); listIntLFor(intSum(+this)); intSumPrint();
+    int?Q(4); ifInt?QHasValue() { int?QPrint(); }
+    boxA; boxA.intWide(9); boxA.intWidePrint(); boxA.stringTag("n=", +3); boxA.stringTagPrint();
+    ifStringT(+1)Equals("71") { stringY("yes"); stringYPrint(); }
+    loop(1, 1, intRow) { intRow::intOwn(1); intRow::intOwn(+1); intOwnPrint(); }
+ """, ""),
  "bakery": ((here/"examples/bakery.nl").read_text(), ""),
  "fizzbuzz": ((here/"examples/fizzbuzz.nl").read_text(), ""),
  "loop": ("""
@@ -293,8 +309,15 @@ with tempfile.TemporaryDirectory() as d:
                       "remainder of text": 'stringA = "a" % "b";',
                       "change before set": "intTotl(+5);",
                       "change out of scope": "loop(1, 2) { intA = 1; } intA(+1);",
-                      "set with parentheses": "intA(5);",
-                      "set text with parentheses": 'stringA("x");',
+                      "multiply nothing": "intA(*5); intAPrint();",
+                      "change a field of nothing": "model u { intA; } uX.intA(+1);",
+                      "empty parentheses": "intA(); intAPrint();",
+                      "two starts": "intA(5, 6); intAPrint();",
+                      "start with text": 'intA("x"); intAPrint();',
+                      "number in text with =": 'intA = 1; stringB = "n" + intA; stringBPrint();',
+                      "list in text": 'listIntA(1); stringB("n", +listIntA); stringBPrint();',
+                      "nullable in text": 'int?A; stringB("n", +int?A); stringBPrint();',
+                      "text minus": 'stringA("x", -"x"); stringAPrint();',
                       "Add on a number": "intA = 1; intAAdd(5);",
                       "dotted Add on a number": "intA = 1; intA.Add(5);",
                       "change to other type": 'intA = 1; intA(+"x");',
@@ -445,6 +468,8 @@ with tempfile.TemporaryDirectory() as d:
         check("interpreter " + label, bool(x.returncode) == (problem is not None) and (problem or "") in x.stderr, x)
     audits("misspelled assignment", "intTotal = 5; intTotl = 9; intTotalPrint();", "intTotl is set but never used; did you mean intTotal?")
     audits("unused list", "listIntA(1);", "listIntA is set but never used")
+    audits("misspelled change", "intTotal = 5; intTotl(+9); intTotalPrint();", "intTotl is set but never used; did you mean intTotal?")
+    audits("result from pieces", "function f(intX, stringOut) { stringOut(+intX, +intX); }")
     audits("only changed", "intA = 1; intA(+2);", "intA is set but never used")
     audits("unused in function", "function f(intX, intOut) { intOut = 1; intB = 2; }", "intB is set but never used")
     audits("unused owned value", "loop(1, 2, intRow) { intRow::intTotl(+1); }", "intTotl is set but never used")

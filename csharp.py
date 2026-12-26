@@ -137,6 +137,7 @@ def math(op, a, b, kind):
     if op in ("/", "%"):
         return f"Rt.{'Divide' if op == '/' else 'Remainder'}({a}, {b})"
     return f"({a} {op} {b})"
+def text(code): return f"({code}).ToString()"
 def has_value(name): return f"{name} != null"
 def equals(a, b, kind): return f"{a}.SequenceEqual({b})" if kind == "listInt" else f"{a} == {b}"
 def show(code, kind): return f"Console.WriteLine({f'Rt.Show({code})' if kind == 'listInt' else code});"

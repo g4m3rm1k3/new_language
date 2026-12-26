@@ -11,8 +11,9 @@ function keepOver(listIntItems, intLimit, listIntResult) {
 
 // Fees: keep prices over 10, add 5, total them
 listIntPrices(5, 12, 20);
-listIntPricesKeepOver(10, listIntBigOver10);
-listIntBigOver10For(this = this + 5);
+// listIntPricesKeepOver(10, listIntBigOver10);
+listIntBigOver10For(this(+5));
+// listIntBigOver10For(this = this + 5);
 listIntBigOver10Sum(intTotal);
 intTotalPrint();                          // 42
 

@@ -12,7 +12,7 @@ import sys
 
 import csharp
 import python_target
-from namelang import Calculation, EnumDef, Fields, Interface, LangError, Parser, audit, bind_arguments, shown, tokenize
+from namelang import NUMBER_IN_TEXT, Calculation, EnumDef, Fields, Interface, LangError, Parser, audit, bind_arguments, shown, tokenize
 
 TARGETS = {"csharp": csharp, "python": python_target}
 
@@ -149,6 +149,12 @@ class Compiler:
         if kind == "math":
             _, op, a, b = node
             (a, ta), (b, tb) = self.expr(a, this), self.expr(b, this)
+            if op == "join" and (tb in ("int", "string") or isinstance(self.models.get(tb), EnumDef)):
+                return self.to.math("+", a, b if tb == "string" else self.to.text(b), "string"), "string"
+            if op == "+" and {ta, tb} == {"int", "string"}:
+                raise LangError(NUMBER_IN_TEXT)
+            if op == "join":
+                raise LangError(f"cannot add a {tb} to text")
             if ta != tb or ta not in ("int", "string") or (ta == "string" and op != "+"):
                 raise LangError(f"cannot use {op} on {ta} and {tb}")
             return self.to.math(op, a, b, ta), ta
@@ -261,12 +267,16 @@ class Compiler:
             self.declare(ref)
 
     def change(self, node, this):
-        """intTotal(+5, *2);"""
-        _, ref, value = node
-        if ref.lazy:
-            self.initialize(ref)
-        elif self.find(ref.key) is None:
-            self.fail(ref, f"{ref.path} does not exist yet; set it first with =")
+        """intTotal(+5, *2); or stringLine("Total: ", +intTotal);"""
+        _, ref, value, first = node
+        missing = ref.lazy and ref.key not in self.checked_keys or self.find(ref.key) is None
+        if missing and first is not None:       # a new value starts from nothing
+            if ref.field or first not in ("+", "-"):
+                self.fail(ref, f"{ref.path} has no value for {first} yet")
+            if ref.lazy:
+                self.initialize(ref)
+            else:
+                self.declare(ref)
         self.store(ref, *self.expr(value, this))
 
     def initialize(self, ref):
@@ -573,7 +583,10 @@ class Compiler:
         elif body[0] == "lambda" and ref.action != "ForUpdate":
             self.fail(ref, "name a result list, or use ForUpdate")
 
-        # A list first created by Add inside the loop must outlive the loop.
+        # A value first created inside the loop must outlive the loop.
+        if body[0] == "change" and not body[1].lazy and not body[1].field \
+                and self.find(body[1].key) is None:
+            self.declare(body[1])
         if body[0] == "call" and body[1].action == "Add" and body[1].type == "listInt":
             if self.find(body[1].key) is None:
                 self.declare(body[1])

@@ -130,6 +130,7 @@ def math(op, a, b, kind):
     if op in ("/", "%"):
         return f"{'divide' if op == '/' else 'remainder'}({a}, {b})"
     return f"i32({a} {op} {b})" if kind == "int" else f"({a} {op} {b})"
+def text(code): return f"str({code})"
 def has_value(name): return f"{name} is not None"
 def equals(a, b, kind): return f"{a} == {b}"
 def show(code, kind): return f"print({code})"

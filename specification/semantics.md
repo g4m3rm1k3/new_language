@@ -177,12 +177,20 @@ variable itself does not change. `Equals`, `Over` or `Under` follows and takes
 one value. These conditions take a block, not the one-line form, and can share a
 chain with other block conditions. Without steps, write `ifIntAgeEquals(5)`.
 
-As a statement, the same steps change a number or text: `intTotal(+5, *2);` and
-`stringWord(+"Buzz");`. The variable must already exist, so `intAge = -5;` sets a
-value and `intAge(-5);` always subtracts 5. Only an `owner::` value may start
-from nothing. Numbers and text cannot be set with parentheses. Parentheses give
-the contents of lists and models. `Add` appends to a list and does not work on
-numbers.
+As a statement, parentheses build a number or text from pieces.
+
+| First item | Meaning | Example |
+| --- | --- | --- |
+| A value without a sign | Start fresh, replacing any earlier value | `stringLine("Total: ", +intTotal);` |
+| `+` or `-`, existing variable | Change it | `intAge(-5);` subtracts 5 |
+| `+` or `-`, new variable | Start from 0 or empty text | `intAge(-5);` gives -5 |
+| `*`, `/` or `%` | Change it. The variable must already exist | `intTotal(*2);` |
+
+`intAge(5);` and `intAge = 5;` are equivalent. To reset an existing variable to a
+negative number, use `intAge = -5;`. A new variable belongs to the current block.
+In text, `+` accepts text, integers and enum members, which become text. Ordinary
+`+` does not convert, so `"Total: " + intTotal` is an error. Parentheses give the
+contents of lists and models. `Add` appends to a list and does not work on numbers.
 
 `loop(first, last) { ... }` counts upward and includes both ends. Both values
 are read once, before the first pass. When `first` is greater than `last` there
