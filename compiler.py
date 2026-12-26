@@ -12,7 +12,7 @@ import sys
 
 import csharp
 import python_target
-from namelang import Calculation, EnumDef, Fields, Interface, LangError, Parser, bind_arguments, shown, tokenize
+from namelang import Calculation, EnumDef, Fields, Interface, LangError, Parser, audit, bind_arguments, shown, tokenize
 
 TARGETS = {"csharp": csharp, "python": python_target}
 
@@ -633,6 +633,7 @@ def compile_program(parser, program, target, *, library=False):
     compiler.block(program)
     functions = [Compiler([], to, parser.functions, parser.models).function(w)
                  for w, (_, body) in parser.functions.items() if body is not None]
+    audit(parser.functions, program)        # last, so type errors are reported first
     types = []
     for name, definition in parser.models.items():
         if isinstance(definition, EnumDef):

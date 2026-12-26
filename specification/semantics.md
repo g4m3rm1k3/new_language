@@ -100,7 +100,9 @@ represent general continuous geometry.
    bypass that parameter's requirements. They may be sentinels.
 4. Initialize the result to its type default. Run the body in isolation.
    `return expr` supplies the result and exits immediately. Reaching the end uses
-   the current result. A one-parameter free function containing a return has
+   the current result. Every path must set the result with `=` or a call, or
+   return. A loop may run zero times, so it does not count. A list or model
+   result only has to be set or added to somewhere. A one-parameter free function containing a return has
    an implicit integer result. The parser also permits omitted semicolons on
    a final return before `}` or on a one-line return branch.
 5. Validate the result against the original resolved inputs, even if local
@@ -187,6 +189,10 @@ are no passes. `this` is the current number. Name it with a third value,
 `loop(1, 3, intRow)`, when a nested loop needs it or it owns `intRow::` values.
 Assigning to the item does not change the count.
 
+A variable that is set with `=`, steps, list contents or `Add` must also be used
+somewhere in the same program or function. This catches misspelled names. The
+answer of a call may be ignored, and so may text from `Read`.
+
 `HasValue` proves a path usable in the true branch. A possible
 null write, including replacement of a containing record, invalidates that proof.
 Loop bodies must remain safe on subsequent iterations. `untilMax` tests before
@@ -221,6 +227,8 @@ indicates failure. Invalid command syntax is a separate usage error.
 | NL103 | Repeated literal enum case |
 | NL104 | Missing or mismatched interface implementation |
 | NL105 | An example did not give the stated result |
+| NL106 | A variable is set but never used |
+| NL107 | A function may finish without setting its result |
 | NL201 | Window declaration or control binding error |
 
 Token-backed diagnostics report a one-based line and column and token length

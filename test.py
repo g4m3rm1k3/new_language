@@ -46,7 +46,7 @@ CASES = {
  "bakery": ((here/"examples/bakery.nl").read_text(), ""),
  "fizzbuzz": ((here/"examples/fizzbuzz.nl").read_text(), ""),
  "loop": ("""
-    function sumTo(intN, intOut) { loop(1, intN) { intOut(+this); } }
+    function sumTo(intN, intOut) { intOut = 0; loop(1, intN) { intOut(+this); } }
     loop(1, 2, intRow) { loop(1, 2) { intCell = intRow * 10 + this; intCellPrint(); } }
     loop(5, 1) { thisPrint(); }
     intEnd = 3;
@@ -70,7 +70,7 @@ CASES = {
  """, ""),
  "steps": ("""
     model box { intWide; }
-    function odd(intN, intOut) { ifThis(%2)Equals(1) { intOut = 1; } }
+    function odd(intN, intOut) { intOut = 0; ifThis(%2)Equals(1) { intOut = 1; } }
     loop(1, 1) { thisPrint(); ifThis(+2, *3, %5)Equals(4) { intR = 4; intRPrint(); } }
     intA = 3; intB = 4; intSize = 5;
     ifIntA(-5)Under(0) { stringS = "neg"; stringSPrint(); }
@@ -89,7 +89,7 @@ CASES = {
     ifIntR(*2)Under(5) { stringS = "under"; stringSPrint(); }
     stringA = "a"; ifStringA(+"b")Equals("ab") { stringS = "text"; stringSPrint(); }
  """, ""),
- "remainder by zero": ("intA = 5; intB = 0; intC = intA % intB;", ""),
+ "remainder by zero": ("intA = 5; intB = 0; intC = intA % intB; intCPrint();", ""),
  "enum else": ('enum mode { Fast, Slow } modeA = mode.Slow; '
                'ifModeAEquals(mode.Fast) { modeAPrint(); } '
                'else { stringS = "fallback"; stringSPrint(); }', ""),
@@ -167,7 +167,7 @@ CASES = {
                 countAll::intTotal(+intCol);
             }
             intTotalOr(0, intPartial);
-            listIntPartsAdd(intPartial);
+            listIntPartsAdd(intPartial); listIntPartsLength(intSize);
         }
         intTotalOr(0, intOut);
     }
@@ -400,7 +400,7 @@ with tempfile.TemporaryDirectory() as d:
     examples("values and defaults", pay + "example pay(9, 4) = 5; example pay(9) = 7; example pay(9, 10) = 8; example pay(9, -4) = 8;")
     examples("contract rejects", strict + "example take(3, 4) fails;")
     examples("text, enum and return", 'enum size { Small, Big } function name(sizeA) { return 1; } '
-             'function tag(sizeA, stringB ?? "x", stringOut) { ifSizeAEquals(size.Big) { stringOut = "big" + stringB; } else { } } '
+             'function tag(sizeA, stringB ?? "x", stringOut) { ifSizeAEquals(size.Big) { stringOut = "big" + stringB; } else { stringOut = ""; } } '
              'example tag(size.Big) = "bigx"; example tag(size.Small, "y") = ""; example name(size.Big) = 1;')
     examples("missing receiver", "function f(intA : > 0 ?? -1) { return this; } example f() = -1; example f(3) = 3;")
     examples("wrong value", pay + "example pay(9, 4) = 6;", "pay(9, 4) gave 5, expected 6")
@@ -421,6 +421,27 @@ with tempfile.TemporaryDirectory() as d:
     report = sh([sys.executable, str(here/"compiler.py"), "--examples", str(d/"t.nl")])
     check("example report", report.returncode == 1 and report.stdout.splitlines() == [
         "ok   take(3, 1) = 2", "FAIL line 3: take(3, 1) gave 2, expected 1", "2 examples, 1 failed"], report)
+    def audits(label, source, problem=None):
+        examples(label, source, problem)
+        (d/"t.nl").write_text(source)
+        x = sh([sys.executable, str(here/"namelang.py"), str(d/"t.nl")])
+        check("interpreter " + label, bool(x.returncode) == (problem is not None) and (problem or "") in x.stderr, x)
+    audits("misspelled assignment", "intTotal = 5; intTotl = 9; intTotalPrint();", "intTotl is set but never used; did you mean intTotal?")
+    audits("unused list", "listIntA(1);", "listIntA is set but never used")
+    audits("only changed", "intA = 1; intA(+2);", "intA is set but never used")
+    audits("unused in function", "function f(intX, intOut) { intOut = 1; intB = 2; }", "intB is set but never used")
+    audits("unused owned value", "loop(1, 2, intRow) { intRow::intTotl(+1); }", "intTotl is set but never used")
+    audits("used by a step", "intA = 1; intB = 2; intB(+intA); intBPrint();")
+    audits("ignored answer and input", 'listIntA(1); listIntASum(intT); stringWaitRead("");')
+    audits("empty function", "function f(intX, intOut) { }", "not every path sets intOut")
+    audits("result on one path", "function f(intX, intOut) { ifThisOver(3) { intOut = 1; } }", "not every path sets intOut")
+    audits("result only in a loop", "function f(intX, intOut) { loop(1, intX) { intOut = this; } }", "not every path sets intOut")
+    audits("return on one path", "function f(intX) { ifThisOver(3, return 1); }", "not every path returns a value")
+    audits("list never set", "function f(intX, listIntOut) { }", "listIntOut is never set")
+    audits("list built in a loop", "function f(intX, listIntOut) { loop(1, intX) { listIntOutAdd(this); } }")
+    audits("result on both paths", "function f(intX, intOut) { ifThisOver(3) { return 1; } else { intOut = 2; } }")
+    audits("result from a call", "function g(intX, intOut) { intOut = 1; } function f(intX, intOut) { intXG(intOut); }")
+    audits("result in every enum case", "enum a { One, Two } function f(aX, intOut) { ifAXEquals(a.One) { intOut = 1; } elseIfAXEquals(a.Two) { intOut = 2; } }")
     rejects("unknown bound", "function f(intA : > intB, intB) {}")
     rejects("no requirement", "function f(intA ? 2, intB) {}")
     rejects("bad default", 'function f(intA, intB ?? "x", intC) {}')
@@ -481,6 +502,7 @@ with tempfile.TemporaryDirectory() as temp:
         ("duplicate binding", "text stringDetail;", "text stringSummary;"),
         ("unknown event input", "intPartsEstimate", "intUnknownEstimate"),
         ("invalid dimension", "intWidth = 760", "intWidth = -1"),
+        ("unused event value", 'stringUnit = " parts";', 'stringUnit = " parts"; stringUnt = "x";'),
     ]:
         (d/"window.nl").write_text(original.replace(old, new))
         try:
@@ -497,6 +519,9 @@ with tempfile.TemporaryDirectory() as temp:
     (d/"other.nl").write_text((here/"tutorial/double.nl").read_text()
                               .replace('"Number"', '"A & B"'))
     name, other = render(d/"other.nl")
+    (d/"steps.nl").write_text((here/"tutorial/double.nl").read_text().replace(
+        "intDoubled = intValue * 2;", "intDoubled = intValue; intDoubled(*2); loop(1, 2) { intDoubled(+this); }"))
+    check("steps and loops in a window", "intDoubled * 2" in render(d/"steps.nl")[1]["MainWindow.xaml.cs"])
     check("independent click handler", name == "DoubleNumber" and "Run_calculate" in other["MainWindow.xaml.cs"]
           and "A &amp; B" in other["MainWindow.xaml"] and "JobPlanner" not in "".join(other.values()))
     host = d/"events"

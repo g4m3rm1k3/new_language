@@ -118,8 +118,7 @@ It does not compare the balance to a purchase price.
 
 In this single-parameter form, `this` refers to the integer receiver and
 `return` supplies an implicit integer result. The caller still names the
-destination. A function that reaches the end without returning uses the
-result's default of zero in this form. Specify an explicit result parameter
+destination. Every path must return a value in this form. Specify an explicit result parameter
 for other result types or result requirements. Early returns still undergo
 the result checks.
 
@@ -187,7 +186,8 @@ its type. A question mark after a requirement describes a fallback.
 Arithmetic supports `+`, `-`, `*`, `%` (remainder) and parentheses. Use `+` to join strings.
 Set a value with `=`. Change it with steps, which run left to right:
 `intTotal(+5, *2);` or `stringWord(+"Buzz");`. Changing a variable that does not
-exist is an error, so a misspelled name is caught.
+exist is an error, and so is setting one that is never used, so misspelled names
+are caught. A function must set its result on every path.
 New variables belong to the current block. Use `globalIntCount` to declare
 a shared value and `intCount` to access it.
 

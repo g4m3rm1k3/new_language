@@ -50,8 +50,6 @@ correct themselves.
 
 | Hole | Today | Proposed |
 | --- | --- | --- |
-| Misspelled assignment | `intTotal = 5; intTotl = 9;` passes and makes a second variable | Reject a variable that is never read |
-| Forgotten result | A function that never sets its result returns 0 | Require every path to set the result |
 | Swapped values | `intAmountPay(intBalance, intLeft)` passes the check. All ints are interchangeable | User-defined number types, such as money and count |
 | Impossible contract | `intA : > 5 < 3` passes the check | Reject when no value can satisfy the literals |
 | Default breaks its own rule | `intA : > 5 ? 1` returns 1. This is documented, for sentinels | Require an example that shows it |
@@ -62,8 +60,7 @@ correct themselves.
 
 ## 4. Suggested order
 
-1. The forgotten result, unread variable and impossible contract checks. They
-   add safety without new syntax.
+1. The impossible contract check. It adds safety without new syntax.
 2. Division and portable `String`.
 3. One form per job, one row at a time, updating the existing programs.
 4. User-defined number types, which need the most design.

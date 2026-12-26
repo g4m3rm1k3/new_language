@@ -3,6 +3,7 @@
 Usage: python namelang.py program.nl
 """
 import copy
+import difflib
 import importlib
 import importlib.util
 import operator
@@ -826,7 +827,7 @@ class Parser:
             raise LangError(f"line {line}: a statement must start with a name, not '{word}'")
         ref = self.ref(word, line)
         if self.changes(ref):
-            node = self.change(ref, word)
+            node = self.changed(ref, word)
             self.expect(";")
             return node
         args = self.args() if self.peek() == "(" else None
@@ -901,7 +902,7 @@ class Parser:
         """Numbers and text take steps in parentheses. Lists and models take contents."""
         return not ref.action and ref.type in ("int", "string") and self.peek() == "("
 
-    def change(self, ref, word):
+    def changed(self, ref, word):
         """intTotal(+5, *2): apply each step to a variable that already exists."""
         if self.peek(1) not in ("+", "-", "*", "%"):
             raise LangError(f"line {ref.line}: write {word} = ...; to set a value, "
@@ -1183,7 +1184,7 @@ class Parser:
                 return node
             ref = self.ref(text, line)
             if self.changes(ref):
-                return self.change(ref, text)
+                return self.changed(ref, text)
             args = self.args() if self.peek() == "(" else None
             if ref.action and args is not None:
                 return ("call", ref, args)
@@ -1199,6 +1200,115 @@ def refs_in(node):
     elif isinstance(node, (list, tuple)):
         for item in node:
             yield from refs_in(item)
+
+
+def destination(ref, args):
+    """The variable a call writes its answer to, if it has one."""
+    gives = ref.action in ("Int", "Length", "Sum", "Max", "Or", "String") \
+        or ref.action == "For" and len(args) == 2 or ref.action not in (*ACTIONS, "String")
+    return args[-1][1] if gives and args and args[-1][0] == "ref" else None
+
+
+def uses(node, read, written):
+    """Collect the keys a piece of the program reads, and the refs it sets itself."""
+    if isinstance(node, Ref):
+        read.add(node.key)
+    elif isinstance(node, list):
+        for item in node:
+            uses(item, read, written)
+    elif isinstance(node, tuple) and node:
+        kind = node[0]
+        if kind == "lazy":
+            return
+        if kind == "change":
+            _, ref, value = node
+            written.append(ref)
+            while value[0] == "math" and value[2] != ("ref", ref):      # each step's own value
+                uses(value[3], read, written)
+                value = value[2]
+            uses(value[3], read, written)
+        elif kind in ("stmt", "call"):
+            ref, args = node[1], node[2]
+            if ref.action:
+                if ref.action == "Add":
+                    written.append(ref)
+                elif ref.action != "Read":
+                    read.add(ref.key)
+                if ref.action == "Each":
+                    args = []               # only names the item
+                elif destination(ref, args):
+                    args = args[:-1]        # an answer may be ignored
+            elif args is not None or node[3] is not None:
+                written.append(ref)
+            uses(args, read, written)
+            uses(list(node[3:]), read, written)
+        elif kind == "count":
+            uses(list(node[2:]), read, written)
+        elif kind == "lambda":
+            uses(node[2], read, written)
+        else:
+            for item in node:
+                uses(item, read, written)
+
+
+def always_sets(statements, key):
+    """Whether every path through the statements sets the result or returns."""
+    for s in statements:
+        if s[0] == "return":
+            return True
+        if s[0] == "stmt":
+            _, ref, args, value, _, block = s
+            if ref.action:
+                out = destination(ref, args) if block is None else None
+                if out and out.key == key and not out.field:
+                    return True
+            elif ref.key == key and not ref.field and (args is not None or value is not None):
+                return True
+        elif s[0] == "if":
+            _, branches, otherwise = s
+            subjects = {None if isinstance(ref, Calculation) or not isinstance(ref.fields, EnumDef)
+                        or ref.action != "Equals" or args[0][0] != "enum" else ref.path
+                        for ref, args, _ in branches}
+            # Without an else, a chain over one enum was already checked to cover every member.
+            complete = otherwise is not None or len(subjects) == 1 and None not in subjects
+            bodies = [body for _, _, body in branches] + ([otherwise] if otherwise is not None else [])
+            if complete and all(always_sets(body, key) for body in bodies):
+                return True
+    return False
+
+
+def audit(functions, program, published=()):
+    """Reject variables that are set but never used, and results that may be forgotten."""
+    def plain(key):
+        return re.sub(r"^_scope\d+_", "", key)
+
+    def unused(body, known):
+        read, written = set(known), []
+        uses(body, read, written)
+        for ref in written:
+            if ref.key in read or ref.loop_item:
+                continue
+            name = plain(ref.key)
+            label = re.compile(r"^(listInt|string|int)\??")      # compare names, not their types
+            others = {label.sub("", plain(k)): plain(k) for k in sorted(read) if k[0] != "_" or plain(k) != k}
+            close = difflib.get_close_matches(label.sub("", name), others, 1, 0.75)
+            hint = f"; did you mean {others[close[0]]}?" if close else ""
+            raise LangError(f"line {ref.line}: {name} is set but never used{hint}", code="NL106", token=ref.line)
+
+    for params, body in functions.values():
+        if body is None:
+            continue
+        unused(body, [p.key for p in params])
+        result = params[-1]
+        pieces = result.type == "listInt" or isinstance(result.fields, Fields)
+        # A list or model may be built up piece by piece, and an empty list is a real answer.
+        if not (any(ref.key == result.key for ref in refs_in(body)) if pieces
+                else always_sets(body, result.key)):
+            message = "not every path returns a value" if result.key == "_returnValue" else \
+                f"{result.key} is never set" if pieces else \
+                f"not every path sets {result.key}; start the function with {result.key} = ...;"
+            raise LangError(f"line {result.line}: {message}", code="NL107", token=result.line)
+    unused(program, published)
 
 
 def from_library(value, kind, line):
@@ -1682,6 +1792,7 @@ class Interpreter:
 def run(source, folder="."):
     parser = Parser(tokenize(source), folder)
     program = parser.program()
+    audit(parser.functions, program)
     Interpreter(parser.globals, parser.functions, parser.libs).run(program)
 
 

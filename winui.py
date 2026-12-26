@@ -6,7 +6,7 @@ from xml.sax.saxutils import escape
 
 import csharp
 from compiler import Compiler, compile_program
-from namelang import EnumDef, LangError, Parser, Ref, tokenize
+from namelang import EnumDef, LangError, Parser, Ref, audit, tokenize
 
 
 @dataclass
@@ -236,6 +236,7 @@ def layout(w):
 def handler(w, name, body):
     compiler = EventCompiler(w)
     compiler.block(body)
+    audit({}, body, [c.key for c in w.outputs])
     lines = [f"    private void {name}()", "    {", "        try", "        {", "            checked", "            {"]
     for c in w.inputs:
         if c.kind == "dropdown":
