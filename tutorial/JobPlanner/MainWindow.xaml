@@ -1,0 +1,58 @@
+<Window x:Class="JobPlanner.MainWindow"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    Title="NameLang  /  Job planner">
+    <ScrollViewer Background="#101A25" RequestedTheme="Dark" VerticalScrollBarVisibility="Auto">
+        <StackPanel Padding="32,28" Spacing="20" MaxWidth="850" HorizontalAlignment="Stretch">
+            <Grid>
+                <StackPanel Spacing="6">
+                    <TextBlock Text="NAMELANG    /    CAM LAB" CharacterSpacing="160"
+                               Foreground="#65E1C5" FontSize="12" FontWeight="SemiBold"/>
+                    <TextBlock Text="Job time planner" FontSize="32" FontWeight="SemiBold"/>
+                    <TextBlock Text="Compare two setups for the same batch." Foreground="#B2C2D2"/>
+                </StackPanel>
+                <Button Content="Reset" HorizontalAlignment="Right" VerticalAlignment="Top" Click="Reset"/>
+            </Grid>
+            <Grid ColumnSpacing="16">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="*"/>
+                </Grid.ColumnDefinitions>
+                <ComboBox x:Name="Operation" Header="Operation" HorizontalAlignment="Stretch"/>
+                <NumberBox Grid.Column="1" x:Name="Parts" Header="Parts in batch"
+                           SpinButtonPlacementMode="Inline" SmallChange="1" LargeChange="10"
+                           ValidationMode="Disabled"/>
+            </Grid>
+            <TextBlock x:Name="Error" Foreground="#FFB69F" TextWrapping="Wrap" Visibility="Collapsed"
+                       AutomationProperties.LiveSetting="Assertive"/>
+            <StackPanel x:Name="Results" Spacing="14">
+                <Border CornerRadius="12" Background="#183B40" Padding="22,18">
+                    <StackPanel Spacing="4">
+                        <TextBlock x:Name="Headline" FontSize="23" FontWeight="SemiBold"
+                                   Foreground="#88F1D8" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
+                        <TextBlock x:Name="Detail" Foreground="#D0E8E8" TextWrapping="Wrap"/>
+                    </StackPanel>
+                </Border>
+                <Border CornerRadius="12" Background="#1C2A39" Padding="22,20">
+                    <StackPanel Spacing="12">
+                        <Grid>
+                            <TextBlock Text="Single setup" FontWeight="SemiBold"/>
+                            <TextBlock x:Name="SingleTime" HorizontalAlignment="Right"/>
+                        </Grid>
+                        <ProgressBar x:Name="SingleBar" Foreground="#98B8FF" Background="#304457"
+                                     Height="10" AutomationProperties.Name="Single setup relative time"/>
+                        <Grid Margin="0,8,0,0">
+                            <TextBlock Text="Batch fixture" FontWeight="SemiBold"/>
+                            <TextBlock x:Name="FixtureTime" HorizontalAlignment="Right"/>
+                        </Grid>
+                        <ProgressBar x:Name="FixtureBar" Foreground="#65E1C5" Background="#304457"
+                                     Height="10" AutomationProperties.Name="Batch fixture relative time"/>
+                        <TextBlock Text="Shorter bars mean less time. Both estimates include setup."
+                                   FontSize="12" Foreground="#AEC1D4" TextWrapping="Wrap"/>
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+            <TextBlock Text="Tutorial data only. Times are fictional." FontSize="12" Foreground="#9BB0C4"/>
+        </StackPanel>
+    </ScrollViewer>
+</Window>

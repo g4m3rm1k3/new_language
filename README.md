@@ -1,0 +1,285 @@
+# NameLang
+
+NameLang is a small language for humans and coding agents. A name tells you the
+type, the value being used and the action. A function signature tells you which
+inputs it accepts, what happens when they are missing or invalid, and what the
+result must satisfy.
+
+```nl
+function withdraw(intBalance : > 0, intAmount : > 0 <= intBalance, intResult : >= 0) {
+    intResult = intBalance - intAmount;
+}
+
+intWallet = 100;
+intWalletWithdraw(30, intLeft);
+intLeftPrint();                    // 70
+intWalletPrint();                  // 100
+```
+
+Read the call from left to right. The receiver `intWallet` supplies the first
+parameter, `30` supplies the amount, and the last argument names the destination.
+Use `intWalletWithdraw(30, intWallet);` to replace the balance.
+
+## Run the examples
+
+Use Python 3.10 or later from this directory. The core language uses the standard library.
+
+```sh
+python namelang.py contracts.nl
+python compiler.py contracts.nl
+python contracts_out.py
+```
+
+The first and last commands print `70 24 16 16 8 8 8 0 1` on separate lines,
+then `Ask again`, `Quit` and `Continue`.
+The compiler follows the file's `target csharp, python;` directive.
+It writes beside the source, replacing `Program.cs` for C# and
+`<name>_out.py` for Python. Each C# compilation in the same folder uses the
+same filename. Edit the NL source and regenerate the outputs.
+
+## Inline requirements
+
+```nl
+function cost(intPrice : >= 0, intQuantity : > 0 <= 100 ? 1 ?? 2, intResult : >= 0) {
+    intResult = intPrice * intQuantity;
+}
+```
+
+**Requirements apply only to supplied values. Defaults bypass the comparisons.**
+The colon starts the requirement. A single question
+mark supplies a replacement when the requirement is false. Two supply a value
+when the input is null or omitted. Three apply one value to both cases.
+
+| Parameter | Given 5 | Given 0 or −1 | Null or omitted |
+| --- | ---: | ---: | ---: |
+| `intN : > 0` | 5 | Error | Error |
+| `intN : > 0 ? 1` | 5 | 1 | Error |
+| `intN : > 0 ?? 2` | 5 | Error | 2 |
+| `intN : > 0 ?? -1` | 5 | Error | −1 |
+| `intN : > 0 ? 1 ?? 2` | 5 | 1 | 2 |
+| `intN : > 0 ??? 1` | 5 | 1 | 1 |
+| `intN : > 0 ? -1 ?? -2` | 5 | −1 | −2 |
+| `intN : > 0 ??? -1` | 5 | −1 | −1 |
+
+The replacement belongs to that parameter. The function then runs with the
+accepted value. For example, with a price of 8, passing zero to `cost` gives 8
+and omitting the quantity gives 16. Use a strict requirement when silently
+changing an input would be surprising, as in `withdraw`.
+
+### Distinguishing invalid and missing input
+
+```nl
+function menu(intChoice: > 0 ? -1 ?? -2, stringAction) {
+    ifThisEquals(-1, return "Quit");
+    ifThisEquals(-2, return "Ask again");
+    return "Continue";
+}
+```
+
+A supplied zero or negative number fails the check and becomes `-1`.
+Even a caller who supplies `-2` gets “Quit”. Only a missing value reaches
+“Ask again”. Positive numbers pass through unchanged. The function decides
+what each sentinel means. The defaults must still match the parameter type.
+
+### A null fallback outside the valid range
+
+```nl
+function canAfford(intBalance: > 0 ?? -1) {
+    ifThisEquals(-1, return 0);
+    return 1;
+}
+
+int?Balance;
+int?BalanceCanAfford(intAnswer);
+intAnswerPrint();                 // 0
+int?Balance = 25;
+int?BalanceCanAfford(intAnswer);
+intAnswerPrint();                 // 1
+```
+
+Here `-1` means “no balance provided”. Only the null path can produce it.
+Passing `-1` explicitly fails `intBalance > 0` before the body runs, as does
+passing zero. This example checks whether a positive balance is available.
+It does not compare the balance to a purchase price.
+
+In this single-parameter form, `this` refers to the integer receiver and
+`return` supplies an implicit integer result. The caller still names the
+destination. A function that reaches the end without returning uses the
+result's default of zero in this form. Specify an explicit result parameter
+for other result types or result requirements. Early returns still undergo
+the result checks.
+
+### Evaluation order
+
+1. Bind the receiver, positional inputs and destination. Only trailing inputs
+   with `??` or `???` can be omitted. Always supply the receiver and destination.
+2. Resolve missing or null inputs using their defaults. These values bypass
+   the parameter's comparisons, so a sentinel may lie outside its range. A nullable variable
+   such as `int?Count` may be passed directly to a parameter with a null default.
+   Otherwise prove it has a value with `HasValue` or use `Or` first.
+3. Check supplied, non-null inputs from left to right. Each comparison tests the same parameter.
+   For example, `intAmount : > 0 <= intBalance` means the amount must be positive
+   and at most the accepted balance. All checks must pass.
+4. On the first failed comparison, use the `?` or `???` default as the final
+   value for that parameter. Skip all further comparisons on it. If no
+   replacement exists, raise an error with the source line and failed comparison.
+5. Run the body and check the result before writing the destination. Result
+   requirements use the accepted input values from before the body ran.
+   A result can have `? value`. The same rule applies to that default.
+   The result destination cannot be omitted.
+
+Comparisons support `>`, `>=`, `<`, `<=`, `==` and `!=` on signed 32-bit integers.
+Bounds can be integer literals or earlier integer parameters. Fallbacks are
+literals. Strings support null defaults such as `stringName ?? "Guest"`.
+Use spaces for readability. The compact spelling `intN:>0???1` also works.
+The compiler checks signatures and argument types. Value checks run at call time.
+
+## Language guide
+
+| Example | What to look for |
+| --- | --- |
+| [contracts.nl](contracts.nl) | Input checks, result checks and fallbacks |
+| [scopes.nl](scopes.nl) | Lazy totals and lists owned by a loop iteration or a function call |
+| [demo.nl](demo.nl) | Lists, ranges, functions and interactive input |
+| [conditions.nl](conditions.nl) | One-line and block conditions |
+| [users.nl](users.nl) | Models, field defaults, copies and methods |
+| [modules.nl](modules.nl) and [lists.nl](lists.nl) | Importing a function under a local name |
+| [window.nl](window.nl) | Python-only Tkinter interface and event handler |
+| [program.nl](program.nl) | Combined interactive example |
+
+### Names and values
+
+Write a lowercase type followed by a capitalized name. For example,
+`listIntPricesSum(intTotal);` reads as `listInt` + `Prices` + `Sum`.
+End statements with a semicolon. Use `//` for comments.
+
+```nl
+intCount;                         // 0
+stringName = "Ann";
+listIntPrices(5, 12, 20);
+stringText = "42";
+stringTextInt(int?Age);           // null if parsing fails
+ifInt?AgeHasValue() {
+    int?AgePrint();
+}
+int?AgeOr(0, intShown);
+```
+
+`int`, `string` and `listInt` start at zero, empty text and an empty list.
+`int?` and `string?` start at null. The question mark inside a name describes
+its type. A question mark after a requirement describes a fallback.
+Arithmetic supports `+`, `-`, `*` and parentheses. Use `+` to join strings.
+New variables belong to the current block. Use `globalIntCount` to declare
+a shared value and `intCount` to access it.
+
+### Named scopes and lazy values
+
+Use `owner::variable` when a value first written inside a nested block should
+belong to an enclosing loop iteration or function call. The owner is the
+loop's item name or the function's declared name.
+
+```nl
+listIntOrders(5, 20, 50);
+listIntPrices(10, 15, 30);
+listIntOrdersEach(intOrder) {
+    listIntPricesEach() {
+        ifThisUnder(intOrder) {
+            intOrder::intTotalAdd(this);
+        }
+    }
+    ifIntTotalHasValue() {
+        intTotalPrint();             // 25, then 55
+    }
+}
+```
+
+The first order has no matching prices and prints nothing. Each later order
+starts fresh. `Each()` exposes the current item as `this`. Use `thisPrint();`
+to print it. In nested loops, `this` refers to the innermost item. Give the
+outer loop an explicit item name to use it as an owner.
+
+```nl
+function calculate(listIntPrices, intResult) {
+    listIntPricesEach() {
+        ifThisOver(10) {
+            calculate::intTotalAdd(this);
+        }
+    }
+    intTotalOr(0, intResult);
+}
+```
+
+- One qualified use establishes the binding throughout its owner. Plain
+  references use the nearest binding, leaving an outer variable of the same
+  name untouched. The binding expires when the iteration or call ends.
+- A slot starts empty. Assignment stores the supplied value. The first
+  `Add` starts an integer at zero or creates an empty list before appending.
+  If that path never runs, no list is created. Tracking absence still has a
+  storage cost.
+- After conditional writes, use `HasValue()` before reading or `Or` to supply
+  a fallback. A stored zero counts as present.
+- An owner must lexically enclose the use. A function cannot reach into its
+  caller. Parameters, the result and the owner's loop item are already bound.
+  Use a plain type for owned values. The empty state is automatic.
+
+**Naming limitation.** The longest available action suffix wins. For example,
+adding a function named `priceAdd` can change how `intUnitPriceAdd` splits.
+Avoid overlapping action names, review imports and rerun tests after adding
+actions. Syntax highlighting cannot resolve every user-defined name.
+
+### Actions and control flow
+
+| Actions | Use |
+| --- | --- |
+| `Read`, `Print` | Read text with an optional prompt or print a value |
+| `Int`, `HasValue`, `Or` | Parse text, test for a value or choose a fallback |
+| `Equals`, `Over`, `Under` | Compare for equality, greater than or less than |
+| `Add` | Increase an integer or append an integer to a list |
+| `Length`, `Sum`, `Max` | Measure text or a list, total a list or find its maximum |
+| `Each`, `For`, `ForUpdate` | Iterate, select a range, copy or update items |
+
+```nl
+listIntPrices(5, 12, 20);
+listIntPricesEach(intPrice) {
+    ifIntPriceOver(10) {
+        intPricePrint();
+    }
+}
+listIntPricesFor(0, end, 1);       // inclusive start, stop and step
+listIntPricesFor(intP => intP * 2, listIntCopy);
+listIntPricesForUpdate(intP => intP + 1);
+```
+
+A range stays active until changed. Use `For(end, 0, -1)` for reverse order.
+In a one-line condition, `this` is the tested value. In `For`, it is the
+current item. Use `elseIf` and `else` in the same style as the initial `if`.
+`stringAnswerEquals("quit") untilMax(3) { ... }` checks before each iteration
+and runs the body at most three times.
+
+### Functions, models and modules
+
+Functions work on local copies. The last parameter holds the result unless
+the single-parameter integer shorthand is used. Functions cannot
+print, read input, use globals or call Python libraries. Define helpers before
+functions that call them. A model method receives an implicit copy named
+after the model, such as `userSelf`. Call it with `userBuyer.Birthday(userOlder);`.
+Model field defaults use `=`, as in `intVisits = 1;`.
+
+Keep reusable definitions in sibling NL files without a target or executable
+statements. Import all definitions with `using lists;` or one with
+`from lists using keepOver as keepBig;`. Python imports, `py` variables and
+event handlers require the Python target. Run only trusted code with Python imports.
+
+## Development
+
+Run `python test.py` with a .NET SDK that can build and run .NET 8 projects.
+The suite uses temporary directories, compares the interpreter with generated
+Python and C#, and checks invalid programs and expected contract failures.
+
+| File | Responsibility |
+| --- | --- |
+| [namelang.py](namelang.py) | Tokenization, parsing, argument binding and interpretation |
+| [compiler.py](compiler.py) | Scope, type and null checks, shared code generation |
+| [python_target.py](python_target.py), [csharp.py](csharp.py) | Target syntax and runtime helpers |
+| [test.py](test.py) | Cross-target and diagnostic tests |
+| [vscode-nl](vscode-nl/README.md) | VS Code syntax highlighting |

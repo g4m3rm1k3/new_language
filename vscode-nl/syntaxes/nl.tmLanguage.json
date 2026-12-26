@@ -1,0 +1,166 @@
+{
+  "name": "NL",
+  "scopeName": "source.nl",
+  "patterns": [
+    {
+      "name": "comment.line.double-slash.nl",
+      "match": "//.*$"
+    },
+    {
+      "name": "string.quoted.double.nl",
+      "match": "\"[^\"]*\""
+    },
+    {
+      "name": "entity.name.scope.nl",
+      "match": "\\b[A-Za-z_]\\w*(?=::)"
+    },
+    {
+      "name": "keyword.operator.scope.nl",
+      "match": "::"
+    },
+    {
+      "name": "invalid.illegal.nullable-list.nl",
+      "match": "\\b(?:listInt|globalListInt)\\?\\w*"
+    },
+    {
+      "match": "\\b(global)(String|Int)(\\?)([A-Z]\\w*?)(ForUpdate|HasValue|KeepOver|Equals|Length|Print|Read|For|Int|Add|Sum|Max|Or)?(?!\\w)",
+      "captures": {
+        "1": {
+          "name": "storage.modifier.global.nl"
+        },
+        "2": {
+          "name": "storage.type.primitive.nl"
+        },
+        "3": {
+          "name": "keyword.operator.nullable.nl"
+        },
+        "4": {
+          "name": "variable.other.nullable.nl"
+        },
+        "5": {
+          "name": "entity.name.function.action.nl"
+        }
+      }
+    },
+    {
+      "match": "\\b(global)(List)(Int)([A-Z]\\w*?)(ForUpdate|HasValue|KeepOver|Equals|Length|Print|Read|For|Int|Add|Sum|Max|Or)?(?!\\w)",
+      "captures": {
+        "1": {
+          "name": "storage.modifier.global.nl"
+        },
+        "2": {
+          "name": "storage.type.container.nl"
+        },
+        "3": {
+          "name": "storage.type.primitive.nl"
+        },
+        "4": {
+          "name": "variable.other.nl"
+        },
+        "5": {
+          "name": "entity.name.function.action.nl"
+        }
+      }
+    },
+    {
+      "match": "\\b(global)(String|Int)()([A-Z]\\w*?)(ForUpdate|HasValue|KeepOver|Equals|Length|Print|Read|For|Int|Add|Sum|Max|Or)?(?!\\w)",
+      "captures": {
+        "1": {
+          "name": "storage.modifier.global.nl"
+        },
+        "2": {
+          "name": "storage.type.primitive.nl"
+        },
+        "3": {
+          "name": "keyword.operator.nullable.nl"
+        },
+        "4": {
+          "name": "variable.other.nl"
+        },
+        "5": {
+          "name": "entity.name.function.action.nl"
+        }
+      }
+    },
+    {
+      "match": "\\b()(string|int)(\\?)([A-Z]\\w*?)(ForUpdate|HasValue|KeepOver|Equals|Length|Print|Read|For|Int|Add|Sum|Max|Or)?(?!\\w)",
+      "captures": {
+        "1": {
+          "name": "storage.modifier.global.nl"
+        },
+        "2": {
+          "name": "storage.type.primitive.nl"
+        },
+        "3": {
+          "name": "keyword.operator.nullable.nl"
+        },
+        "4": {
+          "name": "variable.other.nullable.nl"
+        },
+        "5": {
+          "name": "entity.name.function.action.nl"
+        }
+      }
+    },
+    {
+      "match": "\\b()(list)(Int)([A-Z]\\w*?)(ForUpdate|HasValue|KeepOver|Equals|Length|Print|Read|For|Int|Add|Sum|Max|Or)?(?!\\w)",
+      "captures": {
+        "1": {
+          "name": "storage.modifier.global.nl"
+        },
+        "2": {
+          "name": "storage.type.container.nl"
+        },
+        "3": {
+          "name": "storage.type.primitive.nl"
+        },
+        "4": {
+          "name": "variable.other.nl"
+        },
+        "5": {
+          "name": "entity.name.function.action.nl"
+        }
+      }
+    },
+    {
+      "match": "\\b()(string|int)()([A-Z]\\w*?)(ForUpdate|HasValue|KeepOver|Equals|Length|Print|Read|For|Int|Add|Sum|Max|Or)?(?!\\w)",
+      "captures": {
+        "1": {
+          "name": "storage.modifier.global.nl"
+        },
+        "2": {
+          "name": "storage.type.primitive.nl"
+        },
+        "3": {
+          "name": "keyword.operator.nullable.nl"
+        },
+        "4": {
+          "name": "variable.other.nl"
+        },
+        "5": {
+          "name": "entity.name.function.action.nl"
+        }
+      }
+    },
+    {
+      "name": "keyword.control.nl",
+      "match": "\\b(?:untilMax|function|return|handler|model|target|using|from|as|else)\\b"
+    },
+    {
+      "name": "variable.language.this.nl",
+      "match": "\\bthis\\b"
+    },
+    {
+      "name": "constant.language.end.nl",
+      "match": "\\bend\\b"
+    },
+    {
+      "name": "constant.numeric.nl",
+      "match": "\\b\\d+\\b"
+    },
+    {
+      "name": "keyword.operator.nl",
+      "match": "=>|<=|>=|==|!=|\\?{1,3}|[-+*=:<>]"
+    }
+  ]
+}

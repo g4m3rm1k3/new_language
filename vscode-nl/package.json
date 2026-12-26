@@ -1,0 +1,123 @@
+{
+  "name": "nl-syntax",
+  "displayName": "NL Syntax Highlighting",
+  "description": "Colours the type, name and action inside each .nl name.",
+  "version": "0.1.4",
+  "publisher": "local",
+  "private": true,
+  "engines": {
+    "vscode": "^1.75.0"
+  },
+  "categories": [
+    "Programming Languages"
+  ],
+  "contributes": {
+    "languages": [
+      {
+        "id": "nl",
+        "aliases": [
+          "NL"
+        ],
+        "extensions": [
+          ".nl"
+        ],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "nl",
+        "scopeName": "source.nl",
+        "path": "./syntaxes/nl.tmLanguage.json"
+      }
+    ],
+    "configurationDefaults": {
+      "editor.tokenColorCustomizations": {
+        "textMateRules": [
+          {
+            "scope": "storage.type.container.nl",
+            "settings": {
+              "foreground": "#B39DFF"
+            }
+          },
+          {
+            "scope": "storage.type.primitive.nl",
+            "settings": {
+              "foreground": "#4EC9B0"
+            }
+          },
+          {
+            "scope": "variable.other.nl",
+            "settings": {
+              "foreground": "#9CDCFE"
+            }
+          },
+          {
+            "scope": "variable.other.nullable.nl",
+            "settings": {
+              "foreground": "#FF9E64",
+              "fontStyle": "italic"
+            }
+          },
+          {
+            "scope": "keyword.operator.nullable.nl",
+            "settings": {
+              "foreground": "#FF9E64",
+              "fontStyle": "bold"
+            }
+          },
+          {
+            "scope": "entity.name.function.action.nl",
+            "settings": {
+              "foreground": "#DCDCAA",
+              "fontStyle": "bold"
+            }
+          }
+        ],
+        "[*Light*]": {
+          "textMateRules": [
+            {
+              "scope": "storage.type.container.nl",
+              "settings": {
+                "foreground": "#6F42C1"
+              }
+            },
+            {
+              "scope": "storage.type.primitive.nl",
+              "settings": {
+                "foreground": "#1B7A6B"
+              }
+            },
+            {
+              "scope": "variable.other.nl",
+              "settings": {
+                "foreground": "#0B4F9E"
+              }
+            },
+            {
+              "scope": "variable.other.nullable.nl",
+              "settings": {
+                "foreground": "#B34700",
+                "fontStyle": "italic"
+              }
+            },
+            {
+              "scope": "keyword.operator.nullable.nl",
+              "settings": {
+                "foreground": "#B34700",
+                "fontStyle": "bold"
+              }
+            },
+            {
+              "scope": "entity.name.function.action.nl",
+              "settings": {
+                "foreground": "#795E26",
+                "fontStyle": "bold"
+              }
+            }
+          ]
+        }
+      }
+    }
+  }
+}
