@@ -13,7 +13,7 @@ from core.names import ANSWERS, BLOCK_ACTIONS, ITEM_TESTS, ONLY_ON, Ref
 from core.nodes import BY_ZERO, Calculation, COMPARISONS, FAIL_TEXT, FunctionReturn, Joined, located, LOW_FIRST, NUMBER_IN_TEXT
 from core.reading import read_json
 from core.source import ContractError, LangError
-from core.values import no_item, text_lines, checked, display, element, EnumDef, EnumValue, Fields, holds, Interface, is_list, KINDS, NUMBERS, own, Record, widened
+from core.values import no_item, text_lines, text_split, checked, display, element, EnumDef, EnumValue, Fields, holds, Interface, is_list, KINDS, NUMBERS, own, Record, widened
 from core.types import Block, Functions, Node, Value
 
 
@@ -250,6 +250,8 @@ class Interpreter:
             _, ref, node, then = s
             self.scopes[-1][ref.key] = self.fit(self.wanted(node, ref.type, this), ref.type)
             self.run([then], this)
+        elif s[0] == "then":        # every call on the line names its answer
+            self.run([s[1], s[2]], this)
         elif s[0] == "handler":
             self.make_handler(s[1], s[2])
         elif s[0] == "pycall":
@@ -537,8 +539,13 @@ class Interpreter:
             if not 0 <= at < len(found):
                 raise LangError(f"line {ref.line}: {no_item(at, len(found))}")
             return own(found[at])
-        if a == "Lines":
-            return text_lines(self.get(ref))
+        if a == "Split":
+            by = args[0] if args[0][0] in ("newline", "letters") else self.wanted(args[0], "string", this)
+            if not isinstance(by, (str, tuple)):
+                raise LangError(f"line {ref.line}: Split needs text to split on, not {display(by)}")
+            texts = self.get(ref)
+            return [piece for text in ([texts] if isinstance(texts, str) else texts) for piece in
+                    (text_lines(text) if by == ("newline",) else list(text) if by == ("letters",) else text_split(text, str(by)))]
         if a in ONLY_ON:
             return checked(self.maths(ref, [self.wanted(n, ref.type, this) for n in args]))
         if a == "Or":

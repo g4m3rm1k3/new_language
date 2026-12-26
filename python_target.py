@@ -18,6 +18,12 @@ HELPERS = '''def item_at(items, at):
     return items[at]
 
 
+def text_split(text, by):
+    if by == "":
+        raise ValueError("cannot split on an empty text; leave it out to get the letters")
+    return text.split(by) if text else []
+
+
 def text_lines(text):
     found = re.split("\\r\\n|\\n|\\r", text)
     return found[:-1] if found[-1] == "" else found
@@ -266,7 +272,10 @@ def maths(action: str, values: list[str], kind: str) -> str:
         return f"int32(math.{'floor' if action == 'Floor' else 'ceil'}({inside}))"
     return f"{ {'Sqrt': 'square_root', 'Round': 'round_half_up'}.get(action, 'math.' + action.lower())}({inside})"
 def item_at(items: str, at: str) -> str: return f"item_at({items}, {at})"
-def text_lines(code: str) -> str: return f"text_lines({code})"
+def text_split(code: str, how: str, by: str, many: bool) -> str:
+    def split(text: str) -> str:
+        return f"text_lines({text})" if how == "newline" else f"list({text})" if how == "letters" else f"text_split({text}, {by})"
+    return f"[piece for each in {code} for piece in {split('each')}]" if many else split(code)
 def json_read(kind: str, models: Models, value: str) -> str:
     """The call that reads one JSON value. value is the JSON and where it stands."""
     if is_list(kind):

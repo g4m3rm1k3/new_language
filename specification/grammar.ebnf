@@ -28,7 +28,7 @@ signed       = [ "-" ], ( integer | double ) ;
 bool         = "true" | "false" ;
 block        = "{", { statement }, "}" ;
 statement    = ref, [ "=", ( expr | tests ) | arguments ], ";"
-             | call, ( ";" | failed )     (* the last argument is the destination *)
+             | call, ( ";" | failed )     (* the last argument is the destination; earlier calls may end with one too *)
              | change, ";"
              | ref, arguments, [ "untilMax", "(", expr, ")" ], block
              | each
@@ -65,6 +65,7 @@ output       = "print", expr | "printLine", [ expr ] ;
 call         = ref, arguments, { link, arguments } ;
 link         = capitalName | ".", identifier ;             (* a dot for a model's own function *)
 itemTest     = conditionName, arguments | ( capitalName | identifier ), [ arguments ], { link, arguments }
+             | [ expr | "newLine" ]                   (* first in Split; nothing means the letters *)
              | tests | typedName, "=>", tests ;         (* first in Where, Every and Any; tests start with this *)
 conditionName = "Equals" | "Over" | "Under" | "Near" | "Within" ;
 arguments    = "(", [ ( argument | itemTest ), { ",", argument }, [ "," ] ], ")" ;

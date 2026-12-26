@@ -1591,35 +1591,93 @@ Pet(Name=Rex, Age=5)
 [Pet(Name=Rex, Age=1)]
 ```
 
-### The lines of a text
+### A list from text
 
-`Lines` cuts a text at every new line. A file you read is the usual place to use it:
+`Split` cuts text into a list. Say what to cut at: `newLine` for lines, or any text. Leave it out
+to get the letters:
+
+```nl
+stringRow = "G1 X5";
+stringRowSplit(" ", listStringWords);
+printLine listStringWords;
+stringRowSplit(, listStringLetters);
+printLine listStringLetters;
+printLine stringRowSplit("X")At(1);
+printLine stringRowSplit()Length();
+```
+
+```text
+[G1, X5]
+[G, 1,  , X, 5]
+5
+5
+```
+
+A file you read is the usual place for `newLine`. Each step can fill a list, and the next goes on
+with it:
 
 ```nl csharp
 target csharp;
 using System.IO;
-stringText = File.ReadAllText("examples/prices.txt");
-stringTextLines(listStringRows);
+stringFile = File.ReadAllText("examples/prices.txt");
+stringFileSplit(newLine, listStringRows)Split(", ", listStringCells)Split(, listStringLetters);
 printLine listStringRowsLength();
-printLine listStringRowsAt(1);
+printLine listStringCellsLength();
+printLine listStringLettersLength();
 ```
 
 ```text
 3
-Cake, 12
+6
+16
 ```
 
-An empty text has no lines:
+`Split` on a list cuts every item, and gives one list with all the pieces.
+
+Two separators in a row have an empty text between them. Leave those out with `Where`:
 
 ```nl
-stringText = "";
-printLine stringTextLines();
-printLine "one line" | Lines;
+stringRow = "a,,b";
+printLine stringRowSplit(",");
+stringRowSplit(",")Where(thisLength()Over(0), listStringFull);
+printLine listStringFull;
+```
+
+```text
+[a, , b]
+[a, b]
+```
+
+An empty text gives an empty list:
+
+```nl
+stringRow = "";
+printLine stringRowSplit(newLine);
+printLine "a" + "-b" | Split("-");
 ```
 
 ```text
 []
-[one line]
+[a, b]
+```
+
+```nl
+stringRow = "a b";
+stringRowSplit(listStringWords);
+printLine listStringWords;
+```
+
+```text
+error: line 2: say what to split on first: Split(newLine, listStringWords) for lines, Split(" ", listStringWords) for words, or Split(, listStringWords) for letters
+```
+
+```nl
+stringRow = "a b";
+printLine stringRowSplit("");
+```
+
+```text
+error: line 2: to get the letters leave the separator out, as in Split(, listStringLetters)
 ```
 
 ### Changing every item
@@ -2114,6 +2172,98 @@ printLine intWallet;
 50
 50
 50
+```
+
+Every step can name its own answer. The next step goes on with it:
+
+```nl
+function withdraw(intBalance, intAmount, intResult) { intResult = intBalance - intAmount; }
+intWallet = 100;
+intWalletWithdraw(30, intMonday)Withdraw(20, intTuesday)Withdraw(5, intFriday);
+printLine intMonday;
+printLine intTuesday;
+printLine intFriday;
+```
+
+```text
+70
+50
+45
+```
+
+The last step can be anything that works on that answer:
+
+```nl
+function shout(stringText, stringOut) { stringOut = stringText + "!"; }
+stringRow = "to be or not to be";
+stringRowSplit(" ", listStringOne)Each(printLine);
+stringRowSplit(" ", listStringTwo)Each(Shout, listStringLoud);
+stringRowSplit(" ", listStringThree)Where(Equals("be"), listStringBe)Length(intBe);
+stringRowSplit(" ", listStringFour)Add("?");
+printLine listStringOneLength();
+printLine listStringTwoAt(0) + " " + listStringLoudAt(0);
+printLine listStringThreeAt(end) + listStringBeAt(0);
+printLine intBe;
+printLine listStringFourAt(end);
+```
+
+```text
+to
+be
+or
+not
+to
+be
+6
+to to!
+bebe
+2
+?
+```
+
+If a step fails, the steps before it keep their answers:
+
+```nl
+function withdraw(intBalance, intAmount, intResult) {
+    if(intAmountOver(intBalance)) { fail "not enough"; }
+    intResult = intBalance - intAmount;
+}
+intWallet = 100;
+intMonday = 0;
+intTuesday = 0;
+intWalletWithdraw(30, intMonday)Withdraw(500, intTuesday)Failed(stringWhy) { printLine stringWhy; }
+printLine intMonday;
+printLine intTuesday;
+```
+
+```text
+not enough
+70
+0
+```
+
+Inside another line there is no place for names, because the answer is used right there:
+
+```nl
+stringRow = "a b";
+printLine stringRowSplit(" ", listStringWords)Length();
+```
+
+```text
+error: line 2: Split takes 1 value here, because its answer is used directly
+```
+
+A value that could be an input or the answer is not guessed:
+
+```nl
+function shout(stringText, stringMark ?? "!", stringOut) { stringOut = stringText + stringMark; }
+stringName = "Ann";
+stringNameShout(stringLoud)Shout("?", stringAsk);
+printLine stringAsk;
+```
+
+```text
+error: line 3: stringLoud could be stringMark or the answer; give Shout all its values here
 ```
 
 An answer can be an input too.

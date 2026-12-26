@@ -396,6 +396,8 @@ class Compiler:
             name = self.scopes[-1][ref.key] = self.fresh("answer")
             self.emit(self.to.local(name, code))
             self.block([then], this)
+        elif s[0] == "then":        # every call on the line names its answer
+            self.block([s[1], s[2]], this)
         elif s[0] == "handler":
             self.handler(s)
         elif s[0] == "pycall":
@@ -722,8 +724,9 @@ class Compiler:
             items = self.read(ref)
             at = f"{self.to.length(items, ref.type)} - 1" if args[0] == ("end",) else self.number(args[0], this)
             return self.to.item_at(items, at), element(ref.type)
-        if a == "Lines":
-            return self.to.text_lines(self.read(ref)), "listString"
+        if a == "Split":
+            by = "" if args[0][0] in ("newline", "letters") else self.typed(args[0], "string", this)
+            return self.to.text_split(self.read(ref), args[0][0], by, is_list(ref.type)), "listString"
         if a in ONLY_ON:
             values = [self.read(ref), *(self.typed(n, ref.type, this) for n in args)]
             return self.to.maths(a, values, ref.type), "int" if a in ("Floor", "Ceiling", "Round") else ref.type

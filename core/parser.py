@@ -238,7 +238,7 @@ class Parser(StatementParser):
         line = self.next()[2]
         _, name, _ = self.next()
         if (not re.fullmatch(r"[a-z]+", name) or name in self.models
-                or name in (*BUILTIN_TYPES, "list", "this", "self", "end", "global", "if", "else", "loop",
+                or name in (*BUILTIN_TYPES, "list", "this", "self", "new", "end", "global", "if", "else", "loop",
                             "function", "return", "fail", "enum", "interface", "implements", "model",
                             *PRINTS, "and", "or", *WORDS)):
             raise LangError(f"line {line}: a type name must be one new lowercase word")

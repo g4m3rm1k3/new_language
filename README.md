@@ -294,6 +294,7 @@ writing files. See [resolution rules](specification/semantics.md).
 | `Equals`, `Over`, `Under` | Compare for equality, greater than or less than |
 | `Within` | Test from a low value up to a high one, both included |
 | `Add` | Append an item to a list |
+| `Split` | Cut text into a list: lines, words or letters |
 | `Length`, `Sum`, `Max` | Measure text or a list, total a list or find its maximum |
 | `DivMod`, `Abs`, `AtLeast`, `AtMost` | Divide with a remainder, drop the sign, keep within a limit |
 | `Sqrt`, `Round`, `Floor`, `Ceiling`, `Sin`, `Cos`, `Tan`, `Atan2`, `Near` | Work with doubles |

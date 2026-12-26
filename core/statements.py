@@ -9,7 +9,7 @@ import re
 from typing import Any, NoReturn
 
 from core import dotnet
-from core.checks import answer_type, check_answer, check_reachable, constant, has_library, type_of, uses
+from core.checks import ACTION_RULES, answer_type, check_answer, check_reachable, constant, has_library, type_of, uses
 from core.names import ACTIONS, AFTER_CALL, ANSWERS, BLOCK_ACTIONS, CONDITIONS, ITEM_TESTS, Ref, works_on
 from core.nodes import BY_ZERO, Calculation, Example, Joined, LOW_FIRST, refs_in, STEPS
 from core.reading import json_models
@@ -454,7 +454,11 @@ class StatementParser:
             return self.each(ref, line)
         args = self.call_args(ref) if self.peek() == "(" else None
         if ref.action and args is not None and self.linked():
-            return self.call_line(self.chained(("answer", ref, args, None), last=True), line)
+            earlier: list[Node] = []
+            node = self.call_line(self.chained(("answer", ref, args, None), True, earlier), line, earlier)
+            for step in reversed(earlier):
+                node = ("failed", ("then", step, node[1]), *node[2:]) if node[0] == "failed" else ("then", step, node)
+            return node
         if not ref.action and isinstance(ref.fields, Interface):
             raise LangError(f"line {line}: interfaces are input parameters only")
         if not ref.action and isinstance(ref.fields, EnumDef) and args is not None:
@@ -519,7 +523,8 @@ class StatementParser:
         ref.loop_item = True            # never reported as unused
         return ref
 
-    def link(self, kind: str, word: str, line: int, last: bool = False, first: bool = False) -> Ref:
+    def link(self, kind: str, word: str, line: int, last: bool = False, first: bool = False,
+             named: bool = False) -> Ref:
         """An action or function used on a value with no name, by its word alone: a capital for an
         action or function, and a small letter for a model's own function."""
         if word == "Or":                # after a call: the value to use when it fails
@@ -540,13 +545,14 @@ class StatementParser:
             raise LangError(f"line {line}: {'an' if kind[0] in 'aeiou' else 'a'} {kind} has no {name}", token=line)
         if not method and word not in ACTIONS and word not in self.functions:
             raise LangError(f"line {line}: define {word} above this line before using it here", token=line)
-        effect = last and word in ("DivMod", "Int", "ToDouble", "FromJson")
+        effect = last and word in ("DivMod", "Int", "ToDouble", "FromJson") or named and word == "Add"
         if not effect and word not in ANSWERS and word not in self.functions and not method:
             raise LangError(f"line {line}: {word} does not work on an answer; name the answer first", token=line)
         return self.hidden_ref(kind, line, small if method else word)
 
-    def chained(self, node: Node, last: bool = False) -> Node:
-        """The calls after a call: each works on the answer before it. The last may be an effect."""
+    def chained(self, node: Node, last: bool = False, earlier: list[Node] | None = None) -> Node:
+        """The calls after a call: each works on the answer before it. The last may be an effect.
+        On a line of its own a call may also name its answer; those calls go into earlier."""
         while self.linked() and self.peek() not in (*CONDITIONS, *AFTER_CALL):
             if self.peek() == "Each":
                 if last:
@@ -556,17 +562,32 @@ class StatementParser:
             _, word, line = self.next()
             if ref.action in self.actions and ref.action not in ACTIONS and ref.action not in self.functions:
                 raise LangError(f"line {line}: define {ref.action} above this line before chaining it", token=line)
+            named = self.named_answer(node) if earlier is not None else None
+            if named and earlier is not None:
+                earlier.append(self.finish_call(node))
+                following = copy.copy(named)
+                following.action, following.line = self.link(named.type, word, line, last, named=True).action, line
+                node = ("answer", following, self.call_args(following), None)
+                continue
             check_answer(ref, args, self.functions)
             kind = answer_type(ref, self.functions)
             following = self.link(kind, word, line, last)
             node = ("answer", following, self.call_args(following), node)
         return node
 
-    def call_line(self, node: Node, line: int) -> Node:
+    def call_line(self, node: Node, line: int, earlier: list[Node]) -> Node:
         """The end of a line that is a chain of calls. Each may come last."""
         if self.peek() != "Each":
+            if earlier and node[2][-1:] == [("this",)]:
+                raise LangError(f"line {line}: name where the last answer goes, as the others on this line do", token=line)
             return self.call_end(self.finish_call(node), line)
         at = self.next()[2]
+        named = self.named_answer(node)
+        if named:
+            earlier.append(self.finish_call(node))
+            each = copy.copy(named)
+            each.action, each.line = "Each", at
+            return self.each(each, at)
         check_answer(node[1], node[2], self.functions)
         first = node
         while first[3] is not None:
@@ -588,6 +609,8 @@ class StatementParser:
 
     def call_args(self, ref: Ref) -> list[Node]:
         """What goes into a call. Where, Every and Any start with a test for every item."""
+        if ref.action == "Split":
+            return self.split_args()
         if ref.action not in ITEM_TESTS:
             return self.args()
         self.expect("(")
@@ -598,6 +621,56 @@ class StatementParser:
                 out.append(self.expr())
         self.next()
         return out
+
+    def split_args(self) -> list[Node]:
+        """Split(newLine, listStringRows), Split(" ", listStringWords) or Split(, listStringLetters)"""
+        if self.peek() != "(":
+            return [("letters",)]
+        self.next()
+        line = self.t[self.i][2]
+        if self.peek() in (",", ")"):
+            out: list[Node] = [("letters",)]
+        elif self.peek() == "newLine":
+            self.next()
+            out = [("newline",)]
+        else:
+            out = [self.expr()]
+            if out[0] == ("lit", ""):
+                raise LangError(f"line {line}: to get the letters leave the separator out, as in Split(, listStringLetters)", token=line)
+            if out[0][0] == "ref" and is_list(out[0][1].type):
+                raise LangError(f"line {line}: say what to split on first: Split(newLine, {out[0][1].path}) for lines, "
+                                f"Split(\" \", {out[0][1].path}) for words, or Split(, {out[0][1].path}) for letters", token=line)
+        while self.peek() != ")":
+            self.expect(",")
+            if self.peek() != ")":
+                out.append(self.expr())
+        self.next()
+        return out
+
+    def link_args(self, ref: Ref) -> list[Node]:
+        """What goes into an action used by its word alone. Without inputs it needs no brackets."""
+        return self.call_args(ref) if self.peek() == "(" or ref.action == "Split" else []
+
+    def named_answer(self, node: Node) -> Ref | None:
+        """Where a call in the middle of a line puts its answer, when it says so."""
+        _, ref, args, _ = node
+        takes = len(self.functions[ref.action][0]) - 2 if ref.action in self.functions else \
+            ACTION_RULES[ref.action].counts[0] - 1 if ref.action in ANSWERS else len(args)
+        plain = args[-1:] and args[-1][0] == "ref" and not args[-1][1].action
+        if ref.action in self.functions and plain and len(args) <= takes:       # with an input left out it may be either
+            *inputs, answer = self.functions[ref.action][0][1:]
+            word, name = ref.action.split(".")[-1], args[-1][1]
+            if name.type != answer.type or sum(p.argument_default is None for p in inputs) >= len(args):
+                return None
+            if name.type == inputs[len(args) - 1].type:
+                raise LangError(f"line {ref.line}: {name.path} could be {inputs[len(args) - 1].key} or the answer; "
+                                f"give {word} all its values here", token=ref.line)
+            return name
+        if len(args) != takes + 1:
+            return None
+        if args[-1] == ("this",):
+            raise LangError(f"line {ref.line}: 'this' can only be the last place of a line; name this answer", token=ref.line)
+        return args[-1][1] if plain else None
 
     def item_test(self, ref: Ref) -> Node:
         """Where(Over(10)), or Where(intPrice => intPriceOver(10) and intPriceUnder(50))"""
@@ -634,7 +707,7 @@ class StatementParser:
             else:
                 first = self.link(kind, word, line, first=True)
                 first.key = first.path = item.key
-                node = self.chained(("answer", first, self.args() if self.peek() == "(" else [], None))
+                node = self.chained(("answer", first, self.link_args(first), None))
                 test = self.answer_tested(node, word, line)
             self.without_this(start, line, "name the item, and use that name")
             if self.peek() in ("and", "or"):
@@ -820,7 +893,7 @@ class StatementParser:
         first = self.link(kind, word, at, first=True)
         first.key = first.path = item.key
         start = self.i
-        node = self.chained(("answer", first, self.args() if self.peek() == "(" else [], None))
+        node = self.chained(("answer", first, self.link_args(first), None))
         self.without_this(start, line, "name the item in a lambda or the loop outside, and use that name")
         check_answer(node[1], node[2], self.functions)
         return self.each_answers(ref, item, node, span, word, line)
@@ -1285,10 +1358,10 @@ class StatementParser:
         within = self.each_items[-1].type if self.each_items else self.receiver.type if self.receiver else "int"
         ref = self.link(type_of(left, self.functions, within), word, line)
         ref.piped = True
-        args: list[Node] = []
-        if self.peek() == "(":
-            args = self.call_args(ref)
-            if not args:
+        brackets = self.peek() == "("
+        args = self.link_args(ref)
+        if brackets:
+            if args in ([], [("letters",)]):
                 raise LangError(f"line {line}: write | {word} without brackets when nothing goes in", token=line)
         check_answer(ref, args, self.functions)
         if self.peek() in STEPS:
@@ -1342,6 +1415,8 @@ class StatementParser:
             return ("setthis", self.whole_steps(self.steps(("this",), "this"), kind, "this", line))
         if text == "end":
             return ("end",)
+        if text == "newLine":
+            raise LangError(f"line {line}: newLine only goes in Split, as in stringPageSplit(newLine, listStringRows)", token=line)
         if text == "if":
             return self.pick()
         if re.fullmatch(r"if[A-Z]\w*", text):

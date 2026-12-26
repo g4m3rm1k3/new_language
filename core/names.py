@@ -12,10 +12,10 @@ from core.types import Models, Value
 ACTIONS = ["HasValue", "Equals", "Length", "Under",
            "Read", "Over", "Each", "Int", "Add", "Sum", "Max", "Or",
            "DivMod", "AtLeast", "AtMost", "Abs", "Sqrt", "Sin", "Cos", "Tan", "Atan2",
-           "Floor", "Ceiling", "Round", "Near", "Within", "ToDouble", "FromJson", "Where", "Every", "Any", "At", "Lines"]
+           "Floor", "Ceiling", "Round", "Near", "Within", "ToDouble", "FromJson", "Where", "Every", "Any", "At", "Split"]
 # These are only actions on these types, so intFirstRound and stringNear stay ordinary names.
 # "list" stands for every kind of list.
-ONLY_ON = {**dict.fromkeys(("Where", "Every", "Any", "At"), ("list",)), "Lines": ("string",), "DivMod": ("int",), "Within": NUMBERS, "AtLeast": NUMBERS, "AtMost": NUMBERS, "Abs": NUMBERS, **dict.fromkeys(("ToDouble", "FromJson"), ("string",)),
+ONLY_ON = {**dict.fromkeys(("Where", "Every", "Any", "At"), ("list",)), "Split": ("string", "listString"), "DivMod": ("int",), "Within": NUMBERS, "AtLeast": NUMBERS, "AtMost": NUMBERS, "Abs": NUMBERS, **dict.fromkeys(("ToDouble", "FromJson"), ("string",)),
            **dict.fromkeys(("Sqrt", "Sin", "Cos", "Tan", "Atan2", "Floor", "Ceiling", "Round", "Near"), ("double",))}
 # These follow a call, so no function can have their name.
 AFTER_CALL = ("Failed",)
@@ -24,7 +24,7 @@ ITEM_TESTS = ("Where", "Every", "Any")
 BLOCK_ACTIONS = ("Equals", "HasValue", "Over", "Under", "Near", "Within", "Each")
 # These give back one answer, so a call to them can be used as a value.
 ANSWERS = ("Length", "Sum", "Max", "Or", "AtLeast", "AtMost", "Abs", "Sqrt", "Sin", "Cos", "Tan", "Atan2",
-           "Floor", "Ceiling", "Round", "At", "Lines", *ITEM_TESTS)
+           "Floor", "Ceiling", "Round", "At", "Split", *ITEM_TESTS)
 BUILTIN_TYPES = ("string", "int", "double", "bool")
 # comparison -> how many values it takes
 CONDITIONS = {"Equals": 1, "Over": 1, "Under": 1, "HasValue": 0, "Near": 2, "Within": 2}

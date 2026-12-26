@@ -54,6 +54,13 @@ def no_item(at: int, size: int) -> str:
     return f"there is no item {at} in a list of {size}; the first is 0"
 
 
+def text_split(text: str, by: str) -> list[str]:
+    """The pieces between the separators. Two in a row have an empty piece between them."""
+    if by == "":
+        raise LangError("cannot split on an empty text; leave it out to get the letters")
+    return text.split(by) if text else []
+
+
 def text_lines(text: str) -> list[str]:
     """The lines of a text. An end of line at the very end starts no new line."""
     found = re.split("\r\n|\n|\r", text)

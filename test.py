@@ -40,6 +40,7 @@ EXPECTED = {
     "each, where, any and every": (here/"tests/each.txt").read_text(),
     "forty loops": "40\n",
     "failures": (here/"tests/failures.txt").read_text(),
+    "split": (here/"tests/split.txt").read_text(),
     "json": (here/"tests/json.txt").read_text(encoding="utf-8"),
     "failures example": "Could not withdraw: Not enough money\n100\n0\n70\n50\n[Not enough money]\nIt does not split in two\n",
     "reasons": "none\nlots\n4\nfull\nlots\n4\n",
@@ -85,6 +86,7 @@ CASES = {
  "each, where, any and every": ((here/"tests/each.nl").read_text(), ""),
  "forty loops": ("intT = 0; " + "loop(1, 1) { intT(+1); } " * 40 + "printLine intT;", ""),
  "failures": ((here/"tests/failures.nl").read_text(), ""),
+ "split": ((here/"tests/split.nl").read_text(), ""),
  "json": ((here/"tests/json.nl").read_text(encoding="utf-8"), ""),
  "failures example": ((here/"examples/failures.nl").read_text(), ""),
  "reasons": ('''
@@ -894,7 +896,7 @@ intA = json.loads("x")Or(3); printLine intA; intA = json.loads("4")Or(3); printL
 json.loads("x")Failed() { printLine "no"; }""", "[1]\n3\n4\n5\nno\n")
     rejects("library value unset when it fails", 'using json; pyData = json.loads("{")Failed() { printLine 1; } printLine pyData;')
     both("one item", 'model pet { stringName; intAge = 1; } petRex("Rex"); listPetAll(petRex); listPetAllAt(0, petOne); petOne.intAge(+4); printLine petOne.intAge; '
-         'printLine listPetAll; listIntA(5, 6); printLine listIntAAt(end) - listIntAAt(0); stringA = ""; printLine stringALines();',
+         'printLine listPetAll; listIntA(5, 6); printLine listIntAAt(end) - listIntAAt(0); stringA = ""; printLine stringASplit(newLine);',
          "5\n[Pet(Name=Rex, Age=1)]\n1\n[]\n")
     for label, source in [("past the end", "listIntA(1); printLine listIntAAt(1);"), ("below 0", "listIntA(1); intB = 0; printLine listIntAAt(intB - 1);"),
                           ("last of none", "listIntA(); printLine listIntAAt(end);")]:
@@ -903,6 +905,14 @@ json.loads("x")Failed() { printLine "no"; }""", "[1]\n3\n4\n5\nno\n")
         (d/"t.py").write_text(compile_source(source, "python", d))
         y = sh([sys.executable, str(d/"t.py")])
         check("no item " + label, "there is no item" in x.stderr and "there is no item" in y.stderr and x.returncode and y.returncode, (x, y))
+    for label, line in [("split without a separator", "stringASplit(listStringB);"), ("split on nothing", 'stringASplit("", listStringB);'),
+                        ("split on a number", "stringASplit(5, listStringB);"), ("split without a place", 'stringASplit(" ");'),
+                        ("split into text", 'stringASplit(" ", stringB);'), ("this in the middle", 'stringASplit(" ", this)Length(intB);'),
+                        ("this after a named answer", 'stringASplit(" ", listStringB)Split(, this);'), ("newLine as a value", "stringB = newLine;"),
+                        ("a named answer inside a line", 'printLine stringASplit(" ", listStringB)Length();')]:
+        rejects(label, 'stringA = "a b"; ' + line + (" printLine listStringB;" if "listStringB" in line else ""))
+    rejects("an input or the answer", 'function f(stringT, stringM ?? "!", stringO) { stringO = stringT + stringM; } '
+            'stringA = "a"; stringB = "b"; stringAF(stringB)F("?", stringC); printLine stringB + stringC;')
     rejects("single quotes without a double one", "printLine 'a';")
     rejects("an enum that may be empty", "enum size { Small } size?A; printLine size?A;")
     rejects("JSON into a number", 'stringA = "1"; stringAFromJson(intB); printLine intB;')

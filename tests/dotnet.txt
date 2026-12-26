@@ -4,7 +4,7 @@ Tea, 2
 Bread, 3
 Cake, 12
 Tea, 2
-4
+3
 false
 8
 over 10

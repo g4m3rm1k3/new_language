@@ -23,7 +23,7 @@ const ACTIONS = {
   Each: { on: isList, use: "line", doc: "Do something with every item.", example: "listStringNamesEach(printLine);" },
   Add: { on: isList, use: "line", in: ["item"], doc: "Add an item at the end.", example: "listIntPricesAdd(20);" },
   Length: { on: sized, use: "answer", type: () => "int", out: "intCount", doc: "How many items, or how many letters.", example: "printLine listStringNamesLength();" },
-  Lines: { on: text, use: "answer", type: () => "listString", out: "listStringRows", doc: "The text as a list of lines.", example: "stringPageLines(listStringRows);" },
+  Split: { on: t => text(t) || t === "listString", use: "answer", type: () => "listString", in: ["newLine"], out: "listStringPieces", doc: "Cut text into a list: at `newLine`, at any text such as \" \", or leave it out to get the letters.", example: 'stringPageSplit(newLine, listStringRows)Split(" ", listStringWords)Split(, listStringLetters);' },
   Sum: { on: numbers, use: "answer", type: same, out: "Total", doc: "All the items added up.", example: "printLine listIntPricesSum();" },
   Max: { on: numbers, use: "answer", type: same, out: "Highest", doc: "The highest item.", example: "printLine listIntPricesMax();" },
   Where: { on: isList, use: "answer", type: t => t, in: ["test"], out: "New", doc: "The items that pass a test.", example: "listIntPricesWhere(Over(10), listIntHigh);" },
@@ -248,10 +248,11 @@ function variables(code, offset, types, actions) {
       const close = code.indexOf(")", end), open = opening(code, close);
       const next = code.slice(close + 1).trimStart()[0];
       const head = /([\w?.]+)\s*$/.exec(code.slice(0, open))?.[1] ?? "";
-      const chained = !/^Or$/.test(head) && actions.includes(head) && /\)\s*$/.test(code.slice(0, open).trimEnd().slice(0, -head.length));
+      const method = /\.[a-z]\w*$/.test(head);
+      const chained = !/^Or$/.test(head) && (actions.includes(head) || method) && /\)\s*$/.test(code.slice(0, open).trimEnd().slice(0, -head.length));
       if (next === "{" && /(^loop|Each|^Failed)$/.test(head)) declare(variable, at, blocks.find(([a]) => a > close));
-      else if ((next === ";" || /^\s*Failed\b/.test(code.slice(close + 1))) && /[A-Z]/.test(head) && !/(Add|Equals|Each)$/.test(head) && (chained || split(head.split(".")[0], types))
-          && actions.some(a => head.endsWith(a)) || next === ";" && /Each$/.test(head) && before.endsWith(",")) declare(variable, at, block);
+      else if ((next === ";" || /^\s*[A-Z.]/.test(code.slice(close + 1))) && (method || /[A-Z]/.test(head)) && !/(Add|Equals|Each)$/.test(head) && (chained || split(head.split(".")[0], types))
+          && (method || actions.some(a => head.endsWith(a))) || next === ";" && /Each$/.test(head) && before.endsWith(",")) declare(variable, at, block);
     } else if (/,$/.test(before) && /^,\s*[\w?]+\s*\)\s*;/.test(after) && /DivMod\s*\([^()]*,$/.test(before)) declare(variable, at, block);
   }
   return [...found.values()].reverse();
@@ -532,14 +533,20 @@ function suggest(source, offset, read = () => "", auto = "") {
       if (!from.action) { on = /^\s*[-+*\/%]/.test(args) ? { ...from, steps: true } : null; if (!on) return none; continue; }
       const type = defs.functions[from.action]?.type ?? defs.models[from.type]?.methods[from.action]?.type
         ?? (ACTIONS[from.action]?.use === "answer" ? ACTIONS[from.action].type(from.type) : null);
-      if (from.action === "FromJson" && args.trim()) { fails = placed = true; on = { type: "string", rest: "Result" }; continue; }
+      if (from.action === "FromJson" && args.trim()) { fails = placed = true; on = { type: "", rest: "Result" }; continue; }
       if (!type) return none;
       const yours = defs.functions[from.action] ?? defs.models[from.type]?.methods[from.action];
       fails ||= !!yours?.fails;
       placed = parts(args).length > (yours?.inputs ?? ACTIONS[from.action].in ?? []).length;
       on = { type, empty: false, rest: "Result" };
     }
+    const last = parts(calls.at(-1).args).at(-1);
     if (placed) {
+      if (at.statement && !at.own && last !== "this" && !/=>/.test(last ?? "") && calls.at(-1).head !== "Or" && on.type) { // it named its answer, and the line may go on
+        const methods = Object.entries(defs.models[on.type]?.methods ?? {}).filter(([name]) => fits(name));
+        if (!typed) offerOwn(methods, ".", on.type, 1);
+        if (!defs.models[on.type]) act("", on, at.word, 1);
+      }
       if (fails && !at.own && at.statement && fits("Failed"))
         offer("Failed", "Failed(${1:stringWhy}) {\n\t$0\n}", "when it fails", 0, { kind: "word",
           doc: "What to do when the call fails. The reason is text.", example: "intWalletWithdraw(500, intLeft)Failed(stringWhy) { printLine stringWhy; }" });

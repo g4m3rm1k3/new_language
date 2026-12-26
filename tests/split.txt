@@ -1,0 +1,50 @@
+[the cat, sat  down, , end]
+4
+4
+[G1, X5, , Y]
+[G1,X, ,Y]
+[G1,X, Y]
+[G1,X5,,Y]
+[G, 1, ,, X, 5, ,, ,, Y]
+0
+[a, b]
+[a, b]
+[the, cat, sat, , down, end]
+16
+same
+c
+[the, cat, sat, , down, end]
+4
+6
+16
+70
+50
+40
+50
+40
+9
+Rex?
+Rex?!
+Rex?!?
+the cat.
+sat  down.
+.
+end.
+4
+[the cat!, sat  down!, !, end!]
+[the cat!, sat  down!, !, end!]
+7903
+4
+1
+more
+[12, 5, x]
+14
+bit 5
+3
+not enough
+70
+0
+nothing to take
+3
+8
+8

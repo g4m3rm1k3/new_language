@@ -56,6 +56,9 @@ HELPERS = r'''    public static List<int> Indexes(int count, (int Start, int End
         if (found[^1] == "") found.RemoveAt(found.Count - 1);
         return found;
     }
+    public static List<string> Letters(string text) => text.EnumerateRunes().Select(letter => letter.ToString()).ToList();
+    public static List<string> Split(string text, string by) =>
+        by == "" ? throw new ArgumentException("cannot split on an empty text; leave it out to get the letters") : text == "" ? new List<string>() : new List<string>(text.Split(by));
     public static JsonElement Json(string text)
     {
         try { return JsonDocument.Parse(text).RootElement; } catch (JsonException) { throw new Failure("this is not JSON"); }
@@ -283,7 +286,10 @@ def maths(action: str, values: list[str], kind: str) -> str:
         return f"checked((int)Math.{action}({inside}))"
     return f"Math.{ {'AtLeast': 'Max', 'AtMost': 'Min'}.get(action, action)}({inside})"
 def item_at(items: str, at: str) -> str: return f"Rt.At({items}, {at})"
-def text_lines(code: str) -> str: return f"Rt.Lines({code})"
+def text_split(code: str, how: str, by: str, many: bool) -> str:
+    def split(text: str) -> str:
+        return f"Rt.Lines({text})" if how == "newline" else f"Rt.Letters({text})" if how == "letters" else f"Rt.Split({text}, {by})"
+    return f"{code}.SelectMany(each => {split('each')}).ToList()" if many else split(code)
 def json_read(kind: str, models: Models, value: str) -> str:
     """The call that reads one JSON value. value is the JSON and where it stands."""
     if is_list(kind):

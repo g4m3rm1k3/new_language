@@ -3,7 +3,7 @@ import copy
 import difflib
 import re
 from dataclasses import dataclass
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
 from typing import Any, NoReturn
 
 from core.names import ACTIONS, ANSWERS, BLOCK_ACTIONS, Ref
@@ -25,7 +25,7 @@ ACTION_RULES = {
     "Int": ActionRule((1,), ("string",)),
     "Length": ActionRule((1,), ("string", "list")),
     "At": ActionRule((2,), ("list",)),
-    "Lines": ActionRule((1,), ("string",)),
+    "Split": ActionRule((2,), ("string", "listString")),
     "Add": ActionRule((1,), ("list",)),
     "Sum": ActionRule((1,), ("listInt", "listDouble")),
     "Max": ActionRule((1,), ("listInt", "listDouble")),
@@ -50,7 +50,7 @@ def check_action(ref: Ref, args: list[Node]) -> None:
     if rule.types and ref.type not in rule.types and not ("list" in rule.types and is_list(ref.type)):
         fail(f"{ref.action} does not work on {ref.type}")
     if ref.action in ANSWERS and len(args) == rule.counts[0] - 1:
-        fail(f"end {ref.action}(...) with where the answer goes, such as {ref.type}New, or print it")
+        fail(f"end {ref.action}(...) with where the answer goes, such as {answer_type(ref, {})}New, or print it")
     if len(args) not in rule.counts:
         fail(f"wrong number of values for {ref.action}")
 
@@ -66,7 +66,7 @@ def answer_type(ref: Ref, functions: Functions) -> str:
         return ref.type
     if ref.action in ("Every", "Any"):
         return "bool"
-    if ref.action == "Lines":
+    if ref.action == "Split":
         return "listString"
     if ref.action in ("Length", "Floor", "Ceiling", "Round"):
         return "int"
@@ -278,9 +278,18 @@ def uses(node: object, read: set[str], written: list[Ref]) -> None:
                 uses(item, read, written)
 
 
+def one_by_one(statements: Block) -> Iterator[Node]:
+    """The statements, with a line whose calls each name their answer taken apart."""
+    for s in statements:
+        if s[0] == "then":
+            yield from one_by_one([s[1], s[2]])
+        else:
+            yield s
+
+
 def always_sets(statements: Block, key: str) -> bool:
     """Whether every path through the statements sets the result or returns."""
-    for s in statements:
+    for s in one_by_one(statements):
         while s[0] == "bind":
             s = s[3]
         if s[0] in ("return", "fail") or s[0] == "pyset" and s[1] == key or s[0] == "change" and s[1].key == key and not s[1].field:
@@ -312,7 +321,7 @@ def always_sets(statements: Block, key: str) -> bool:
 
 def read_before_set(statements: Block, key: str) -> int | None:
     """The line that reads a variable before these statements have set it."""
-    for s in statements:
+    for s in one_by_one(statements):
         pieces: list[Block] = [[s]]
         if s[0] == "if":
             _, branches, otherwise = s
@@ -344,7 +353,7 @@ def library_read(statements: Block, name: str) -> int | None:
             return int(node[2])
         return next((line for item in node if (line := used(item)) is not None), None)
 
-    for s in statements:
+    for s in one_by_one(statements):
         line = used(s[2] if s[0] == "pyset" else s)
         if line is not None or always_sets([s], name):
             return line
@@ -353,6 +362,8 @@ def library_read(statements: Block, name: str) -> int | None:
 
 def made_by(call: Node) -> list[Ref]:
     """The variables that a call on its own line sets."""
+    if call[0] == "then":
+        return [*made_by(call[1]), *made_by(call[2])]
     while call[0] == "bind":
         call = call[3]
     if call[0] == "stmt":

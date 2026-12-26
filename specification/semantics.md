@@ -224,8 +224,11 @@ another line, everything in the parentheses goes in and the answer is the value.
 | `if(intWalletWithdraw(30)Over(50)) { }` | is tested. A bool answer is a test by itself |
 
 Calls chain: `intWalletWithdraw(30)Withdraw(20, intLeft);` runs the second on the
-answer of the first, and only the last call has a destination. In a chain, `this`
-in the last place is the variable the line starts with. A function must be defined
+answer of the first. On a line of its own any call may also end with its destination, as in
+`stringPageSplit(newLine, listStringRows)Split(" ", listStringWords);`. The next call then works on
+that variable, and the line means the same as one line for each named answer. When one fails, those
+before it are done. A last value that fits both an optional input and the answer is an error. In a chain, `this`
+in the last place is the variable the line starts with, unless an earlier call named its answer: then name the last too. A function must be defined
 above a line that chains or tests its answer.
 
 `intLeft = intWalletWithdraw(30);` is rejected as a second way to name the answer. A
@@ -233,7 +236,7 @@ line that gives its answer nowhere is an error. `this` cannot be an input and th
 destination of one call, unless both are the current item: give the item a name. The
 lambda's name exists only inside the lambda, and hides an outer one with that name.
 
-These actions give one answer: `Length At Lines Sum Max Or AtLeast AtMost Abs Sqrt Sin Cos Tan
+These actions give one answer: `Length At Split Sum Max Or AtLeast AtMost Abs Sqrt Sin Cos Tan
 Atan2 Floor Ceiling Round Where Every Any`. After a call, `Or` gives the value to use when it
 [fails](#failures), because an answer is never null. `DivMod` gives two answers, `Int` and `ToDouble` may give null, and `FromJson` needs to know what to fill, so they need
 named destinations. They may end a chain, and so may `Each`:
@@ -439,8 +442,13 @@ in one type. These rules hold:
   packages from NuGet, and .NET names in WinUI windows.
 
 `listXAt(place)` copies the item at a place, from 0. `end` is the last item. Any other place
-stops the program, as an overflow does. `stringXLines()` cuts at `\r\n`, `\n` and `\r`, and an end
-of line at the very end starts no new line.
+stops the program, as an overflow does.
+
+`stringXSplit(separator, listStringOut)` cuts text at every separator and keeps empty pieces. An
+empty separator stops the program. `newLine` cuts at `\r\n`, `\n` and `\r`, and an end of line at the
+very end starts no new line. Without a separator, `Split(, listStringOut)` or `Split()`, it gives the
+Unicode code points. An empty text gives an empty list. On a `listString` it cuts every item and
+gives one list. `newLine` has no other use.
 
 `python nl.py build folder` builds a folder with a `project.nl` that holds one line,
 `target python;`. Each `.nl` file of definitions becomes a module beside the copied files.

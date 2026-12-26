@@ -8,7 +8,7 @@ from System.Text using StringBuilder as Builder;
 // answers of every kind
 stringText = File.ReadAllText("examples/prices.txt"); printLine stringText.Trim();
 listStringLines = File.ReadAllLines("examples/prices.txt"); listStringLinesEach(printLine);
-intParts = stringText.Split(",")Length(); printLine intParts;
+intParts = File.ReadAllLines("examples/prices.txt")Length(); printLine intParts;
 boolThere = File.Exists("nothing.txt"); printLine boolThere;
 doublePower = Math.Pow(2, 3); printLine doublePower;
 netFile = FileInfo("examples/prices.txt"); intSize = netFile.Length; if(intSizeOver(10)) { printLine "over 10"; }
