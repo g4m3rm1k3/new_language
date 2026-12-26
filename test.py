@@ -7,6 +7,7 @@ PROJ = ('<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><OutputType>Exe</Output
 def sh(args, data=""):
     return subprocess.run(args, input=data, capture_output=True, text=True)
 EXPECTED = {
+    "enum else": "fallback\n",
     "explicit actions": "7\n2\n11\n",
     "destination alias": "7\n4\n",
     "tutorial": "Pocket\n62\n50\n",
@@ -29,6 +30,9 @@ FAILURES = {
     "strict result": ("intN", "intOut : >= 0", "intOut = -1;", "intOut >= 0"),
 }
 CASES = {
+ "enum else": ('enum mode { Fast, Slow } modeA = mode.Slow; '
+               'ifModeAEquals(mode.Fast) { modeAPrint(); } '
+               'else { stringS = "fallback"; stringSPrint(); }', ""),
  "explicit actions": ("""
     function priceAdd(intN,intOut) { intOut = intN + 1; }
     intUnit = 10; intUnitPrice = 5; intAmount = 2;
@@ -242,6 +246,29 @@ with tempfile.TemporaryDirectory() as d:
     both("handler", "from functools using partial; globalIntCount = 0; handler onTick() { intCountAdd(1); } "
          "pyTick = partial(onTick); pyTick(); pyTick(); intCountPrint();", "2\n")
     rejects("circle", "using a;")
+    rejects("duplicate enum branch", "enum a { One, Two } aX; ifAXEquals(a.One) {} elseIfAXEquals(a.One) {} else {}")
+    rejects("incomplete inline enum", "enum a { One, Two } aX; ifAXEquals(a.One, thisPrint());")
+    rejects("missing interface guard", "interface api { function f(intX : > 0, intY); } "
+            "model item implements api { function f(intX, intY) {} }")
+    planning = (here/"tutorial/planning.nl").read_text(encoding="utf-8")
+    extended = planning.replace("Pocket, Drill", "Pocket, Drill, Grind")
+    (d/"planning.nl").write_text(extended)
+    (d/"t.nl").write_text("using planning;")
+    for target in ("csharp", "python"):
+        report = sh([sys.executable, str(here/"compiler.py"), "--check", str(d/"t.nl"),
+                     "--target", target, "--json"])
+        issue = json.loads(report.stdout)["diagnostics"][0]
+        check("missing Grind in " + target, report.returncode == 1 and issue["code"] == "NL102"
+              and "operation.Grind" in issue["message"] and pathlib.Path(issue["file"]) == d/"planning.nl"
+              and issue["column"] == 9 and issue["length"] == len("ifOperationKindEquals"), issue)
+    x = sh([sys.executable, str(here/"namelang.py"), str(d/"t.nl")])
+    check("interpreter rejects missing Grind", x.returncode and "operation.Grind" in x.stderr, x)
+    (d/"t.nl").write_text("using math;")
+    for target, expected in (("csharp", 1), ("python", 0)):
+        report = sh([sys.executable, str(here/"compiler.py"), "--check", str(d/"t.nl"),
+                     "--target", target, "--json"])
+        check("explicit target " + target, report.returncode == expected and
+              json.loads(report.stdout)["ok"] == (expected == 0), report)
     (d/"extras.nl").write_text("function priceAdd(intN,intOut) { intOut = intN + 1; }")
     collision = "using extras;\nintUnitPrice = 5;\n  intUnitPriceAdd(1);"
     rejects("ambiguous imported suffix", collision)
@@ -285,4 +312,27 @@ with tempfile.TemporaryDirectory() as d:
     b = sh(["dotnet", "build", str(d/"t.csproj"), "-o", str(d/"out"), "--nologo"])
     x = sh(["dotnet", str(d/"out"/"t.dll")])
     check("module in C#", x.stdout == "[12, 20]\n", (b.stdout[-800:], x))
+    library = compile_source(planning, "csharp", library=True)
+    check("WinUI generated source current", library == (here/"tutorial/JobPlanner/Planning.g.cs").read_text(encoding="utf-8"))
+    (d/"Planning.g.cs").write_text(library, encoding="utf-8")
+    (d/"Program.cs").write_text("""
+using System;
+foreach (M_timing plan in new M_timing[] { new M_single(), new M_fixture() })
+{
+    foreach (int count in new[] { -10, 0, 1001 })
+    {
+        try { plan.Minutes(M_operation.Pocket, count); return 1; }
+        catch (ArgumentException e) when (e.Message.Contains("intParts")) { }
+    }
+    try { plan.Minutes((M_operation)999, 8); return 2; }
+    catch (ArgumentOutOfRangeException) { }
+    foreach (int count in new[] { 1, 4, 8, 1000 })
+        Console.WriteLine(plan.Minutes(M_operation.Pocket, count));
+}
+return 0;
+""")
+    b = sh(["dotnet", "build", str(d/"t.csproj"), "-o", str(d/"out"), "--nologo"])
+    x = sh(["dotnet", str(d/"out"/"t.dll")]) if not b.returncode else b
+    check("direct C# timing contracts", not x.returncode and
+          x.stdout.splitlines() == ["13","34","62","7006","22","34","50","4018"], x)
 sys.exit(1 if failed else 0)

@@ -11,18 +11,34 @@ internal static class NameLangApi
     {
         checked
         {
+            if (!Enum.IsDefined(typeof(M_operation), operationKind)) throw new ArgumentOutOfRangeException(nameof(operationKind));
+            if (intParts <= 0)
+            {
+                throw new ArgumentException("line 12: contract failed: intParts > 0");
+            }
+            if (intParts > 1000)
+            {
+                throw new ArgumentException("line 12: contract failed: intParts <= 1000");
+            }
             int intResult = 0;
             int intCycle = 0;
-            intCycle = 4;
-            if (operationKind == M_operation.Pocket)
+            if (operationKind == M_operation.Profile)
+            {
+                intCycle = 4;
+            }
+            else if (operationKind == M_operation.Pocket)
             {
                 intCycle = 7;
             }
-            if (operationKind == M_operation.Drill)
+            else if (operationKind == M_operation.Drill)
             {
                 intCycle = 2;
             }
             intResult = (singleSelf.f_intSetup + (intCycle * intParts));
+            if (intResult <= 0)
+            {
+                throw new ArgumentException("line 12: contract failed: intResult > 0");
+            }
             return intResult;
         }
     }
@@ -30,18 +46,34 @@ internal static class NameLangApi
     {
         checked
         {
+            if (!Enum.IsDefined(typeof(M_operation), operationKind)) throw new ArgumentOutOfRangeException(nameof(operationKind));
+            if (intParts <= 0)
+            {
+                throw new ArgumentException("line 25: contract failed: intParts > 0");
+            }
+            if (intParts > 1000)
+            {
+                throw new ArgumentException("line 25: contract failed: intParts <= 1000");
+            }
             int intResult = 0;
             int intCycle = 0;
-            intCycle = 2;
-            if (operationKind == M_operation.Pocket)
+            if (operationKind == M_operation.Profile)
+            {
+                intCycle = 2;
+            }
+            else if (operationKind == M_operation.Pocket)
             {
                 intCycle = 4;
             }
-            if (operationKind == M_operation.Drill)
+            else if (operationKind == M_operation.Drill)
             {
                 intCycle = 1;
             }
             intResult = (fixtureSelf.f_intSetup + (intCycle * intParts));
+            if (intResult <= 0)
+            {
+                throw new ArgumentException("line 25: contract failed: intResult > 0");
+            }
             return intResult;
         }
     }
@@ -49,19 +81,20 @@ internal static class NameLangApi
     {
         checked
         {
+            if (!Enum.IsDefined(typeof(M_operation), operationKind)) throw new ArgumentOutOfRangeException(nameof(operationKind));
             if (intParts <= 0)
             {
-                throw new ArgumentException("line 32: contract failed: intParts > 0");
+                throw new ArgumentException("line 34: contract failed: intParts > 0");
             }
             if (intParts > 1000)
             {
-                throw new ArgumentException("line 32: contract failed: intParts <= 1000");
+                throw new ArgumentException("line 34: contract failed: intParts <= 1000");
             }
             int intResult = 0;
             intResult = timingPlan.Minutes(operationKind, intParts);
             if (intResult <= 0)
             {
-                throw new ArgumentException("line 32: contract failed: intResult > 0");
+                throw new ArgumentException("line 34: contract failed: intResult > 0");
             }
             return intResult;
         }

@@ -30,24 +30,26 @@ TOKEN = re.compile(r"""
 
 
 class LangError(Exception):
-    def __init__(self, message, *, code="NL100", token=None):
+    def __init__(self, message, *, code="NL100", token=None, file=None):
         super().__init__(message)
         self.code = code
         self.token = token
+        self.file = file or getattr(token, "file", None)
 
     def diagnostic(self, path):
         match = re.search(r"line (\d+):", str(self))
-        return {"file": str(path), "code": self.code, "message": str(self),
-                "line": int(match[1]) if match else None,
+        return {"file": str(self.file or path), "code": self.code, "message": str(self),
+                "line": int(self.token) if self.token is not None else int(match[1]) if match else None,
                 "column": getattr(self.token, "column", None),
                 "length": getattr(self.token, "length", None)}
 
 
 class SourceLine(int):
     """A one-based line number retaining the original token's location."""
-    def __new__(cls, line, column, length):
+    def __new__(cls, line, column, length, file=None):
         value = super().__new__(cls, line)
         value.column, value.length = column, length
+        value.file = file
         return value
 
 
@@ -68,7 +70,7 @@ class Check:
         return f"line {param.line}: contract failed: {param.key} {self.op} {self.bound}"
 
 
-def tokenize(src):
+def tokenize(src, file=None):
     tokens, line, start = [], 1, 0
     for m in TOKEN.finditer(src):
         kind, text = m.lastgroup, m.group()
@@ -76,9 +78,10 @@ def tokenize(src):
             line += 1
             start = m.end()
         elif kind == "bad":
-            raise LangError(f"line {line}: unexpected character {text!r}")
+            raise LangError(f"line {line}: unexpected character {text!r}",
+                            token=SourceLine(line, m.start() - start + 1, len(text), file))
         elif kind != "skip":
-            tokens.append((kind, text, SourceLine(line, m.start() - start + 1, len(text))))
+            tokens.append((kind, text, SourceLine(line, m.start() - start + 1, len(text), file)))
     tokens.append(("eof", "", line))
     return tokens
 
@@ -258,7 +261,7 @@ class Parser:
     def expect(self, text):
         kind, got, line = self.next()
         if got != text:
-            raise LangError(f"line {line}: expected '{text}' but found '{got or 'end of file'}'")
+            raise LangError(f"line {line}: expected '{text}' but found '{got or 'end of file'}'", token=line)
 
     def program(self):
         out = []
@@ -320,12 +323,12 @@ class Parser:
         """Bring models and functions in from another .nl file."""
         if source in self.loading:
             raise LangError(f"line {line}: {' -> '.join((*self.loading, source))} is a circle")
-        other = Parser(tokenize(path.read_text(encoding="utf-8")), self.folder,
-                       (*self.loading, source))
         try:
+            other = Parser(tokenize(path.read_text(encoding="utf-8"), path), self.folder,
+                           (*self.loading, source))
             statements = other.program()
         except LangError as e:
-            raise LangError(f"{path.name}: {e}", code=e.code, token=e.token) from e
+            raise LangError(f"{path.name}: {e}", code=e.code, token=e.token, file=e.file or path) from e
         if statements or other.globals or other.targets:
             raise LangError(f"{path.name}: a module may only hold imports and definitions")
 
@@ -506,7 +509,7 @@ class Parser:
                 actual = self.functions.get(f"{name}.{method}")
                 if not actual or not matching_signature(required, actual[0][1:]):
                     raise LangError(f"line {line}: {name} must implement {fields.implements}.{method} "
-                                    "with matching parameter types and requirements")
+                                    "with matching parameter types and requirements", code="NL104", token=line)
             api.implementations.add(name)
 
     def parameter_value(self, earlier, allow_string=False):
@@ -803,7 +806,32 @@ class Parser:
             style = one_line
             following = self.peek()
             if word == "else" or not (following == "else" or following.startswith("elseIf")):
+                self.check_enum_cases(branches, otherwise)
                 return ("if", branches, otherwise)
+
+    @staticmethod
+    def check_enum_cases(branches, otherwise):
+        """Only literal comparisons prove coverage. An explicit else covers the rest."""
+        groups = {}
+        for ref, args, _ in branches:
+            if not isinstance(ref.fields, EnumDef) or ref.action != "Equals" or args[0][0] != "enum":
+                continue
+            value = args[0][1]
+            if value.type != ref.type:
+                raise LangError(f"line {ref.line}: expected a {ref.type} member", token=ref.line)
+            key = (ref.owner, ref.glob, ref.path)
+            _, seen = groups.setdefault(key, (ref, set()))
+            if value.name in seen:
+                raise LangError(f"line {ref.line}: duplicate case {ref.type}.{value.name}",
+                                code="NL103", token=ref.line)
+            seen.add(value.name)
+        if otherwise is None:
+            for ref, seen in groups.values():
+                missing = [f"{ref.type}.{m}" for m in ref.fields.members if m not in seen]
+                if missing:
+                    raise LangError(f"line {ref.line}: incomplete enum cases for {ref.path}: "
+                                    f"add {', '.join(missing)} or an explicit else",
+                                    code="NL102", token=ref.line)
 
     def braces(self, line):
         self.expect("{")
@@ -947,7 +975,7 @@ class Parser:
             definition = self.models.get(enum)
             if isinstance(definition, EnumDef):
                 if member not in definition.members:
-                    raise LangError(f"line {line}: unknown member '{text}' of enum {enum}")
+                    raise LangError(f"line {line}: unknown member '{text}' of enum {enum}", token=line)
                 return ("enum", EnumValue(enum, member))
             node = self.external(text, line)
             if node:

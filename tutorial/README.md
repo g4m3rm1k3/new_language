@@ -18,12 +18,13 @@ python namelang.py tutorial/example.nl
 dotnet run --project tutorial/JobPlanner
 ```
 
-If `python` opens the Microsoft Store on this machine, use the bundled interpreter
-for the first command. The project detects this location automatically.
+If Python is outside your PATH, set its location for the current PowerShell
+session. Replace the example path with your Python executable.
 
 ```powershell
-$python = "$HOME\.cache\codex-runtimes\codex-primary-runtime\dependencies\python\python.exe"
-& $python namelang.py tutorial/example.nl
+$env:NameLangPython = "C:\path\to\python.exe"
+& $env:NameLangPython namelang.py tutorial/example.nl
+dotnet run --project tutorial/JobPlanner
 ```
 
 The console prints `Pocket`, `62`, `50`. The app starts with **Pocket** and
@@ -61,16 +62,27 @@ Try changing `Pocket` to `Drill` in the example. The totals for eight parts
 become 22 and 26. Try `operation.Bore` to see a diagnostic for a missing
 member. Restore `Pocket` before running the regression suite.
 
+Now add `Grind` to the **declaration** in `planning.nl`. Run
+`python compiler.py --check tutorial/planning.nl --target csharp --json`.
+Expect `NL102` naming `operation.Grind`. Each model uses one exhaustive
+`if` / `elseIf` chain. Add a case for Grind to the single setup and check again.
+The checker now points to the fixture. Add its own case there too. The picker
+will include Grind after rebuilding. Restore the original three operations
+and both chains before continuing.
+
+An explicit `else` permits a shared fallback for every remaining member, including
+future ones. This planner deliberately requires a decision for each new operation.
+
 ## 3. Describe what every plan must do
 
 ```nl
 interface timing {
-    function minutes(operationKind, intParts, intResult);
+    function minutes(operationKind, intParts : > 0 <= 1000, intResult : > 0);
 }
 ```
 
 The semicolon ends a signature. A timing plan must accept an operation and a
-part count and produce an integer. The last parameter is the destination.
+part count from 1 to 1000 and produce a positive integer. The last parameter is the destination.
 The object providing the method is implicit. No setup formula belongs here.
 
 ## 4. Supply a strategy
@@ -82,7 +94,7 @@ Here is a third model you can insert **above** `function estimate`.
 model prototype implements timing {
     intSetup = 1;
 
-    function minutes(operationKind, intParts, intResult) {
+    function minutes(operationKind, intParts : > 0 <= 1000, intResult : > 0) {
         intResult = prototypeSelf.intSetup + 9 * intParts;
     }
 }
@@ -97,7 +109,8 @@ intTimePrint();       // 73
 ```
 
 The existing estimator accepts the third plan unchanged. Change its method
-result to `stringResult` to see a signature mismatch. Undo those edits when done.
+by removing the upper count bound to see a signature mismatch (`NL104`).
+Undo those edits when done.
 The window deliberately compares the two original plans. A third visual row
 would also need a corresponding control and a call in the window.
 
@@ -113,6 +126,10 @@ In `intPartsEstimate(operationKind, fixtureBatch, intTime)`, the receiver
 supplies the count. The checker verifies that `fixtureBatch` implements
 `timing`. The concrete object selects the `minutes` method at runtime.
 The destination receives a value only after the result passes its check.
+The declaration `minutes` becomes `.Minutes` at the call site. The compiler
+checks each implementation against the interface contract. Calling
+`new M_single().Minutes(M_operation.Pocket, -10)` directly from C# also
+throws an argument exception, even though it skips `estimate`.
 
 ## 6. Follow the same call into WinUI
 
@@ -144,12 +161,14 @@ to 47 minutes. Restore 18 and rebuild before running the tests.
 
 ```powershell
 python compiler.py --check tutorial/example.nl --json
+python compiler.py --check tutorial/planning.nl --target csharp --json
 python compiler.py --library tutorial/planning.nl tutorial/JobPlanner/Planning.g.cs
 python test.py
 ```
 
-The first command checks both targets without writing output. The second
-shows the generation step normally run by MSBuild. The suite also needs a
+The first command checks both declared targets. The second checks the C# target
+for the definitions module. Both run without writing output. The third shows
+the generation step normally run by MSBuild. The suite also needs a
 .NET 8 runtime and targeting pack. It compares the interpreter and generated
 programs against expected results. The window itself is a separate manual check.
 

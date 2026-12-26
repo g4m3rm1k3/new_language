@@ -2,17 +2,18 @@
 enum operation { Profile, Pocket, Drill }
 
 interface timing {
-    function minutes(operationKind, intParts, intResult);
+    function minutes(operationKind, intParts : > 0 <= 1000, intResult : > 0);
 }
 
 // One setup for the job, then a full cycle for each part.
 model single implements timing {
     intSetup = 6;
 
-    function minutes(operationKind, intParts, intResult) {
-        intCycle = 4;
-        ifOperationKindEquals(operation.Pocket) { intCycle = 7; }
-        ifOperationKindEquals(operation.Drill) { intCycle = 2; }
+    function minutes(operationKind, intParts : > 0 <= 1000, intResult : > 0) {
+        intCycle;
+        ifOperationKindEquals(operation.Profile) { intCycle = 4; }
+        elseIfOperationKindEquals(operation.Pocket) { intCycle = 7; }
+        elseIfOperationKindEquals(operation.Drill) { intCycle = 2; }
         intResult = singleSelf.intSetup + intCycle * intParts;
     }
 }
@@ -21,10 +22,11 @@ model single implements timing {
 model fixture implements timing {
     intSetup = 18;
 
-    function minutes(operationKind, intParts, intResult) {
-        intCycle = 2;
-        ifOperationKindEquals(operation.Pocket) { intCycle = 4; }
-        ifOperationKindEquals(operation.Drill) { intCycle = 1; }
+    function minutes(operationKind, intParts : > 0 <= 1000, intResult : > 0) {
+        intCycle;
+        ifOperationKindEquals(operation.Profile) { intCycle = 2; }
+        elseIfOperationKindEquals(operation.Pocket) { intCycle = 4; }
+        elseIfOperationKindEquals(operation.Drill) { intCycle = 1; }
         intResult = fixtureSelf.intSetup + intCycle * intParts;
     }
 }

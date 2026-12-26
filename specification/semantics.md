@@ -5,6 +5,7 @@ The grammar describes forms. These rules restrict which combinations are legal.
 The reference checker is `python compiler.py --check file.nl --json`.
 It parses and generates in memory without executing the program or writing output.
 It checks the listed targets, or Python when there is no target line.
+`--target csharp` or `--target python` overrides that selection for one check.
 
 ## 1. Lexical rules and resolution
 
@@ -120,6 +121,12 @@ interface selects the concrete model's method. A matching method name alone
 does not opt a model in. The implicit receiver is a copy called `modelSelf`,
 where `model` is the declared model name.
 
+The action spelling uppercases only the first character of a declared function
+or method name. Thus `estimate` becomes `Estimate` and `minutes` becomes
+`.Minutes`. Dotted method lookup normalizes the first character the same way.
+Each implementation enforces the matching requirements, including when called
+through the generated C# record. The C# boundary rejects undefined enum values.
+
 ## 4. Scope, control and state
 
 Assignment updates the nearest visible matching variable or creates one in
@@ -130,7 +137,15 @@ supplies its value. First `Add` starts from zero or an empty list. After a
 conditional write, use `HasValue` or `Or` before reading. A stored zero exists.
 
 Use either block or inline form throughout a conditional chain. First true
-branch wins. `HasValue` proves a path usable in the true branch. A possible
+branch wins. For each enum subject compared to a literal member with `Equals`,
+the chain must cover every declared member or end in an explicit `else`.
+Only literal cases count toward coverage. A comparison between variables
+does not itself start a coverage obligation. Independent `if` statements
+are separate chains. An isolated literal test can use `else {}` to explicitly
+ignore other members. Duplicate literal cases for the same subject fail
+even with an `else`. These rules apply before execution, including in imports.
+
+`HasValue` proves a path usable in the true branch. A possible
 null write, including replacement of a containing record, invalidates that proof.
 Loop bodies must remain safe on subsequent iterations. `untilMax` tests before
 each pass and runs at most the given count.
@@ -153,8 +168,19 @@ WinUI is a C# host using the definitions-only library output. It is outside
 the portable grammar. Rust and Angular are not implemented.
 
 The JSON check reports the first error. Exit 0 indicates success and exit 1
-indicates failure. `NL101` has a one-based line and column plus word length
-in Unicode code points. `NL100` groups other language errors. `NL001` denotes
-I/O errors. Unknown locations are null. Imports currently carry their module
-name in the message and report the entry file in the file field. Runtime
+indicates failure. Invalid command syntax is a separate usage error.
+
+| Code | Meaning |
+| --- | --- |
+| NL001 | I/O failure |
+| NL100 | General language error |
+| NL101 | Ambiguous action suffix |
+| NL102 | Missing enum cases without an explicit fallback |
+| NL103 | Repeated literal enum case |
+| NL104 | Missing or mismatched interface implementation |
+
+Token-backed diagnostics report a one-based line and column and token length
+in Unicode code points. Parser errors in imports retain their originating module.
+Some general errors still derive a line from the message and lack a span.
+Unknown locations are null. Runtime
 exceptions are separate. The checker does not build generated host code.

@@ -11,7 +11,6 @@
     <UseWinUI>true</UseWinUI>
     <Nullable>enable</Nullable>
     <ApplicationManifest>app.manifest</ApplicationManifest>
-    <NameLangPython Condition="'$(NameLangPython)' == '' and Exists('$(UserProfile)\.cache\codex-runtimes\codex-primary-runtime\dependencies\python\python.exe')">$(UserProfile)\.cache\codex-runtimes\codex-primary-runtime\dependencies\python\python.exe</NameLangPython>
     <NameLangPython Condition="'$(NameLangPython)' == ''">python</NameLangPython>
   </PropertyGroup>
   <ItemGroup>

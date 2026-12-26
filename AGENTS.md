@@ -7,7 +7,9 @@ Read [the portable semantics](specification/semantics.md) and
 - Edit source NL files for domain behavior. Keep the C# UI in XAML and code-behind.
   Regenerate `Planning.g.cs`, `Program.cs` and `*_out.py` with the compiler.
 - Run `python compiler.py --check tutorial/example.nl --json` for fast feedback.
-  Check every target a module is intended to support. An empty diagnostics list
+  For the definitions-only library, run
+  `python compiler.py --check tutorial/planning.nl --target csharp --json`.
+  An empty diagnostics list
   is a static check, not evidence that the generated app built or ran.
 - When changing semantics, update the interpreter and both targets. Add expected
   output and rejection cases to `test.py`. Run `python test.py`. Preserve tests

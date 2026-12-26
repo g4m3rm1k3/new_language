@@ -54,6 +54,11 @@ def enum_value(name, member):
     return f"{cs_type(name)}.{member}"
 
 
+def check_enum(name, kind):
+    return (f"if (!Enum.IsDefined(typeof({cs_type(kind)}), {name})) "
+            f"throw new ArgumentOutOfRangeException(nameof({name}));")
+
+
 def enum_type(name, members):
     return [f"enum {cs_type(name)} {{ {', '.join(members)} }}"]
 

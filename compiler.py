@@ -4,6 +4,7 @@ Usage: python compiler.py program.nl
 
 C# goes to Program.cs, Python goes to <name>_out.py.
 """
+import argparse
 import json
 import pathlib
 import sys
@@ -45,7 +46,7 @@ class Compiler:
             self.emit(line)
 
     def fail(self, ref, message):
-        raise LangError(f"line {ref.line}: {message}")
+        raise LangError(f"line {ref.line}: {message}", token=ref.line)
 
     def fresh(self, base):
         name, n = base, 1
@@ -437,6 +438,8 @@ class Compiler:
         signature = []
         for p in inputs:
             self.scopes[0][p.key] = self.fresh(p.key)
+            if isinstance(p.fields, EnumDef) and self.to is csharp:
+                self.emit(csharp.check_enum(p.key, p.type))
             optional = p.argument_default is not None
             raw = f"_given_{p.key}" if optional else p.key
             signature.append((raw, p.type, optional))
@@ -625,13 +628,21 @@ def main(path):
 
 if __name__ == "__main__":
     try:
-        if len(sys.argv) in (3, 4) and sys.argv[1] == "--check":
-            path = pathlib.Path(sys.argv[2])
+        if sys.argv[1:2] == ["--check"]:
+            cli = argparse.ArgumentParser(description="Check NL without creating output files.")
+            cli.add_argument("--check", type=pathlib.Path, required=True, metavar="SOURCE")
+            cli.add_argument("--target", choices=TARGETS)
+            cli.add_argument("--json", action="store_true")
+            options = cli.parse_args()
+            path = options.check
             source = path.read_text(encoding="utf-8")
-            parser = Parser(tokenize(source), path.parent)
-            parser.program()
-            for target in parser.targets or ["python"]:
-                compile_source(source, target, path.parent)
+            if options.target:
+                compile_source(source, options.target, path.parent)
+            else:
+                parser = Parser(tokenize(source), path.parent)
+                parser.program()
+                for target in parser.targets or ["python"]:
+                    compile_source(source, target, path.parent)
             print(json.dumps({"ok": True, "diagnostics": []}) if "--json" in sys.argv else "ok")
         elif len(sys.argv) == 4 and sys.argv[1] == "--library":
             path, output = map(pathlib.Path, sys.argv[2:])
