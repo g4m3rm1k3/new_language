@@ -448,6 +448,7 @@ Python and C#, and checks invalid programs and expected contract failures.
 | [core/interpreter.py](core/interpreter.py), [core/examples.py](core/examples.py) | Running programs and `example` lines |
 | [nl.py](nl.py), [winui.py](winui.py) | Window CLI, bindings, events and WinUI project generation |
 | [python_target.py](python_target.py), [csharp.py](csharp.py) | Target syntax and runtime helpers |
+| [core/helpers.py](core/helpers.py) | Keeping only the runtime helpers a program uses |
 | [test.py](test.py) | Cross-target and diagnostic tests |
 | [vscode-nl](vscode-nl/README.md) | VS Code colours, autocomplete and running programs |
 | [examples](examples) | Small runnable programs |

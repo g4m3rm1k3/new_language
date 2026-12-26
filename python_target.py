@@ -1,19 +1,17 @@
 """Writes Python. The rules are checked in compiler.py."""
 
 import inspect
+import re
 from typing import Any
+from core.helpers import only_used
 from core.values import EnumValue, Fields, is_list, KINDS, label, number_text, Record
 from core.types import Functions, Value
 
 DEFAULT = {"int": "0", "string": '""', "double": "0.0", "bool": "False"}
 null = "None"
 
-HELPERS = '''import math
-import re
-from dataclasses import dataclass, field, replace
-
-
-def i32(n):
+# Only the ones a program uses are written.
+HELPERS = '''def i32(n):
     if not -2**31 <= n < 2**31:
         raise OverflowError("int overflow")
     return n
@@ -101,7 +99,7 @@ def from_library(value, kind):
 
 
 def show_list(items):
-    return "[" + ", ".join(map(text, items)) + "]"
+    return "[" + ", ".join(text(item) for item in items) + "]"
 
 
 def indexes(count, bounds):
@@ -119,6 +117,7 @@ def indexes(count, bounds):
 '''
 
 HELPERS = HELPERS.replace("NUMBER_TEXT", inspect.getsource(number_text).strip())
+FUNCTIONS = {part[4:part.index("(")]: part.strip() + "\n\n\n" for part in re.split(r"\n+(?=def )", HELPERS)}
 
 depth, pass_line = 1, ["pass"]
 close: list[str] = []
@@ -249,8 +248,14 @@ def wrap(lines: list[str], functions: Functions, types: list[str], libs: dict[st
             imports.append(f"from {module} import {member} as {local}")
         else:
             imports.append(f"import {module} as {local}")
-    return "\n".join(["# Generated from a .nl file. Edit that instead.", HELPERS, *imports, "",
-                      *[line for t in types for line in t],
+    code = "\n".join([*[line for t in types for line in t],
                       *[line for f in functions for line in f],
                       "def main():", *(lines or ["    pass"]), "", "",
                       'if __name__ == "__main__":', "    main()", ""])
+    helpers = only_used(FUNCTIONS, code, r"(?<![\w.])NAME\(")
+    needed = [f"import {name}" for name in ("math", "re") if re.search(rf"(?<![\w.]){name}\.", helpers + code)]
+    if "@dataclass" in code:
+        used = [name for name in ("dataclass", "field", "replace") if re.search(rf"(?<![\w.]){name}\b", code)]
+        needed.append(f"from dataclasses import {', '.join(used)}")
+    top = "\n".join(["# Generated from a .nl file. Edit that instead.", *needed, *imports])
+    return top + "\n\n\n" + helpers + code

@@ -13,7 +13,7 @@ import sys
 
 import csharp
 import python_target
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from types import ModuleType
 from typing import Any, NoReturn
 from core.checks import audit, bind_arguments, bind_inputs, check_action, check_answer, check_widening, one_type
@@ -747,8 +747,9 @@ def compile_source(source: str, target: str, folder: str | pathlib.Path = ".", *
     return compile_program(parser, program, target, library=library, space=space)
 
 
-def compile_program(parser: Parser, program: Block, target: str, *, library: bool = False, space: str = "") -> str:
-    """Emit a parsed program, including any imported definitions."""
+def compile_program(parser: Parser, program: Block, target: str, *, library: bool = False, space: str = "",
+                    beside: Callable[[], str] | None = None) -> str:
+    """Emit a parsed program, including any imported definitions. beside gives code that uses the same helpers."""
     if library and (target != "csharp" or program or parser.globals):
         raise LangError("a C# library needs definitions only, without executable statements")
     to = TARGETS[target]
@@ -783,7 +784,7 @@ def compile_program(parser: Parser, program: Block, target: str, *, library: boo
             types.append(to.model(name, definition, api, library, methods))
     if target == "python":
         return to.wrap(compiler.lines, functions, types, parser.libs)
-    return to.wrap(compiler.lines, functions, types, library, space)
+    return to.wrap(compiler.lines, functions, types, library, space, beside() if beside else "")
 
 
 def is_window(source: str) -> bool:

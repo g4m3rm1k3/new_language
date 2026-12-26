@@ -1,6 +1,8 @@
 """Writes C#. The rules are checked in compiler.py."""
 
+import re
 from typing import Any
+from core.helpers import only_used
 from core.values import element, EnumValue, Fields, is_list, label
 from core.types import Functions
 
@@ -10,10 +12,8 @@ null = "null"
 USED = ("Console", "Exception", "Math", "Program", "Rt", "System")
 DEFAULT = {"int": "0", "string": '""', "double": "0.0", "bool": "false"}
 
-HELPERS = r'''
-static class Rt
-{
-    public static List<int> Indexes(int count, (int Start, int End, int Step) r)
+# One method each; only the ones a program uses are written.
+HELPERS = r'''    public static List<int> Indexes(int count, (int Start, int End, int Step) r)
     {
         var result = new List<int>();
         if (count == 0) return result;
@@ -48,9 +48,9 @@ static class Rt
         && double.IsFinite(n) ? n : null;
     // Doubles are always finite, as ints never wrap around.
     public static double Fin(double x) => double.IsFinite(x) ? x : throw new OverflowException("double overflow");
-    public static double Divide(double a, double b) =>
+    public static double DivideDouble(double a, double b) =>
         b == 0 ? throw new DivideByZeroException("cannot divide by 0") : Fin(a / b);
-    public static double Remainder(double a, double b)
+    public static double RemainderDouble(double a, double b)
     {
         if (b == 0) throw new DivideByZeroException("cannot take a remainder by 0");
         double r = a % b;
@@ -80,8 +80,9 @@ static class Rt
         return sign + digits[0] + (size > 1 ? "." + digits[1..] : "") + "e" + (point > 0 ? "+" : "-") + Math.Abs(point - 1);
     }
     public static int Length(string s) => s.EnumerateRunes().Count();
-}
 '''
+HELPER = re.compile(r"(?:    //[^\n]*\n)?    (?:public )?static [^(\n]*?(\w+)(?:<T>)?\((?:[^\n]*\n)(?:(?!    (?:public |static |//))[^\n]*\n)*")
+METHODS = {m[1]: m[0] for m in HELPER.finditer(HELPERS)}
 
 
 depth, close = 2, ["}"]
@@ -187,7 +188,7 @@ def copy(code: str, kind: str) -> str: return f"new {cs_type(kind)}({code})" if 
 def list_of(items: str, kind: str) -> str: return f"new {cs_type(kind)} {{ " + ", ".join(items) + " }"
 def math(op: str, a: str, b: str, kind: str) -> str:
     if op in ("/", "%"):
-        return f"Rt.{'Divide' if op == '/' else 'Remainder'}({a}, {b})"
+        return f"Rt.{'Divide' if op == '/' else 'Remainder'}{'Double' if kind == 'double' else ''}({a}, {b})"
     return f"Rt.Fin({a} {op} {b})" if kind == "double" else f"({a} {op} {b})"
 def widen(code: str) -> str: return f"(double)({code})"
 def truth(value: bool) -> str: return "true" if value else "false"
@@ -234,16 +235,23 @@ def string(text: str) -> str:
         for c in text) + '"'
 
 
-def wrap(lines: list[str], functions: Functions, types: list[str], library: bool = False, space: str = "") -> str:
+def wrap(lines: list[str], functions: Functions, types: list[str], library: bool = False, space: str = "",
+         beside: str = "") -> str:
+    """The whole file. beside is code in another file that uses the same helpers."""
     entry = ["public static class NameLangApi", "{"] if library else [
         "class Program", "{", "    static void Main()", "    {",
         "        checked", "        {", *["    " + line for line in lines], "        }", "    }"]
-    return "\n".join([
-        "// Generated from a .nl file. Edit that instead.",
-        "#nullable enable",
-        "using System;", "using System.Collections.Generic;",
-        "using System.Linq;", "using System.Text;", "",
+    code = "\n".join([
         *([f"namespace {space};", ""] if space else []),
         *entry,
         *[line for f in functions for line in f],
-        "}", *[line for t in types for line in t], HELPERS])
+        "}", *[line for t in types for line in t], ""])
+    helpers = only_used(METHODS, code + beside, r"\bRt\.NAME\(")
+    if helpers:
+        code += f"\nstatic class Rt\n{{\n{helpers}}}\n"
+    usings = ["using System;"]
+    if "List<" in code:
+        usings.append("using System.Collections.Generic;")
+    if re.search(r"(?<!Math)\.(Select|Sum|Max|Aggregate|SequenceEqual|Count)\(", code):
+        usings.append("using System.Linq;")
+    return "\n".join(["// Generated from a .nl file. Edit that instead.", "#nullable enable", *usings, "", code])

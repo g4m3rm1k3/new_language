@@ -1,5 +1,6 @@
 """Run each program three ways (interpreter, C#, Python). Needs the .NET SDK."""
-import json, pathlib, subprocess, sys, tempfile
+import json, pathlib, re, subprocess, sys, tempfile
+import csharp
 from compiler import compile_source
 from core.source import LangError
 here = pathlib.Path(__file__).resolve().parent
@@ -760,6 +761,30 @@ with tempfile.TemporaryDirectory() as d:
     b = sh(["dotnet", "build", str(d/"t.csproj"), "-o", str(d/"out"), "--nologo"])
     x = sh(["dotnet", str(d/"out"/"t.dll")])
     check("module in C#", x.stdout == "[12, 20]\n", (b.stdout[-800:], x))
+    # Only the helpers a program uses are written, with the ones those need.
+    for source, sharp, py in (
+            ("intA = 1; printLine intA;", [], []),
+            ("intA = 7; printLine intA / 2;", ["Divide", "Remainder"], ["i32", "divide"]),
+            ("doubleA = 7; printLine doubleA / 2;", ["Fin", "DivideDouble", "Text", "Number"],
+             ["fin", "real_divide", "number_text", "text"])):
+        cs, python = compile_source(source, "csharp"), compile_source(source, "python")
+        check("only used C# helpers: " + source,
+              [n for n in csharp.METHODS if re.search(rf"static [^(]*\b{n}\(", cs)] == sharp, cs)
+        check("only used Python helpers: " + source, re.findall(r"^def (\w+)", python, re.M) == [*py, "main"], python)
+    window = d/"half.nl"        # the window's own code shares the helpers of the domain file
+    window.write_text("""target csharp;
+using winui;
+window half {
+    numberbox intParts { stringLabel = "Parts"; intDefault = 8; }
+    bar intShown("Half", "parts");
+    onChange() { intShown = intParts / 2; }
+}
+""")
+    from winui import render
+    files = render(window)[1]
+    check("window code gets its helpers", "Rt.Divide(" in files["MainWindow.xaml.cs"]
+          and "static int Divide(" in files["Logic.g.cs"] and "ToInt" not in files["Logic.g.cs"], files["Logic.g.cs"])
+    check("no empty helper class", "Rt" not in compile_source("printLine 1;", "csharp"))
     library = compile_source(planning, "csharp", library=True)
     check("WinUI generated source current", library == (here/"tutorial/JobPlanner/Planning.g.cs").read_text(encoding="utf-8"))
     (d/"Planning.g.cs").write_text(library, encoding="utf-8")

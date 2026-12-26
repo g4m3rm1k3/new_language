@@ -342,9 +342,14 @@ def render(path: pathlib.Path) -> tuple[Any, ...]:
     path = Path(path)
     window = WindowParser(tokenize(path.read_text(encoding="utf-8"), path), path.parent)
     window.window()
-    domain = compile_program(window, [], "csharp", library=True)
-    files = {"Logic.g.cs": domain, "MainWindow.xaml": layout(window),
-             "MainWindow.xaml.cs": codebehind(window)}
+    window_code = ""
+
+    def beside() -> str:        # written once the domain is known, and it shares the domain's helpers
+        nonlocal window_code
+        window_code = codebehind(window)
+        return window_code
+    domain = compile_program(window, [], "csharp", library=True, beside=beside)
+    files = {"Logic.g.cs": domain, "MainWindow.xaml": layout(window), "MainWindow.xaml.cs": window_code}
     templates = Path(__file__).with_name("winui_templates")
     for filename in ("App.xaml", "App.xaml.cs", "app.manifest", "Window.csproj"):
         template = (templates / (filename + ".in")).read_text(encoding="utf-8")
