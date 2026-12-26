@@ -16,14 +16,14 @@ import python_target
 from collections.abc import Iterable
 from types import ModuleType
 from typing import Any, NoReturn
-from core.checks import audit, bind_arguments, check_action, check_widening
+from core.checks import audit, bind_arguments, bind_inputs, check_action, check_answer, check_widening
 from core.examples import run_example
 from core.nodes import Calculation, Joined, NUMBER_IN_TEXT
 from core.parser import Parser
 from core.source import LangError, tokenize
 from core.values import element, EnumDef, Fields, Interface, is_list, shown, KINDS, NUMBERS
 from core.types import Block, Functions, Models, Node
-from core.names import Ref, ONLY_ON
+from core.names import ANSWERS, ONLY_ON, Ref
 
 TARGETS = {"csharp": csharp, "python": python_target}
 
@@ -152,7 +152,7 @@ class Compiler:
 
     def target(self, node: Node, line: int) -> Ref:
         if node[0] != "ref" or node[1].action:
-            raise LangError(f"line {line}: expected a variable to put the answer in")
+            raise LangError(f"line {line}: end with where the answer goes: a variable, this or a lambda")
         return node[1]
 
     def expr(self, node: Node, this: Any = None) -> tuple[str, str]:
@@ -197,6 +197,15 @@ class Compiler:
             if ta != tb or ta not in ("int", "double", "string") or (ta == "string" and op != "+"):
                 raise LangError(f"cannot use {op} on {ta} and {tb}")
             return self.to.math(op, a, b, ta), ta
+        if kind == "answer":
+            _, ref, args, start = node
+            check_answer(ref, args, self.functions)
+            if start is None:
+                return self.answer(ref, args, this)
+            self.scopes.append({ref.key: self.expr(start, this)[0]})     # the call itself stands in for a name
+            code, given = self.answer(ref, args, this)
+            self.scopes.pop()
+            return code, given
         if kind == "is":
             return self.condition(node[1], node[2], this)[0], "bool"
         raise LangError(f"'{kind}' cannot be used as a value")
@@ -293,6 +302,12 @@ class Compiler:
                 self.count(s, this)
             elif s[0] == "change":
                 self.change(s, this)
+            elif s[0] == "bind":
+                _, ref, node, then = s
+                code = self.typed(node, ref.type, this)
+                name = self.scopes[-1][ref.key] = self.fresh("answer")
+                self.emit(self.to.local(name, code))
+                self.block([then], this)
             elif s[0] == "handler":
                 self.handler(s)
             elif s[0] == "pycall":
@@ -375,6 +390,10 @@ class Compiler:
             self.checked_keys = before
             return self.to.joined(ref.word, tests), proven
         if isinstance(ref, Calculation):
+            if ref.action == "True":
+                return self.expr(args[0], this)[0], []
+            if ref.action == "Near":
+                return self.to.near(*(self.typed(a, "double", this) for a in args)), []
             (left, kind), (right, other) = (self.expr(a, this) for a in args)
             self.comparable(ref, kind, other)
             if ref.action == "Equals":
@@ -521,9 +540,14 @@ class Compiler:
         self.close()
 
     def user_call(self, ref: Ref, args: list[Node], this: Any) -> None:
+        _, destination = bind_arguments(ref, self.functions[ref.action][0], args)
+        code, kind = self.user_answer(ref, args[:-1], this)
+        self.store(self.target(destination, ref.line), code, kind)
+
+    def user_answer(self, ref: Ref, args: list[Node], this: Any) -> tuple[str, str]:
         params, body = self.functions[ref.action]
         *inputs, result = params
-        nodes, destination = bind_arguments(ref, params, args)
+        nodes = bind_inputs(ref, params, args)
         codes = []
         for p, node in zip(inputs, nodes):
             if node is None:
@@ -549,7 +573,27 @@ class Compiler:
             callee = f"{codes.pop(0)}.{ref.action.split('.')[1]}"
         else:
             callee = "fn_" + ref.action.replace(".", "_")
-        self.store(self.target(destination, ref.line), f"{callee}({', '.join(codes)})", result.type)
+        return f"{callee}({', '.join(codes)})", result.type
+
+    def answer(self, ref: Ref, args: list[Node], this: Any) -> tuple[str, str]:
+        """The code and type of what a function, or an action with one answer, gives back."""
+        a = ref.action
+        if a in self.functions:
+            return self.user_answer(ref, args, this)
+        if a in ONLY_ON:
+            values = [self.read(ref), *(self.typed(n, ref.type, this) for n in args)]
+            return self.to.maths(a, values, ref.type), "int" if a in ("Floor", "Ceiling", "Round") else ref.type
+        if a == "Or":
+            name = self.place(ref)
+            if name is None or not (ref.nullable or ref.lazy):
+                self.fail(ref, "Or needs an existing nullable variable")
+            fallback, kind = self.wanted(args[0], ref.type, this)
+            if kind != ref.type:
+                self.fail(ref, f"the fallback must be a {ref.type}")
+            return f"({self.to.or_(name, fallback)})", ref.type
+        if a == "Length":
+            return self.to.length(self.read(ref), ref.type), "int"
+        return self.to.total(a, self.read(ref), element(ref.type)), element(ref.type)
 
     def validate(self, param: Ref, bounds: dict[str, Any]) -> None:
         inverse = {">": "<=", "<": ">=", "==": "!=", "!=": "==", ">=": "<", "<=": ">"}
@@ -636,30 +680,15 @@ class Compiler:
                 self.emit(self.to.local(answer, self.to.math(op, code, by, "int")))
             for out, answer in zip(outs, answers):
                 self.store(out, answer, "int")
-        elif a in ONLY_ON:
-            values = [self.read(ref), *(self.typed(n, ref.type, this) for n in args[:-1])]
-            kind = "int" if a in ("Floor", "Ceiling", "Round") else ref.type
-            self.store(self.target(args[-1], ref.line), self.to.maths(a, values, ref.type), kind)
-        elif a == "Or":
-            name = self.place(ref)
-            if name is None or not (ref.nullable or ref.lazy):
-                self.fail(ref, "Or needs an existing nullable variable")
-            fallback, kind = self.wanted(args[0], ref.type, this)
-            if kind != ref.type:
-                self.fail(ref, f"the fallback must be a {ref.type}")
-            self.store(self.target(args[1], ref.line), self.to.or_(name, fallback), ref.type)
-        elif a == "Length":
-            code = self.read(ref)
-            size = self.to.length(code, ref.type)
-            self.store(self.target(args[0], ref.line), size, "int")
+        elif a in ANSWERS:
+            code, kind = self.answer(ref, args[:-1], this)
+            self.store(self.target(args[-1], ref.line), code, kind)
         elif a == "Add":
             added = self.typed(args[0], element(ref.type), this)
             if ref.lazy:
                 self.initialize(ref)
             name = self.place(ref) or self.declare(ref)
             self.emit(self.to.append(name, added))
-        elif a in ("Sum", "Max"):
-            self.store(self.target(args[0], ref.line), self.to.total(a, self.read(ref), element(ref.type)), element(ref.type))
         else:
             self.loop(ref, args)
 
@@ -717,6 +746,8 @@ class Compiler:
             self.call(body[1], body[2], cur)
         elif body[0] == "change":
             self.change(body, cur)
+        elif body[0] == "bind":
+            self.block([body], cur)
         else:
             self.fail(ref, "For does not know what to do with that")
         self.emit(self.to.assign(f"{items}[{i}]", cur))

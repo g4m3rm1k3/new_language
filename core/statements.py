@@ -8,8 +8,8 @@ import pathlib
 import re
 from typing import Any
 
-from core.checks import uses
-from core.names import ACTIONS, BLOCK_ACTIONS, CONDITIONS, Ref
+from core.checks import answer_type, check_answer, uses
+from core.names import ACTIONS, ANSWERS, BLOCK_ACTIONS, CONDITIONS, ONLY_ON, Ref
 from core.nodes import BY_ZERO, Calculation, Example, Joined, refs_in, STEPS
 from core.source import LangError
 from core.values import checked, element, EnumDef, EnumValue, Fields, Interface, is_list, shown
@@ -42,6 +42,7 @@ class StatementParser:
         self.receiver: Ref | None = None
         self.has_return = False
         self.serial = 0
+        self.links = 0                  # numbers the hidden values between chained calls
         self.actions = list(ACTIONS)
         self.models: Models = {}             # name -> {field: (default,)}
         depth = 0
@@ -138,7 +139,7 @@ class StatementParser:
                 return ("print", ("lit", ""), line, ends)
             raise LangError(f"line {line}: print needs a value, as in print \"hello\";", token=line)
         node = self.expr()
-        if node[0] in ("setthis", "lambda", "change", "call", "end"):
+        if node[0] in ("setthis", "lambda", "change", "end"):
             raise LangError(f"line {line}: {word} shows one value", token=line)
         return ("print", node, line, ends)
 
@@ -185,6 +186,12 @@ class StatementParser:
             self.expect(";")
             return node
         args = self.args(PRINTS if ref.action in ("For", "ForUpdate") else ()) if self.peek() == "(" else None
+        if ref.action in ("For", "ForUpdate") and args and len(args) == 1 and args[0][0] == "answer":
+            args[0] = self.finish_call(args[0], "call")
+        if ref.action and args is not None and self.linked():
+            node = self.finish_call(self.chained(("answer", ref, args, None), last=True))
+            self.expect(";")
+            return node
         if not ref.action and isinstance(ref.fields, Interface):
             raise LangError(f"line {line}: interfaces are input parameters only")
         if not ref.action and isinstance(ref.fields, EnumDef) and args is not None:
@@ -193,6 +200,12 @@ class StatementParser:
         if args is None and self.peek() == "=":
             self.next()
             value = self.truth() if ref.type == "bool" and not ref.action else self.expr()
+            alone = value[2][0] if value[0] == "is" and getattr(value[1], "action", "") == "True" else value
+            if alone[0] == "answer" and not ref.action:
+                used = alone[1].action.split(".")[-1]
+                inputs = "..., " if alone[2] else ""
+                raise LangError(f"line {line}: put the name last instead of using =, as in "
+                                f"{used}({inputs}{word});", token=line)
         if ref.type == "bool" and not ref.action and args is not None:
             raise LangError(f"line {line}: set a bool with =, as in {word} = true;", token=line)
         limit, block = None, None
@@ -227,7 +240,90 @@ class StatementParser:
             raise LangError(f"line {line}: untilMax needs a block")
         if ref.field and not ref.action and args is None and value is None:
             raise LangError(f"line {line}: this line does nothing with {ref.path}")
+        if ref.action and block is None:
+            return self.finish_call(("answer", ref, args, None))
         return ("stmt", ref, args, value, limit, block)
+
+    def linked(self) -> bool:
+        """Whether another call follows directly, as in intWalletWithdraw(30)Withdraw(20)."""
+        kind, word, _ = self.t[self.i]
+        return kind == "word" and word[0].isupper() and self.peek(1) == "("
+
+    def hidden_ref(self, kind: str, line: int, word: str = "") -> Ref:
+        """A value with no name in the program, optionally with an action on it."""
+        self.links += 1
+        ref = Ref(f"{kind}Answer{'.' + word if word else ''}", line, self.actions, self.models, self.functions)
+        ref.key = ref.path = f"_chain{self.links}"
+        ref.loop_item = True            # never reported as unused
+        return ref
+
+    def chained(self, node: Node, last: bool = False) -> Node:
+        """The calls after a call: each works on the answer before it. The last may be an effect."""
+        while self.linked() and self.peek() not in CONDITIONS:
+            _, ref, args, _ = node
+            _, word, line = self.next()
+            if ref.action in self.actions and ref.action not in ACTIONS and ref.action not in self.functions:
+                raise LangError(f"line {line}: define {ref.action} above this line before chaining it", token=line)
+            check_answer(ref, args, self.functions)
+            kind = answer_type(ref, self.functions)
+            method = kind in self.models and f"{kind}.{word}" in self.functions
+            if not method and (kind in self.models or word not in self.actions
+                               or kind not in ONLY_ON.get(word, (kind,))):
+                raise LangError(f"line {line}: {'an' if kind[0] in 'aeiou' else 'a'} {kind} has no {word}", token=line)
+            if not method and word not in ACTIONS and word not in self.functions:
+                raise LangError(f"line {line}: define {word} above this line before chaining it", token=line)
+            following = self.hidden_ref(kind, line, word)
+            effect = last and word in ("DivMod", "Int", "ToDouble")
+            if word == "Or" or not effect and word not in ANSWERS and word not in self.functions and not method:
+                raise LangError(f"line {line}: {word} does not work on an answer; name the answer first", token=line)
+            node = ("answer", following, self.args(), node)
+        return node
+
+    def finish_call(self, node: Node, form: str = "stmt") -> Node:
+        """A call on its own: its last place says where the answer goes.
+        That is a variable, 'this' for the one the line starts with, or a lambda that uses it."""
+        _, ref, args, start = node
+        first = node
+        while first[3] is not None:
+            first = first[3]
+        subject = copy.copy(first[1])
+        subject.action = None
+        args = list(args)
+        gives = ref.action in ANSWERS or ref.action not in ACTIONS
+        places = range(1, len(args)) if ref.action == "DivMod" else \
+            range(len(args))[-1:] if gives or ref.action in ("Int", "ToDouble") else ()
+        for i in places:
+            if args[i] == ("this",):
+                item = self.each_items[-1].key if self.each_items else self.receiver.key if self.receiver else None
+                if subject.key != item and self.mentions_this(args[:i]) or self.mentions_this(start):
+                    raise LangError(f"line {ref.line}: 'this' would mean two things here; give the item a name, "
+                                    "as in loop(1, 3, intRow)", token=ref.line)
+                args[i] = ("ref", copy.copy(subject))
+        if args and gives and args[-1][0] == "lambda":
+            _, param, effect = args[-1]
+            if param.nullable or param.action or param.glob or param.field or param.owner:
+                raise LangError(f"line {ref.line}: the lambda's input must be a plain name", token=ref.line)
+            check_answer(ref, args[:-1], self.functions)
+            hidden = self.hidden_ref(param.type, ref.line)
+            for used in refs_in(effect):
+                if used.key == param.key and not used.glob and not used.owner:
+                    used.key = hidden.key
+                    used.path = used.key + (f".{used.field}" if used.field else "")
+            if effect[0] == "answer":
+                effect = self.finish_call(effect)
+            if effect[0] not in ("print", "change", "stmt", "bind"):
+                raise LangError(f"line {ref.line}: after => put something to run, such as "
+                                f"printLine {param.key}", token=ref.line)
+            return ("bind", hidden, ("answer", ref, args[:-1], start), effect)
+        call: Node = ("call", ref, args) if form == "call" and start is None else ("stmt", ref, args, None, None, None)
+        if start is None:
+            return call
+        value = copy.copy(ref)
+        value.action, value.type = None, answer_type(start[1], self.functions)
+        return ("bind", value, start, call)
+
+    def mentions_this(self, node: Any) -> bool:
+        return node == ("this",) or isinstance(node, (list, tuple)) and any(map(self.mentions_this, node))
 
     def hidden_item(self, kind: str, line: int) -> Ref:
         item = Ref(f"{kind}Item", line, (), self.models)
@@ -323,6 +419,8 @@ class StatementParser:
                 name == "this" or not self.ref(name, line).action):
             return self.test_steps(word, name, line)
         ref = self.ref(name, line)
+        if ref.action and ref.action not in CONDITIONS and self.peek() == "(":
+            return self.answer_test(word, ref, line)
         if ref.type == "bool" and not ref.action and self.peek() != "(":
             return ref, []              # a bool is a test by itself
         if ref.action not in CONDITIONS:
@@ -332,6 +430,29 @@ class StatementParser:
         if ref.type == "bool" and ref.action == "Equals" and args[:1] == [("lit", True)]:
             raise LangError(f"line {line}: a bool is already a test, so write {word[:-6].rstrip('.')}", token=line)
         return ref, args
+
+    def answer_test(self, word: str, ref: Ref, line: int) -> tuple[Calculation, list[Node]]:
+        """ifIntWalletWithdraw(30)Over(50): a test on an answer. A bool answer is a test by itself."""
+        node = self.chained(("answer", ref, self.args(), None))
+        last = node[1]
+        if last.action in self.actions and last.action not in ACTIONS and last.action not in self.functions:
+            raise LangError(f"line {line}: define {last.action} above this line before testing its answer", token=line)
+        if last.action not in ANSWERS and last.action not in self.functions:
+            raise LangError(f"line {line}: '{word}' needs to end in Over, Under, Equals or HasValue", token=line)
+        kind = answer_type(last, self.functions)
+        if not self.linked():
+            if kind != "bool":
+                raise LangError(f"line {line}: follow the answer with a test, as in {word}(...)Equals(...)", token=line)
+            return Calculation("True", line), [node]
+        _, action, at = self.next()
+        args = self.args()
+        if action not in ("Equals", "Over", "Under", "Near"):
+            raise LangError(f"line {at}: an answer always has a value, so test it with Equals, Over or Under", token=at)
+        if len(args) != CONDITIONS[action]:
+            raise LangError(f"line {at}: wrong number of values for {action}", token=at)
+        if action == "Equals" and args == [("lit", True)]:
+            raise LangError(f"line {at}: a bool is already a test, so leave out Equals(true)", token=at)
+        return Calculation(action, line), [node, *args]
 
     def test_steps(self, word: str, name: str, line: int) -> tuple[Calculation, list[Node]]:
         """ifIntA(+2, *3, %5)Equals(0): the variable itself does not change."""
@@ -393,7 +514,7 @@ class StatementParser:
                     if self.peek() != "{":
                         raise LangError(f"line {line}: tests joined with '{ref.word}' need a {{ }} block", token=line)
                 if isinstance(ref, Calculation) and self.peek() != "{":
-                    raise LangError(f"line {line}: a test with steps needs a {{ }} block", token=line)
+                    raise LangError(f"line {line}: a test on a calculation or an answer needs a {{ }} block", token=line)
                 if one_line:
                     subject = copy.copy(ref)
                     subject.action = None
@@ -479,6 +600,8 @@ class StatementParser:
                 return ("ref", subject)
             return tuple(swap(x) for x in n)
 
+        if node[0] == "answer":
+            node = self.finish_call(node)
         if node[0] == "setthis":
             value = swap(node[1])
             if subject is None:
@@ -486,10 +609,8 @@ class StatementParser:
                                 "conditions test different things")
             return ("stmt", subject, None, value, None, None)
         node = swap(node)
-        if node[0] in ("return", "change", "print"):
+        if node[0] in ("return", "change", "print", "stmt", "bind"):
             return node
-        if node[0] == "call":
-            return ("stmt", node[1], node[2], None, None, None)
         raise LangError(f"line {line}: run printLine this, a call, or this = ...")
 
     def ref(self, word: str, line: int) -> Ref:
@@ -553,7 +674,7 @@ class StatementParser:
         left = self.sum()
         if self.peek() in ("=", "=>"):
             op = self.next()[1]
-            right = self.expr()
+            right = self.print_statement() if op == "=>" and self.peek() in PRINTS else self.expr()
             if op == "=":
                 if left != ("this",):
                     raise LangError("inside (), only 'this' can be assigned with '='")
@@ -620,6 +741,6 @@ class StatementParser:
                 return self.changed(ref, text)
             args = self.args() if self.peek() == "(" else None
             if ref.action and args is not None:
-                return ("call", ref, args)
+                return self.chained(("answer", ref, args, None))
             return ("ref", ref)
         raise LangError(f"line {line}: unexpected '{text or 'end of file'}'")

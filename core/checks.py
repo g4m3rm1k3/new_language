@@ -6,10 +6,10 @@ from dataclasses import dataclass
 from collections.abc import Iterable
 from typing import Any, NoReturn
 
-from core.names import BLOCK_ACTIONS, Ref
+from core.names import ANSWERS, BLOCK_ACTIONS, Ref
 from core.nodes import refs_in
 from core.source import LangError
-from core.values import checked, EnumDef, Fields, is_list, own
+from core.values import checked, element, EnumDef, Fields, is_list, own
 from core.types import Block, Functions, Node
 
 
@@ -49,6 +49,31 @@ def check_action(ref: Ref, args: list[Node]) -> None:
         fail(f"{ref.action} does not work on {ref.type}")
     if len(args) not in rule.counts:
         fail(f"wrong number of values for {ref.action}")
+
+
+def answer_type(ref: Ref, functions: Functions) -> str:
+    """The type of the one answer an action or function gives back."""
+    if ref.action in functions:
+        return functions[ref.action][0][-1].type
+    if ref.action not in ANSWERS:
+        raise LangError(f"line {ref.line}: {ref.action} does not give back one answer, so it needs its own line",
+                        token=ref.line)
+    if ref.action in ("Length", "Floor", "Ceiling", "Round"):
+        return "int"
+    return element(ref.type) if is_list(ref.type) else ref.type
+
+
+def check_answer(ref: Ref, args: list[Node], functions: Functions) -> None:
+    """A call used as a value: everything in its parentheses goes in."""
+    answer_type(ref, functions)
+    if ref.action in functions:
+        bind_inputs(ref, functions[ref.action][0], args)
+        return
+    count = ACTION_RULES[ref.action].counts[0] - 1
+    if len(args) != count:
+        raise LangError(f"line {ref.line}: {ref.action} takes {count or 'no'} value{'s' * (count != 1)} here, because "
+                        "its answer is used directly", token=ref.line)
+    check_action(ref, [*args, ("this",)])
 
 
 def destinations(ref: Ref, args: list[Node]) -> list[Ref]:
@@ -118,6 +143,8 @@ def uses(node: object, read: set[str], written: list[Ref]) -> None:
 def always_sets(statements: Block, key: str) -> bool:
     """Whether every path through the statements sets the result or returns."""
     for s in statements:
+        while s[0] == "bind":
+            s = s[3]
         if s[0] == "return" or s[0] == "change" and s[1].key == key and not s[1].field:
             return True
         if s[0] == "stmt":
@@ -181,6 +208,19 @@ def matching_signature(required: list[Ref], actual: list[Ref]) -> bool:
     return list(map(shape, required)) == list(map(shape, actual))
 
 
+def bind_inputs(ref: Ref, params: list[Ref], args: list[Node]) -> list[Any]:
+    """One expression per input, for a call whose answer is used directly."""
+    receiver, *inputs, _ = params
+    minimum, maximum = sum(p.argument_default is None for p in inputs), len(inputs)
+    if ref.type != receiver.type or not minimum <= len(args) <= maximum:
+        count = str(maximum) if minimum == maximum else f"{minimum} to {maximum}"
+        raise LangError(f"line {ref.line}: {ref.action} works on {receiver.type} and takes {count} "
+                        f"value{'s' * (count != '1')} here, because its answer is used directly", token=ref.line)
+    subject = copy.copy(ref)
+    subject.action = None
+    return [("ref", subject), *args, *[None] * (maximum - len(args))]
+
+
 def bind_arguments(ref: Ref, params: list[Ref], args: list[Node]) -> tuple[list[Any], Node]:
     """Normalize a call to one expression per input, keeping the output last."""
     receiver, *inputs, _ = params
@@ -189,9 +229,6 @@ def bind_arguments(ref: Ref, params: list[Ref], args: list[Node]) -> tuple[list[
     if ref.type != receiver.type or not minimum <= len(args) <= maximum:
         count = str(maximum) if minimum == maximum else f"{minimum} to {maximum}"
         raise LangError(f"line {ref.line}: {ref.action} works on {receiver.type} "
-                        f"and takes {count} values including the result")
-    subject = copy.copy(ref)
-    subject.action = None
-    nodes: list[Any] = [("ref", subject), *args[:-1]]
-    nodes.extend([None] * (maximum - len(args)))
-    return nodes, args[-1]
+                        f"and takes {count} value{'s' * (count != '1')} including the result; "
+                        "end with where the answer goes, or print it")
+    return bind_inputs(ref, params, args[:-1]), args[-1]

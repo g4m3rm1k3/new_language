@@ -15,7 +15,8 @@ BY_ZERO = {"/": "cannot divide by 0", "%": "cannot take a remainder by 0"}
 
 @dataclass(frozen=True)
 class Calculation:
-    """The test in ifIntA(+1, %3)Equals(0): both values are in the arguments."""
+    """The test in ifIntA(+1, %3)Equals(0): both values are in the arguments.
+    The action True tests a function's bool answer, as in ifIntAIsLarge()."""
     action: str
     line: int
 

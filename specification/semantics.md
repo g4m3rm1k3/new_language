@@ -68,8 +68,8 @@ calls the user function on the unit. Import aliases can avoid a collision.
 | `=`, `=>` | Statement assignment, item update or lambda syntax only |
 
 Comparisons in signatures are independent constraints on the same parameter.
-They do not produce general boolean expressions. An action invocation is a
-statement or an allowed effect argument. Calls cannot nest as ordinary values.
+They do not produce general boolean expressions. A call to
+a function, or to an action with one answer, may be used as a value (section 3).
 
 `a / b` is a whole number, rounded down: `7 / 2` is 3 and `-7 / 2` is -4.
 `a % b` is the remainder. A nonzero remainder takes the sign of `b`, so
@@ -133,7 +133,8 @@ There are no lookup tables or dates yet.
 ## 3. Calls, contracts and destination aliasing
 
 1. Resolve the signature and destination. The receiver supplies the first
-   parameter. The last argument names a writable destination. Bind intervening
+   parameter. On a line of its own, the last argument is the destination. Used as a
+   value, a call has no destination. Bind intervening
    arguments positionally. Only trailing optional inputs may be omitted.
 2. Read the receiver then supplied inputs left to right before writing the
    destination. Lists and records cross the function boundary as copies.
@@ -158,6 +159,35 @@ There are no lookup tables or dates yet.
 Consequently `intBalanceDebit(walletA.intAmount, walletA.intAmount);` reads
 the old field first. For balance 7 and amount 3 it writes 4. A receiver can
 also be its own destination. See the `destination alias` case.
+
+### Where an answer goes
+
+On its own line, the last place in a call says where the answer goes. Used inside
+another line, everything in the parentheses goes in and the answer is the value.
+
+| Write | The answer |
+| --- | --- |
+| `intWalletWithdraw(30, intLeft);` | goes into `intLeft` |
+| `intWalletWithdraw(30, this);` | goes back into `intWallet` |
+| `intWalletWithdraw(30, intX => printLine intX);` | is `intX` in the one thing the lambda runs |
+| `printLine intWalletWithdraw(30);` | is printed |
+| `intTotal = intWalletWithdraw(30) * 2;` | is used in the calculation |
+| `ifIntWalletWithdraw(30)Over(50) { }` | is tested. A bool answer is a test by itself |
+
+Calls chain: `intWalletWithdraw(30)Withdraw(20, intLeft);` runs the second on the
+answer of the first, and only the last call has a destination. In a chain, `this`
+in the last place is the variable the line starts with. A function must be defined
+above a line that chains or tests its answer.
+
+`intLeft = intWalletWithdraw(30);` is rejected as a second way to name the answer. A
+line that gives its answer nowhere is an error. `this` cannot be an input and the
+destination of one call, unless both are the current item: give the item a name. The
+lambda's name exists only inside the lambda, and hides an outer one with that name.
+
+These actions give one answer: `Length Sum Max Or AtLeast AtMost Abs Sqrt Sin Cos Tan
+Atan2 Floor Ceiling Round`. `Or` cannot follow another call, because an answer is never
+null. `DivMod` gives two answers, and `Int` and `ToDouble` may give null, so they need
+named destinations. They may end a chain. `For` with a result list needs its own line.
 
 Functions cannot read globals, interact with Python, print or read input.
 Within a function, define helpers before calling them. Direct recursion and

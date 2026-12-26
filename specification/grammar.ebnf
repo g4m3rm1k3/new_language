@@ -27,13 +27,14 @@ signed       = [ "-" ], ( integer | double ) ;
 bool         = "true" | "false" ;
 block        = "{", { statement }, "}" ;
 statement    = ref, [ "=", ( expr | test, [ joinedTests ] ) | arguments ], ";"
+             | call, ";"              (* the last argument is the destination *)
              | change, ";"
              | ref, arguments, [ "untilMax", "(", expr, ")" ], block
              | count | chain | ( "this", "=", expr | "this", stepList ), ";"
              | output, ";"
              | "return", expr, ";" ;
 count        = "loop", "(", expr, ",", expr, [ ",", typedName ], ")", block ;
-chain        = ifHead, ( branch | steps, block | joined ),
+chain        = ifHead, ( branch | steps, block | joined ),   (* a head may also start a call, as in test *)
                { elseIfHead, ( branch | steps, block | joined ) }, [ "else", ( block | inline ) ] ;
 change       = ref, ( stepList | "(", atom, { ",", step }, ")" ) ;   (* int or string reference without an action *)
 stepList     = "(", step, { ",", step }, ")" ;
@@ -41,18 +42,20 @@ steps        = stepList, ( "Equals" | "Over" | "Under" ),
                "(", expr, ")" ;
 joined       = [ arguments | steps ], [ joinedTests ], block ;
 joinedTests  = "and", test, { "and", test } | "or", test, { "or", test } ;
-test         = ( ref | "this" ), ( arguments | steps ) | ref ;   (* a ref alone must be a bool *)
+test         = ( ref | "this" ), ( arguments | steps ) | ref   (* a ref alone must be a bool *)
+             | call, [ ( "Equals" | "Over" | "Under" | "Near" ), arguments ] ;
 step         = ( "+" | "-" | "*" | "/" | "%" ), atom ;
 branch       = arguments, block | inline ;
 inline       = "(", [ expr, "," ], effect, ")", ";" ;
-effect       = ref, arguments | change | "this", "=", expr | "this", stepList | output
+effect       = call | change | "this", "=", expr | "this", stepList | output
              | "return", expr ;
 output       = "print", expr | "printLine", [ expr ] ;
+call         = ref, arguments, { capitalName, arguments } ;
 arguments    = "(", [ argument, { ",", argument }, [ "," ] ], ")" ;
-argument     = expr | "end" | typedName, "=>", expr | effect ;
+argument     = expr | "end" | typedName, "=>", ( expr | effect ) | effect ;
 expr         = product, { ( "+" | "-" ), product } ;
 product      = atom, { ( "*" | "/" | "%" ), atom } ;
-atom         = integer | double | "pi" | bool | string | ref | enumValue | "this" | "-", atom | "(", expr, ")" ;
+atom         = integer | double | "pi" | bool | string | ref | call | enumValue | "this" | "-", atom | "(", expr, ")" ;
 
 (* Lexical forms. A compound name is a single word token. *)
 ref          = [ identifier, "::" ], ( typedName | "this", capitalName ),

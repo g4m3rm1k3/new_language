@@ -8,8 +8,8 @@ import re
 from collections.abc import Callable
 from typing import Any
 
-from core.checks import bind_arguments, check_action, check_widening
-from core.names import BLOCK_ACTIONS, ONLY_ON, Ref
+from core.checks import bind_arguments, bind_inputs, check_action, check_answer, check_widening
+from core.names import ANSWERS, BLOCK_ACTIONS, ONLY_ON, Ref
 from core.nodes import BY_ZERO, Calculation, COMPARISONS, FunctionReturn, Joined, NUMBER_IN_TEXT
 from core.source import ContractError, LangError
 from core.values import checked, display, element, EnumDef, EnumValue, Fields, holds, Interface, is_list, KINDS, NUMBERS, own, Record, widened
@@ -97,7 +97,7 @@ class Interpreter:
 
     def target(self, node: Node, line: int) -> Ref:
         if node[0] != "ref":
-            raise LangError(f"line {line}: expected a variable to put the answer in")
+            raise LangError(f"line {line}: end with where the answer goes: a variable, this or a lambda")
         return node[1]
 
     def number(self, node: Node, this: Any = None) -> int:
@@ -140,6 +140,16 @@ class Interpreter:
                     raise LangError(BY_ZERO[op])
                 return checked(a % b if op == "%" else a / b if isinstance(a, float) else a // b)
             return checked(a + b if op == "+" else a - b if op == "-" else a * b)
+        if kind == "answer":
+            _, ref, args, start = node
+            check_answer(ref, args, self.functions)
+            if start is None:
+                return self.answer(ref, args, this)
+            self.scopes.append({ref.key: self.eval(start, this)})
+            try:
+                return self.answer(ref, args, this)
+            finally:
+                self.scopes.pop()
         if kind == "is":
             return self.test(node[1], node[2], this)
         raise LangError(f"'{kind}' cannot be used as a value")
@@ -207,6 +217,10 @@ class Interpreter:
                 self.count(s, this)
             elif s[0] == "change":
                 self.change(s, this)
+            elif s[0] == "bind":
+                _, ref, node, then = s
+                self.scopes[-1][ref.key] = self.fit(self.wanted(node, ref.type, this), ref.type)
+                self.run([then], this)
             elif s[0] == "handler":
                 self.make_handler(s[1], s[2])
             elif s[0] == "pycall":
@@ -282,6 +296,13 @@ class Interpreter:
             results = (self.test(r, a, this) for _, r, a in args)
             return all(results) if ref.word == "and" else any(results)
         if isinstance(ref, Calculation):
+            if ref.action == "True":
+                return self.eval(args[0], this)
+            if ref.action == "Near":
+                value, other, limit = (self.wanted(a, "double", this) for a in args)
+                if not all(isinstance(v, float) for v in (value, other, limit)):
+                    raise LangError(f"line {ref.line}: Near takes numbers")
+                return abs(value - other) <= limit
             left, right = (self.eval(a, this) for a in args)
             self.exact(ref, left, right)
             if type(left) is not type(right) and not {type(left), type(right)} == {int, float} \
@@ -380,6 +401,10 @@ class Interpreter:
         return out
 
     def user_call(self, ref: Ref, args: list[Node], this: Any) -> None:
+        _, destination = bind_arguments(ref, self.functions[ref.action][0], args)
+        self.put(self.target(destination, ref.line), self.user_answer(ref, args[:-1], this))
+
+    def user_answer(self, ref: Ref, args: list[Node], this: Any) -> Value:
         params, body = self.functions[ref.action]
         if body is None:
             method = ref.action.split(".")[1]
@@ -388,7 +413,7 @@ class Interpreter:
             ref.action = f"{ref.type}.{method}"
             params, body = self.functions[ref.action]
         *inputs, result = params
-        nodes, destination = bind_arguments(ref, params, args)
+        nodes = bind_inputs(ref, params, args)
         inner = Interpreter([], self.functions)     # sees only its parameters
         missing = set()
         for p, node in zip(inputs, nodes):
@@ -428,7 +453,24 @@ class Interpreter:
         except FunctionReturn as returned:
             inner.put(result, returned.args[0])
         validate(result)
-        self.put(self.target(destination, ref.line), inner.get(result))
+        return inner.get(result)
+
+    def answer(self, ref: Ref, args: list[Node], this: Any) -> Value:
+        """What a function, or an action with one answer, gives back."""
+        a = ref.action
+        if a in self.functions:
+            return self.user_answer(ref, args, this)
+        if a in ONLY_ON:
+            return checked(self.maths(ref, [self.wanted(n, ref.type, this) for n in args]))
+        if a == "Or":
+            value = self.get(ref, allow_null=True)
+            return self.fit(self.wanted(args[0], ref.type, this), ref.type) if value is None else value
+        items = self.get(ref)
+        if a == "Length":
+            return len(items)
+        if a == "Max" and not items:
+            raise LangError(f"line {ref.line}: Max of an empty list")
+        return max(items) if a == "Max" else widened(checked(functools.reduce(operator.add, items, 0)), element(ref.type))
 
     def maths(self, ref: Ref, args: list[Any]) -> int | float:
         """The number actions with one answer."""
@@ -485,15 +527,8 @@ class Interpreter:
                 raise LangError(BY_ZERO["/"])
             for out, answer in zip(outs, divmod(number, by)):
                 self.put(out, checked(answer))
-        elif a in ONLY_ON:
-            answer = self.maths(ref, [self.wanted(n, ref.type, this) for n in args[:-1]])
-            self.put(self.target(args[-1], line), checked(answer))
-        elif a == "Or":
-            value = self.get(ref, allow_null=True)
-            self.put(self.target(args[1], line),
-                     self.eval(args[0], this) if value is None else value)
-        elif a == "Length":
-            self.put(self.target(args[0], line), len(self.get(ref)))
+        elif a in ANSWERS:
+            self.put(self.target(args[-1], line), self.answer(ref, args[:-1], this))
         elif a == "Add":
             added = self.fit(checked(self.wanted(args[0], element(ref.type), this)), element(ref.type))
             if ref.lazy and self.get(ref, allow_null=True) is None:
@@ -501,11 +536,6 @@ class Interpreter:
             if self.find(ref.key) is None:
                 self.put(ref, [])
             self.get(ref).append(added)
-        elif a in ("Sum", "Max"):
-            items = self.get(ref)
-            if a == "Max" and not items:
-                raise LangError(f"line {line}: Max of an empty list")
-            self.put(self.target(args[0], line), checked(functools.reduce(operator.add, items, 0)) if a == "Sum" else max(items))
         else:
             self.loop(ref, args, this)
 
@@ -557,6 +587,8 @@ class Interpreter:
                 self.call(body[1], body[2], current)
             elif body[0] == "change":
                 self.change(body, current)
+            elif body[0] == "bind":
+                self.run([body], current)
             else:
                 raise LangError(f"line {line}: For does not know what to do with that")
             items[i] = current[0]

@@ -21,7 +21,17 @@ printLine intWallet;              // 100
 
 Read the call from left to right. The receiver `intWallet` supplies the first
 parameter, `30` supplies the amount, and the last argument names the destination.
-Use `intWalletWithdraw(30, intWallet);` to replace the balance.
+Use `this` there to put the answer back: `intWalletWithdraw(30, this);`.
+
+Inside another line you don't name the answer, and calls can follow each other:
+
+```nl
+printLine intWalletWithdraw(30);                    // 70
+printLine intWalletWithdraw(30)Withdraw(20);        // 50
+intWalletWithdraw(30)Withdraw(20, intLeft);         // intLeft is 50
+intWalletWithdraw(30, intX => printLine intX);      // 70, without keeping it
+ifIntWalletWithdraw(30)Over(50) { printLine "enough left"; }
+```
 
 ## Run the examples
 

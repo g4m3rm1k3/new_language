@@ -174,7 +174,7 @@
       "match": "\\b(?:list|globalList|(?:if|elseIf)List)[A-Z][a-z]*\\?\\w*"
     },
     {
-      "match": "(?<=\\))\\s*(Equals|Over|Under)(?=\\s*\\()",
+      "match": "(?<=\\))\\s*([A-Z]\\w*)(?=\\s*\\()",
       "captures": {
         "1": {
           "name": "entity.name.function.action.nl"

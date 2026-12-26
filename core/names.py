@@ -17,6 +17,9 @@ ACTIONS = ["ForUpdate", "HasValue", "Equals", "Length", "Under",
 ONLY_ON = {"DivMod": ("int",), "AtLeast": NUMBERS, "AtMost": NUMBERS, "Abs": NUMBERS, "ToDouble": ("string",),
            **dict.fromkeys(("Sqrt", "Sin", "Cos", "Tan", "Atan2", "Floor", "Ceiling", "Round", "Near"), ("double",))}
 BLOCK_ACTIONS = ("Equals", "HasValue", "Over", "Under", "Near", "Each")
+# These give back one answer, so a call to them can be used as a value.
+ANSWERS = ("Length", "Sum", "Max", "Or", "AtLeast", "AtMost", "Abs", "Sqrt", "Sin", "Cos", "Tan", "Atan2",
+           "Floor", "Ceiling", "Round")
 BUILTIN_TYPES = ("string", "int", "double", "bool")
 # comparison -> how many values it takes
 CONDITIONS = {"Equals": 1, "Over": 1, "Under": 1, "HasValue": 0, "Near": 2}
