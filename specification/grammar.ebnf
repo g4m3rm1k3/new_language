@@ -1,0 +1,59 @@
+(* NameLang portable core, draft 1. Whitespace may separate tokens.
+   The lexical productions below concatenate without intervening spaces.
+   Typed names, action names and condition heads resolve as in semantics.md. *)
+file         = [ targets ], { import }, { definition | statement } ;
+targets      = "target", target, { ",", target }, ";" ;
+target       = "csharp" | "python" ;
+import       = "using", identifier, ";"
+             | "from", identifier, "using", identifier, [ "as", identifier ], ";" ;
+definition   = enum | interface | model | function ;
+enum         = "enum", lowerName, "{", capitalName, { ",", capitalName }, [ "," ], "}" ;
+interface    = "interface", lowerName, "{", signature, ";", { signature, ";" }, "}" ;
+model        = "model", lowerName, [ "implements", lowerName ], "{",
+               { field }, { function }, "}" ;
+field        = typedName, [ "=", ( integer | string ) ], ";" ;
+function     = signature, block ;
+signature    = "function", identifier, "(", [ params ], ")" ;
+params       = param, { ",", param }, [ "," ] ;
+param        = typedName, [ requirement ], [ fallback ] ;
+requirement  = ":", comparison, { comparison } ;
+comparison   = ( "<" | "<=" | ">" | ">=" | "==" | "!=" ), ( signed | typedName ) ;
+fallback     = "???", signed | "?", signed, [ "??", signed ]
+             | "??", ( signed | string ) ;
+signed       = [ "-" ], integer ;
+block        = "{", { statement }, "}" ;
+statement    = ref, [ "=", expr | arguments ], ";"
+             | ref, arguments, [ "untilMax", "(", expr, ")" ], block
+             | chain | "this", "=", expr, ";" | "thisPrint", "(", ")", ";"
+             | "return", expr, ";" ;
+chain        = ifHead, branch, { elseIfHead, branch }, [ "else", ( block | inline ) ] ;
+branch       = arguments, block | inline ;
+inline       = "(", [ expr, "," ], effect, ")", ";" ;
+effect       = ref, arguments | "this", "=", expr | "thisPrint", "(", ")"
+             | "return", expr ;
+arguments    = "(", [ argument, { ",", argument }, [ "," ] ], ")" ;
+argument     = expr | "end" | typedName, "=>", expr | effect ;
+expr         = product, { ( "+" | "-" ), product } ;
+product      = atom, { "*", atom } ;
+atom         = integer | string | ref | enumValue | "this" | "-", atom | "(", expr, ")" ;
+
+(* Lexical forms. A compound name is a single word token. *)
+ref          = [ identifier, "::" ], ( typedName | "this", capitalName ),
+               [ ".", identifier, [ "?", capitalName ] ] ;
+typedName    = ( type | "global", capitalType ), [ "?" ], capitalName ;
+type         = "int" | "string" | "listInt" | lowerName ;
+capitalType  = "Int" | "String" | "ListInt" | upper, { lower } ;
+enumValue    = lowerName, ".", capitalName ;
+ifHead       = "if", capitalizedRef ;
+elseIfHead   = "elseIf", capitalizedRef ;
+capitalizedRef = ? ref with its first character uppercased ? ;
+identifier   = ( lower | upper | "_" ), { wordChar } ;
+capitalName  = upper, { wordChar } ;
+lowerName    = lower, { lower } ;
+lower        = ? ASCII a through z ? ;
+upper        = ? ASCII A through Z ? ;
+wordChar     = ? Unicode alphanumeric or underscore ? ;
+integer      = digit, { digit } ;
+digit        = ? decimal digit ? ;
+string       = '"', { ? any character except double quote and LF ? }, '"' ;
+comment      = "//", { ? any character except LF ? } ;

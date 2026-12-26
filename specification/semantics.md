@@ -1,0 +1,160 @@
+# NameLang portable core · draft 1
+
+Read with [the grammar](grammar.ebnf) and [conformance cases](../test.py).
+The grammar describes forms. These rules restrict which combinations are legal.
+The reference checker is `python compiler.py --check file.nl --json`.
+It parses and generates in memory without executing the program or writing output.
+It checks the listed targets, or Python when there is no target line.
+
+## 1. Lexical rules and resolution
+
+Source is UTF-8. Names are case-sensitive. Skip spaces, tabs, CR, LF and
+`//` comments outside strings. A backslash in a string is literal. Scan
+multi-character symbols before their prefixes. An attached `?` before a
+capitalized name belongs to the word. In `int?Age` it denotes nullability.
+After a requirement, `?`, `??` and `???` introduce defaults.
+
+Keywords are contextual. Declaration heads are `target using from as enum
+interface implements model function`. Control and expression words include
+`if elseIf else untilMax return this thisPrint end global`. Python additionally
+uses `handler` and the `py` prefix. Type names use lowercase ASCII letters.
+The built-in types and `this end global if else function return enum interface
+implements model` are unavailable as user type names. Avoid contextual keywords
+as identifiers. Use ASCII identifiers for cross-target source.
+
+Resolve a reference in this order.
+
+1. Recognize a condition head, remove `if` or `elseIf` and lowercase the next
+   initial. Resolve any `owner::` against enclosing lexical owners. Recognize
+   `global` before a capitalized type. Recognize a declared type, optional
+   nullable marker and nonempty capitalized variable stem.
+2. Resolve `operation.Pocket` as an enum constant when the left side is an
+   enum type. For a built-in receiver plus an exact dotted action, use the
+   entire variable stem and that action. Model methods use a dot. Resolve
+   a model member first as a declared method, then as a typed field with an
+   optional attached action.
+3. For an undelimited stem, collect every visible action that is a suffix
+   leaving at least one character. Actions comprise `ForUpdate HasValue Equals
+   Length Print Under Read Over Each For Int Add Sum Max Or` and top-level
+   function names with uppercase initials, including imported names. File-local
+   function names are collected before parsing statements. Methods are separate.
+4. When candidates compete on a non-integer, discard integer-only comparisons
+   `Over` and `Under`. Thus `listIntPricesKeepOver` can use `KeepOver`.
+   No general guessing by arity, variable existence or declaration order occurs.
+   Zero candidates means a plain variable. One means an action. More than one
+   is error `NL101` even if only one candidate would type-check.
+5. Resolve the variable key by type, nullability and stem in lexical scope.
+   Validate the selected action's type and arity. A bare name ending in a
+   recognized action cannot declare a variable. Rename it or change the import.
+
+For example, with a visible `priceAdd`, `intUnitPriceAdd` is ambiguous.
+`intUnitPrice.Add(intAmount);` adds to the price. `intUnit.PriceAdd(intAmount);`
+calls the user function on the unit. Import aliases can avoid a collision.
+
+## 2. Values and precedence
+
+| Binding strength, high to low | Behavior |
+| --- | --- |
+| Parentheses and resolved references | Group a value or select a field |
+| Unary minus | Right associative |
+| `*` | Left associative |
+| `+`, `-` | Left associative. Two strings permit only concatenation with `+` |
+| `=`, `=>` | Statement assignment, item update or lambda syntax only |
+
+Comparisons in signatures are independent constraints on the same parameter.
+They do not produce general boolean expressions. An action invocation is a
+statement or an allowed effect argument. Calls cannot nest as ordinary values.
+
+Integers are signed 32-bit. Overflow is an error. Strings have Unicode
+code-point length. Plain defaults are 0, empty text and an empty integer list.
+Only int and string allow null. Lists compare by element sequence. Models
+have value semantics and scalar int or string fields with optional nullability
+and literal defaults. A model without an interface needs at least one field.
+Enums are nominal, have distinct capitalized members, default to their first
+member and print its name. There is no implicit conversion to an integer.
+Different enum types cannot be compared even when member names match.
+
+There is no built-in bool, floating point, division, remainder, generic list,
+list of models, or nested model field. Use integer flags by convention.
+This subset is suitable for the tutorial's integer estimates. It cannot yet
+represent general continuous geometry.
+
+## 3. Calls, contracts and destination aliasing
+
+1. Resolve the signature and destination. The receiver supplies the first
+   parameter. The last argument names a writable destination. Bind intervening
+   arguments positionally. Only trailing optional inputs may be omitted.
+2. Read the receiver then supplied inputs left to right before writing the
+   destination. Lists and records cross the function boundary as copies.
+   Evaluate arithmetic operands left to right. No caller-visible changes occur
+   during a portable function body.
+3. For each input in declaration order, missing or null selects `??` or `???`.
+   Otherwise test requirements in written order against literals or already
+   resolved earlier integer inputs. A failure selects `?` or `???`.
+   Absent a matching default, fail. Defaults must have the declared type and
+   bypass that parameter's requirements. They may be sentinels.
+4. Initialize the result to its type default. Run the body in isolation.
+   `return expr` supplies the result and exits immediately. Reaching the end uses
+   the current result. A one-parameter free function containing a return has
+   an implicit integer result. The parser also permits omitted semicolons on
+   a final return before `}` or on a one-line return branch.
+5. Validate the result against the original resolved inputs, even if local
+   copies changed. A result may have a `?` default. Commit the completed value
+   once, copying lists and models. A failed call does not assign its destination.
+
+Consequently `intBalanceDebit(walletA.intAmount, walletA.intAmount);` reads
+the old field first. For balance 7 and amount 3 it writes 4. A receiver can
+also be its own destination. See the `destination alias` case.
+
+Functions cannot read globals, interact with Python, print or read input.
+Within a function, define helpers before calling them. Direct recursion and
+forward calls between function bodies are excluded. Cyclic imports fail.
+Do not create cycles through dynamic dispatch. The checker does not prove
+termination through interfaces.
+
+An interface declares method signatures. A model may explicitly implement one
+interface. Every required method must match in ordered types, comparisons and
+defaults, including the result. Bounds that reference earlier inputs use
+their spelled names. Interface types are input-only. Calling through an
+interface selects the concrete model's method. A matching method name alone
+does not opt a model in. The implicit receiver is a copy called `modelSelf`,
+where `model` is the declared model name.
+
+## 4. Scope, control and state
+
+Assignment updates the nearest visible matching variable or creates one in
+the current block. `global` declares a program-scope slot. Functions cannot
+access it. `owner::` reserves a distinct binding throughout a named loop
+iteration or function call. Each invocation starts absent. The first write
+supplies its value. First `Add` starts from zero or an empty list. After a
+conditional write, use `HasValue` or `Or` before reading. A stored zero exists.
+
+Use either block or inline form throughout a conditional chain. First true
+branch wins. `HasValue` proves a path usable in the true branch. A possible
+null write, including replacement of a containing record, invalidates that proof.
+Loop bodies must remain safe on subsequent iterations. `untilMax` tests before
+each pass and runs at most the given count.
+
+`this` in an inline branch denotes its tested subject. Within an item operation
+it denotes the innermost item. Otherwise an integer receiver supplies it in a
+function. Prefer explicit names for outer values. `Each` binds a local item.
+`ForUpdate` writes items back. `For(lambda, destination)` produces a new list.
+`For(start, stop, step)` sets persistent inclusive bounds on that list variable.
+`end` and index -1 denote the final item. A zero step fails. Reset with
+`For(0, end, 1)`. Copying list values does not copy range settings.
+
+## 5. Targets and diagnostics
+
+The interpreter, generated Python and generated C# share the portable core.
+Use local sibling modules for portable imports. Python libraries, named Python
+arguments, `pyName` objects and callback handlers are extensions for interpreted
+or Python-only programs. Handlers can see globals and top-level Python objects.
+WinUI is a C# host using the definitions-only library output. It is outside
+the portable grammar. Rust and Angular are not implemented.
+
+The JSON check reports the first error. Exit 0 indicates success and exit 1
+indicates failure. `NL101` has a one-based line and column plus word length
+in Unicode code points. `NL100` groups other language errors. `NL001` denotes
+I/O errors. Unknown locations are null. Imports currently carry their module
+name in the message and report the entry file in the file field. Runtime
+exceptions are separate. The checker does not build generated host code.

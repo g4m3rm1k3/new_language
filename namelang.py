@@ -11,7 +11,7 @@ import re
 import sys
 from dataclasses import dataclass
 
-# The longest match wins, so ForUpdate is found before shorter words.
+# Order is irrelevant. Reject competing suffixes instead of guessing.
 ACTIONS = ["ForUpdate", "HasValue", "Equals", "Length", "Print", "Under",
            "Read", "Over", "Each", "For", "Int", "Add", "Sum", "Max", "Or"]
 BLOCK_ACTIONS = ("Equals", "HasValue", "Over", "Under", "Each")
@@ -30,7 +30,25 @@ TOKEN = re.compile(r"""
 
 
 class LangError(Exception):
-    pass
+    def __init__(self, message, *, code="NL100", token=None):
+        super().__init__(message)
+        self.code = code
+        self.token = token
+
+    def diagnostic(self, path):
+        match = re.search(r"line (\d+):", str(self))
+        return {"file": str(path), "code": self.code, "message": str(self),
+                "line": int(match[1]) if match else None,
+                "column": getattr(self.token, "column", None),
+                "length": getattr(self.token, "length", None)}
+
+
+class SourceLine(int):
+    """A one-based line number retaining the original token's location."""
+    def __new__(cls, line, column, length):
+        value = super().__new__(cls, line)
+        value.column, value.length = column, length
+        return value
 
 
 class FunctionReturn(Exception):
@@ -51,15 +69,16 @@ class Check:
 
 
 def tokenize(src):
-    tokens, line = [], 1
+    tokens, line, start = [], 1, 0
     for m in TOKEN.finditer(src):
         kind, text = m.lastgroup, m.group()
         if kind == "nl":
             line += 1
+            start = m.end()
         elif kind == "bad":
             raise LangError(f"line {line}: unexpected character {text!r}")
         elif kind != "skip":
-            tokens.append((kind, text, line))
+            tokens.append((kind, text, SourceLine(line, m.start() - start + 1, len(text))))
     tokens.append(("eof", "", line))
     return tokens
 
@@ -137,10 +156,21 @@ class Ref:
             raise LangError(f"line {line}: bad type in '{word}'")
         self.type = self.type[0].lower() + self.type[1:]
         self.glob, self.nullable, self.action = bool(scope), bool(q), None
-        for a in sorted(actions, key=len, reverse=True):   # longest first
-            if rest.endswith(a) and len(rest) > len(a):
-                self.action, rest = a, rest[:-len(a)]
-                break
+        if dot and self.type in BUILTIN_TYPES and member in actions:
+            self.action = member
+            dot = ""
+        else:
+            candidates = [a for a in actions if rest.endswith(a) and len(rest) > len(a)]
+            # Over/Under require an integer. A list's KeepOver cannot mean Keep.Over.
+            if self.type != "int" and len(candidates) > 1:
+                candidates = [a for a in candidates if a not in ("Over", "Under")]
+            if len(candidates) > 1:
+                choices = " or ".join(f"{word[:-len(a)]}.{a}" for a in sorted(candidates))
+                raise LangError(f"line {line}: NL101 ambiguous name '{word}': {choices}",
+                                code="NL101", token=line)
+            if candidates:
+                self.action = candidates[0]
+                rest = rest[:-len(self.action)]
         if self.nullable and self.type == "listInt":
             raise LangError(f"line {line}: lists cannot be nullable")
         self.key = self.type + q + rest
@@ -295,7 +325,7 @@ class Parser:
         try:
             statements = other.program()
         except LangError as e:
-            raise LangError(f"{path.name}: {e}")
+            raise LangError(f"{path.name}: {e}", code=e.code, token=e.token) from e
         if statements or other.globals or other.targets:
             raise LangError(f"{path.name}: a module may only hold imports and definitions")
 

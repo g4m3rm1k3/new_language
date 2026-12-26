@@ -5,6 +5,9 @@ type, the value being used and the action. A function signature tells you which
 inputs it accepts, what happens when they are missing or invalid, and what the
 result must satisfy.
 
+**Start here** · [Build a WinUI job planner](tutorial/README.md) ·
+[Portable grammar](specification/grammar.ebnf) · [Semantics and limits](specification/semantics.md)
+
 ```nl
 function withdraw(intBalance : > 0, intAmount : > 0 <= intBalance, intResult : >= 0) {
     intResult = intBalance - intAmount;
@@ -138,6 +141,7 @@ The compiler checks signatures and argument types. Value checks run at call time
 
 | Example | What to look for |
 | --- | --- |
+| [tutorial/example.nl](tutorial/example.nl) | Enums, interfaces and the WinUI planning module |
 | [contracts.nl](contracts.nl) | Input checks, result checks and fallbacks |
 | [scopes.nl](scopes.nl) | Lazy totals and lists owned by a loop iteration or a function call |
 | [demo.nl](demo.nl) | Lists, ranges, functions and interactive input |
@@ -222,10 +226,11 @@ function calculate(listIntPrices, intResult) {
   caller. Parameters, the result and the owner's loop item are already bound.
   Use a plain type for owned values. The empty state is automatic.
 
-**Naming limitation.** The longest available action suffix wins. For example,
-adding a function named `priceAdd` can change how `intUnitPriceAdd` splits.
-Avoid overlapping action names, review imports and rerun tests after adding
-actions. Syntax highlighting cannot resolve every user-defined name.
+**Ambiguous names fail with NL101.** With a visible function named
+`priceAdd`, write `intUnitPrice.Add(intAmount);` to add to the price or
+`intUnit.PriceAdd(intAmount);` to call the function. Run
+`python compiler.py --check tutorial/example.nl --json` to check without
+writing files. See [resolution rules](specification/semantics.md).
 
 ### Actions and control flow
 
@@ -269,6 +274,28 @@ Keep reusable definitions in sibling NL files without a target or executable
 statements. Import all definitions with `using lists;` or one with
 `from lists using keepOver as keepBig;`. Python imports, `py` variables and
 event handlers require the Python target. Run only trusted code with Python imports.
+
+## Enums, interfaces and C# applications
+
+```nl
+enum operation { Profile, Pocket, Drill }
+
+interface timing {
+    function minutes(operationKind, intParts, intResult);
+}
+
+model quick implements timing {
+    intSetup = 5;
+    function minutes(operationKind, intParts, intResult) {
+        intResult = quickSelf.intSetup + intParts * 2;
+    }
+}
+```
+
+Use `operationKind = operation.Pocket;` to select a member. A parameter named
+`timingPlan` accepts models that explicitly implement `timing`. See the
+[walkthrough](tutorial/README.md) for two interchangeable implementations,
+the C# library generator and the WinUI window.
 
 ## Development
 

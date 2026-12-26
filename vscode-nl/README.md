@@ -9,7 +9,9 @@ Version 0.1.3 highlights scope owners and `::` in expressions like `intOrder::in
 
 Version 0.1.4 highlights `return` statements.
 
-From this directory, run `code --install-extension nl-syntax-0.1.4.vsix`, then reload VS Code.
+Version 0.1.5 highlights `enum`, `interface` and `implements`.
+
+From this directory, run `code --install-extension nl-syntax-0.1.5.vsix`, then reload VS Code.
 
 The action list in `syntaxes/nl.tmLanguage.json` must match `ACTIONS` in
 `namelang.py`. Update both when adding an action, then rebuild with

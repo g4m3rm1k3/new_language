@@ -144,7 +144,7 @@
     },
     {
       "name": "keyword.control.nl",
-      "match": "\\b(?:untilMax|function|return|handler|model|target|using|from|as|else)\\b"
+      "match": "\\b(?:untilMax|function|return|handler|model|enum|interface|implements|target|using|from|as|else)\\b"
     },
     {
       "name": "variable.language.this.nl",

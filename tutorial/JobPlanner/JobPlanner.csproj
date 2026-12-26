@@ -11,10 +11,20 @@
     <UseWinUI>true</UseWinUI>
     <Nullable>enable</Nullable>
     <ApplicationManifest>app.manifest</ApplicationManifest>
-    <NuGetAudit>false</NuGetAudit>
+    <NameLangPython Condition="'$(NameLangPython)' == '' and Exists('$(UserProfile)\.cache\codex-runtimes\codex-primary-runtime\dependencies\python\python.exe')">$(UserProfile)\.cache\codex-runtimes\codex-primary-runtime\dependencies\python\python.exe</NameLangPython>
+    <NameLangPython Condition="'$(NameLangPython)' == ''">python</NameLangPython>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.WindowsAppSDK" Version="2.2.0" />
     <PackageReference Include="Microsoft.Windows.SDK.BuildTools" Version="10.0.28000.2270" />
   </ItemGroup>
+  <ItemGroup>
+    <Compile Remove="Planning.g.cs" />
+    <Compile Include="Planning.g.cs" />
+  </ItemGroup>
+  <Target Name="GenerateNameLang" BeforeTargets="PrepareForBuild"
+          Inputs="../planning.nl;../../namelang.py;../../compiler.py;../../csharp.py"
+          Outputs="Planning.g.cs" Condition="'$(DesignTimeBuild)' != 'true'">
+    <Exec Command="&quot;$(NameLangPython)&quot; -B ../../compiler.py --library ../planning.nl Planning.g.cs" />
+  </Target>
 </Project>

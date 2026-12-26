@@ -2,7 +2,7 @@
   "name": "nl-syntax",
   "displayName": "NL Syntax Highlighting",
   "description": "Colours the type, name and action inside each .nl name.",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "publisher": "local",
   "private": true,
   "engines": {

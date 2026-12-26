@@ -1,5 +1,5 @@
 """Run each program three ways (interpreter, C#, Python). Needs the .NET SDK."""
-import pathlib, subprocess, sys, tempfile
+import json, pathlib, subprocess, sys, tempfile
 from compiler import compile_source
 here = pathlib.Path(__file__).resolve().parent
 PROJ = ('<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><OutputType>Exe</OutputType>'
@@ -7,6 +7,8 @@ PROJ = ('<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><OutputType>Exe</Output
 def sh(args, data=""):
     return subprocess.run(args, input=data, capture_output=True, text=True)
 EXPECTED = {
+    "explicit actions": "7\n2\n11\n",
+    "destination alias": "7\n4\n",
     "tutorial": "Pocket\n62\n50\n",
     "dispatch": "10\n20\n13\n19\n",
     "named scopes": "5\nNo matches\n20\n25\n[10, 15]\n50\n55\n[10, 15, 30]\n999\n45\n",
@@ -27,6 +29,19 @@ FAILURES = {
     "strict result": ("intN", "intOut : >= 0", "intOut = -1;", "intOut >= 0"),
 }
 CASES = {
+ "explicit actions": ("""
+    function priceAdd(intN,intOut) { intOut = intN + 1; }
+    intUnit = 10; intUnitPrice = 5; intAmount = 2;
+    intUnitPrice.Add(intAmount); intUnitPricePrint(); intAmountPrint();
+    intUnit.PriceAdd(intAmount); intAmountPrint();
+ """, ""),
+ "destination alias": ("""
+    function debit(intBalance, intAmount, intResult) { intResult = intBalance - intAmount; }
+    model wallet { intAmount; }
+    intBalance = 10; walletA(3);
+    intBalanceDebit(walletA.intAmount,intBalance); intBalancePrint();
+    intBalanceDebit(walletA.intAmount,walletA.intAmount); walletA.intAmountPrint();
+ """, ""),
  "tutorial": ((here/"tutorial/example.nl").read_text(), ""),
  "dispatch": ("""using planning;
     singleOne; fixtureBatch; intN = 1;
@@ -227,6 +242,14 @@ with tempfile.TemporaryDirectory() as d:
     both("handler", "from functools using partial; globalIntCount = 0; handler onTick() { intCountAdd(1); } "
          "pyTick = partial(onTick); pyTick(); pyTick(); intCountPrint();", "2\n")
     rejects("circle", "using a;")
+    (d/"extras.nl").write_text("function priceAdd(intN,intOut) { intOut = intN + 1; }")
+    collision = "using extras;\nintUnitPrice = 5;\n  intUnitPriceAdd(1);"
+    rejects("ambiguous imported suffix", collision)
+    (d/"t.nl").write_text(collision)
+    report = sh([sys.executable, str(here/"compiler.py"), "--check", str(d/"t.nl"), "--json"])
+    issue = json.loads(report.stdout)["diagnostics"][0]
+    check("ambiguity location", report.returncode == 1 and issue["code"] == "NL101"
+          and (issue["line"], issue["column"], issue["length"]) == (3,3,15), issue)
     rejects("unknown enum member", "enum mode { Fast } modeX = mode.Slow;")
     rejects("empty enum", "enum mode {}")
     rejects("duplicate enum member", "enum mode { Fast, Fast }")

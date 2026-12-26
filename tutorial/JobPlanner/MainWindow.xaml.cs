@@ -10,11 +10,12 @@ public sealed partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
-        AppWindow.Resize(new SizeInt32(760, 650));
+        AppWindow.Resize(new SizeInt32(760, 700));
         Operation.ItemsSource = Enum.GetNames<M_operation>();
         Operation.SelectionChanged += (_, _) => Refresh();
-        Parts.ValueChanged += (_, _) => Refresh();
-        Parts.LostFocus += (_, _) => Refresh();
+        // NumberBox updates Text after raising ValueChanged on a spin.
+        Parts.ValueChanged += (_, _) => DispatcherQueue.TryEnqueue(Refresh);
+        Parts.LostFocus += (_, _) => DispatcherQueue.TryEnqueue(Refresh);
         Reset(this, new RoutedEventArgs());
     }
 

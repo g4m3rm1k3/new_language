@@ -4,6 +4,7 @@ Usage: python compiler.py program.nl
 
 C# goes to Program.cs, Python goes to <name>_out.py.
 """
+import json
 import pathlib
 import sys
 
@@ -624,7 +625,15 @@ def main(path):
 
 if __name__ == "__main__":
     try:
-        if len(sys.argv) == 4 and sys.argv[1] == "--library":
+        if len(sys.argv) in (3, 4) and sys.argv[1] == "--check":
+            path = pathlib.Path(sys.argv[2])
+            source = path.read_text(encoding="utf-8")
+            parser = Parser(tokenize(source), path.parent)
+            parser.program()
+            for target in parser.targets or ["python"]:
+                compile_source(source, target, path.parent)
+            print(json.dumps({"ok": True, "diagnostics": []}) if "--json" in sys.argv else "ok")
+        elif len(sys.argv) == 4 and sys.argv[1] == "--library":
             path, output = map(pathlib.Path, sys.argv[2:])
             if output.suffix != ".cs":
                 raise LangError("choose a .cs file for the library output")
@@ -636,4 +645,8 @@ if __name__ == "__main__":
         else:
             sys.exit(__doc__ + "\npython compiler.py --library definitions.nl Logic.g.cs")
     except (LangError, OSError) as e:
+        if "--json" in sys.argv and sys.argv[1] == "--check":
+            error = e if isinstance(e, LangError) else LangError(str(e), code="NL001")
+            print(json.dumps({"ok": False, "diagnostics": [error.diagnostic(path)]}))
+            sys.exit(1)
         sys.exit(f"error: {e}")
