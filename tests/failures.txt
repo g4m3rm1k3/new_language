@@ -1,0 +1,42 @@
+Not enough money
+7
+contract failed: intAmount > 0
+7
+70
+second: Not enough money
+90
+lambda: Not enough money
+50
+Could not pay: Not enough money
+-1
+0
+70
+4
+-2
+8
+9
+180
+1
+1
+90
+not over
+both
+left: 3
+Rex: Cannot get younger
+Pet(Name=Tom, Age=9)
+Pet(Name=Rex, Age=3)
+Pet(Name=Rex, Age=2)
+Small
+[0, 1]
+[0]
+130
+[Not enough money: 500]
+[30, 500, 20]
+2
+2
+2
+2
+3
+5
+Not enough money, contract failed: intAmount > 0
+0

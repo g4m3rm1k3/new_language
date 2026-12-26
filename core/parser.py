@@ -5,7 +5,7 @@ import pathlib
 from typing import Any
 
 from core.checks import matching_signature
-from core.names import ACTIONS, BUILTIN_TYPES, name_pattern, Ref
+from core.names import ACTIONS, AFTER_CALL, BUILTIN_TYPES, name_pattern, Ref
 from core.nodes import Check, COMPARISONS, Example, refs_in
 from core.source import LangError, tokenize
 from core.statements import number, PRINTS, StatementParser, WORDS
@@ -116,7 +116,7 @@ class Parser(StatementParser):
         if member is None and alias is None and "." in source:
             raise LangError(f"line {line}: give {source} a short name with 'as'")
         local = alias or member or source
-        if local in self.libs or local in (*PRINTS, "and", "or") \
+        if local in self.libs or local in (*PRINTS, "and", "or", "fail") \
                 or re.match(r"(py|this)([A-Z]|$)", local) \
                 or name_pattern().match(local):
             raise LangError(f"line {line}: '{local}' cannot be used as a library name")
@@ -175,7 +175,7 @@ class Parser(StatementParser):
         renamed = None
         if alias and member:
             renamed = alias[:1].upper() + alias[1:]
-            if renamed in ACTIONS:
+            if renamed in (*ACTIONS, *AFTER_CALL):
                 raise LangError(f"line {line}: '{alias}' is already an action")
             for f in functions:
                 for ref in refs_in(other.functions[f][1]):
@@ -213,7 +213,7 @@ class Parser(StatementParser):
         _, name, _ = self.next()
         if (not re.fullmatch(r"[a-z]+", name) or name in self.models
                 or name in (*BUILTIN_TYPES, "list", "this", "self", "end", "global", "if", "else", "loop",
-                            "function", "return", "enum", "interface", "implements", "model",
+                            "function", "return", "fail", "enum", "interface", "implements", "model",
                             *PRINTS, "and", "or", *WORDS)):
             raise LangError(f"line {line}: a type name must be one new lowercase word")
         return name, line

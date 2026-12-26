@@ -14,7 +14,7 @@ Colours each part of a name separately, in `.nl` files:
 
 Tests are split the same way: `intPriceOver` is `int`, `Price`, `Over`.
 
-From this directory, run `code --install-extension nl-syntax-0.23.0.vsix`, then
+From this directory, run `code --install-extension nl-syntax-0.24.0.vsix`, then
 reload VS Code.
 
 ## Choosing names instead of typing them
@@ -34,6 +34,7 @@ keys and `Enter`. `Ctrl+Space` opens the list again.
 | `petRex.` | its fields and functions |
 | `intPrice / 2 \|` | `Round`, `Floor`, `Ceiling` and what else fits a double |
 | `listStringNamesEach(` | `printLine`, `print`, `stringName => ...`, your functions that take a string |
+| after a call that can fail | `Failed` on its own line, `Or` inside another line |
 | `intWalletWithdraw(3, Left` | `intLeft`, because the answer is an int |
 
 A new name ending in `s` offers lists first. The list only shows what fits the type and

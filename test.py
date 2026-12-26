@@ -37,6 +37,8 @@ EXPECTED = {
     "loop": "11\n12\n21\n22\n1\n2\n3\n2147483646\n2147483647\n6\n1\n3\n10\n",
     "changes": "15\n40\n80\nFizzBuzz!\n9\n6\n3\n1\n3\n7\n-5\n30\n",
     "numbers": (here/"tests/numbers.txt").read_text(),
+    "failures": (here/"tests/failures.txt").read_text(),
+    "failures example": "Could not withdraw: Not enough money\n100\n0\n70\n50\n[Not enough money]\n",
     "nested": (here/"tests/nested.txt").read_text(),
     "answers": (here/"tests/answers.txt").read_text(),
     "value if": "old timer\nadult\nchild\n-1\n4\n2.5\nBig\n[1, 2, 3]\n[1, 2]\n[0, 2]\nleft: small\n8\n",
@@ -53,6 +55,9 @@ FAILURES = {
 }
 RUNTIME = {
     "explicit sentinel": "contract failed: intBalance > 0",
+    "unhandled fail": "Not enough money",
+    "bug behind Or": "cannot divide by 0",
+    "bug behind Failed": "overflow",
     "remainder by zero": "cannot take a remainder by 0",
     "divide by zero": "cannot divide by 0",
     "sqrt of negative": "square root of a negative",
@@ -73,6 +78,11 @@ CASES = {
     if(intA(/3)Over(3)) { stringS = "half"; printLine stringS; }
  """, ""),
  "numbers": ((here/"tests/numbers.nl").read_text(), ""),
+ "failures": ((here/"tests/failures.nl").read_text(), ""),
+ "failures example": ((here/"examples/failures.nl").read_text(), ""),
+ "unhandled fail": ('function f(intA, intO) { fail "Not enough money"; } intA = 1; intAF(this); printLine intA;', ""),
+ "bug behind Or": ('function f(intA, intB : > -1, intO) { intO = intA / intB | Floor; } intA = 1; printLine intAF(0)Or(9);', ""),
+ "bug behind Failed": ('function f(intA, intB : > 0, intO) { intO = intA * intB; } intA = 2147483647; intAF(2, this)Failed() { printLine 1; } printLine intA;', ""),
  "nested": ((here/"tests/nested.nl").read_text(), ""),
  "value if": ("""
     enum size { Small, Big } function twice(intN, intOut) { return if(thisOver(2), this * 2)Else(this); }
@@ -737,6 +747,39 @@ with tempfile.TemporaryDirectory() as d:
              'function tag(sizeA, stringB ?? "x", stringOut) { if(sizeAEquals(size.Big)) { stringOut = "big" + stringB; } else { stringOut = ""; } } '
              'example tag(size.Big) = "bigx"; example tag(size.Small, "y") = ""; example name(size.Big) = 1;')
     examples("missing receiver", "function f(intA : > 0 ?? -1) { return this; } example f() = -1; example f(3) = 3;")
+    examples("fail line", 'function f(intA, intO) { if(intAOver(3)) { fail "too big"; } intO = 1; } example f(4) fails; example f(3) = 1;')
+    examples("unexpected fail", 'function f(intA, intO) { fail "too big"; } example f(4) = 1;', "was rejected: too big")
+    failing = ('function withdraw(intBalance, intAmount : > 0, intLeft) { if(intAmountOver(intBalance)) { fail "Not enough"; } intLeft = intBalance - intAmount; } '
+               "function twice(intN, intOut) { intOut = intN * 2; } function safe(intN, intM : > 0 ? 1, intOut) { intOut = intN; } "
+               "function calm(intN, intOut) { intOut = intNWithdraw(5)Or(0) + 1; } intW = 100; ")
+    for label, source, problem in [
+        ('new answer without a value', 'intWWithdraw(5, intL)Failed(stringWhy) { printLine stringWhy; } printLine intL;', 'intL has no value when this fails'),
+        ('new answer set on one path', 'intWWithdraw(5, intL)Failed() { if(intWOver(3)) { intL = 1; } } printLine intL;', 'intL has no value when this fails'),
+        ('new answer read too early', 'intWWithdraw(5, intL)Failed() { printLine intL; intL = 1; } printLine intL;', 'because the call failed'),
+        ('empty block', 'intWWithdraw(5, intW)Failed(stringWhy) { }', 'would hide the failure'),
+        ('no block', 'intWWithdraw(5, intW)Failed(stringWhy);', 'say what to do when it fails'),
+        ('reason is not text', 'intWWithdraw(5, intW)Failed(intWhy) { printLine 1; }', 'name it like stringWhy'),
+        ('reason after the block', 'intWWithdraw(5, intW)Failed(stringWhy) { printLine 1; } printLine stringWhy;', 'stringWhy does not exist here'),
+        ('Failed on what never fails', 'intWTwice(intW)Failed() { printLine 1; }', 'leave out Failed'),
+        ('Failed on a fallback', 'intWSafe(3, intW)Failed() { printLine 1; }', 'leave out Failed'),
+        ('Failed on a handled failure', 'intWCalm(intW)Failed() { printLine 1; }', 'leave out Failed'),
+        ('Failed on an action', 'listIntA(1); listIntAMax(intW)Failed() { printLine 1; }', 'leave out Failed'),
+        ('Or on what never fails', 'printLine intWTwice()Or(0);', 'leave out Or'),
+        ('Or on a calculation', 'printLine intW * 2 | Or(0);', 'leave out Or'),
+        ('Or of another type', 'printLine intWWithdraw(5)Or("a");', 'expected an int, got a string'),
+        ('Or without a place', 'intWWithdraw(5)Or(0);', 'as in Or(0, intLeft)'),
+        ('Failed after print', 'printLine intWWithdraw(5)Failed() { printLine 1; }', 'a call on its own line'),
+        ('Failed after Each', 'listIntA(1); listIntAEach(Withdraw(1), printLine)Failed() { printLine 1; }', 'a call on its own line'),
+        ('Failed in a test', 'if(intWWithdraw(5)Failed()) { printLine 1; }', 'a call on its own line'),
+        ('fail outside a function', 'fail "x";', 'only works inside a function'),
+        ('fail without a reason', 'function f(intA, intO) { fail; }', 'say why'),
+        ('fail with a number', 'function f(intA, intO) { fail 5; }', 'fail needs text'),
+        ('code after fail', 'function f(intA, intO) { fail "x"; intO = 1; }', 'never runs'),
+        ('fail on one path', 'function f(intA, intO) { if(intAOver(1)) { fail "x"; } }', 'not every path sets intO'),
+        ('function called failed', 'function failed(intA, intO) { intO = 1; }', "cannot be called 'failed'"),
+        ('type called fail', 'model fail { intA; }', 'one new lowercase word')
+    ]:
+        examples("failure: " + label, failing + source, problem)
     examples("wrong value", pay + "example pay(9, 4) = 6;", "pay(9, 4) gave 5, expected 6")
     examples("should fail", strict + "example take(3, 1) fails;", "gave 2, but should fail")
     examples("unexpected rejection", strict + "example take(3, 4) = 0;", "was rejected: intN <= intHave")

@@ -26,6 +26,7 @@ boolMember = true;
 const all = `printLine stringFriend; printLine listStringNames; printLine listIntPrices; printLine intWallet; printLine doubleLength;
 printLine sizeShirt; printLine petRex; printLine int?AgeOr(0); printLine boolMember;`;
 
+const PAY = `function pay(intHave, intAmount : > 0, intLeft) { if(intAmountOver(intHave)) { fail "no"; } intLeft = intHave - intAmount; } `;
 // [the line, the first offers, labels that must not be there]
 const PLACES = [
   ["Names|", ["listStringNames", "listStringNamesEach", "listStringNamesEach { }"], ["listStringNamesSum", "stringNames"]],
@@ -99,7 +100,20 @@ const PLACES = [
   ["function half(intPart, intOut) { intOut = 2 * Par|; }", ["intPart", "intPartWithdraw"], ["intPartHalf"]],
   ["function half(intPart, intOut) { intOut = Wall|; }", [], ["intWallet"]],
   ["function half(Parts|", ["listStringParts"]],
-  ["model cat { Name|", ["stringName"]]
+  ["model cat { Name|", ["stringName"]],
+  [PAY + "intWalletPay(1, this)|", ["Failed"], ["Or"]],
+  [PAY + "intWalletPay(1)Withdraw(1, this)F|", ["Failed"]],
+  [PAY + "function tip(intHave, intOut) { intHavePay(1, intOut); } intWalletTip(this)|", ["Failed"]],
+  [PAY + "function tip(intHave, intOut) { intOut = intHavePay(1)Or(0) + 1; } intWalletTip(this)|", []],
+  [PAY + "printLine intWalletPay(1)|;", ["Or", "Withdraw"], ["Failed"]],
+  [PAY + "printLine intWalletPay(1)Or(2)|;", ["Withdraw"], ["Failed", "Or"]],
+  [PAY + "intWalletPay(1, this)Failed(stringWhy) { printLine Why|; }", ["stringWhy"]],
+  [PAY + "intWalletPay(1, this)Failed(stringWhy) { printLine 1; } printLine Why|;", [], ["stringWhy"]],
+  ["intWalletWithdraw(1, this)|", []],
+  ["intWalletWithdraw(1)|", ["Withdraw"], ["Failed"]],
+  ["function half(intPart, intOut) { fa|", ["fail"]],
+  ["fai|", [], ["fail"]],
+  ["retu|", [], ["return"]]
 ];
 
 const read = name => { try { return fs.readFileSync(path.join(root, name + ".nl"), "utf8"); } catch { return ""; } };
@@ -158,6 +172,7 @@ const PROBLEMS = [
   ["intTotal = 5;", "intTotal", "set but never used"],
   ["intHalf = 7 / 2;\nprintLine intHalf;", "intHalf", "say how to round"],
   ["printLine \"😀\"; intA(/2);", null, "intA"],
+  [PAY + "\nintWalletA = 5;\nintWalletAPay(1, intLeft)Failed(stringWhy) { printLine stringWhy; }", null, "intLeft has no value when this fails"],
   ["intA = 5;\r\nprintLine intA | Abs;", "Abs", "as in intAAbs()"],
   ["intAge = 5;\n  if(intAgeWithin(9, 2)) { printLine 1; }", "intAgeWithin", "Within(2, 9)"],
   ["function", null, ""],

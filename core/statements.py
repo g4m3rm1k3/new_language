@@ -9,7 +9,7 @@ import re
 from typing import Any, NoReturn
 
 from core.checks import answer_type, check_answer, check_reachable, constant, type_of, uses
-from core.names import ACTIONS, ANSWERS, BLOCK_ACTIONS, CONDITIONS, ONLY_ON, Ref
+from core.names import ACTIONS, AFTER_CALL, ANSWERS, BLOCK_ACTIONS, CONDITIONS, ONLY_ON, Ref
 from core.nodes import BY_ZERO, Calculation, Example, Joined, LOW_FIRST, refs_in, STEPS
 from core.source import LangError
 from core.values import checked, display, element, EnumDef, EnumValue, Fields, Interface, is_list, shown
@@ -18,6 +18,9 @@ from core.types import Block, Functions, Models, Node, Token
 
 PRINTS = ("print", "printLine")        # printLine ends the line, print stays on it
 WORDS = {"true": True, "false": False, "pi": math.pi}
+
+
+FAILED_PLACE = "Failed goes after a call on its own line, as in intWalletWithdraw(500, intLeft)Failed(stringWhy) { ... }"
 
 
 def number(text: str) -> int | float:
@@ -55,7 +58,7 @@ class StatementParser:
             depth += (a == "{") - (a == "}")
             if a == "function" and depth == 0:
                 word = name[:1].upper() + name[1:]
-                if word in ("If", "ElseIf", "Else"):
+                if word in ("If", "ElseIf", "Else", *AFTER_CALL):
                     raise LangError(f"line {line}: a function cannot be called '{name}'", token=line)
                 if word in self.actions:
                     raise LangError(f"line {line}: '{name}' is already an action")
@@ -73,6 +76,8 @@ class StatementParser:
         before = self.t[self.i - 1][2] if self.i else 0
         kind, got, line = self.next()
         if got != text:
+            if text == ";" and got in AFTER_CALL:
+                raise LangError(f"line {line}: {FAILED_PLACE}", token=line)
             if text == ";" and before and (line > before or kind == "eof"):
                 raise LangError(f"line {before}: end this line with ;", token=before)
             raise LangError(f"line {line}: expected '{text}' but found '{got or 'end of file'}'", token=line)
@@ -140,6 +145,42 @@ class StatementParser:
         self.has_return = True
         return ("return", self.expr(), line)
 
+    def fail_statement(self) -> Node:
+        """fail "Not enough money"; stops this function and says why"""
+        line = self.next()[2]
+        if self.receiver is None:
+            raise LangError(f"line {line}: fail only works inside a function", token=line)
+        if self.peek() == ";":
+            raise LangError(f"line {line}: say why, as in fail \"Not enough money\";", token=line)
+        node = self.expr()
+        self.expect(";")
+        if self.peek() != "}":
+            raise LangError(f"line {self.t[self.i][2]}: this never runs, because fail stops the function",
+                            token=self.t[self.i][2])
+        return ("fail", node, line)
+
+    def call_end(self, call: Node, line: int) -> Node:
+        """The end of a call on its own line: ; or Failed(stringWhy) { }"""
+        if self.peek() not in AFTER_CALL:
+            self.expect(";")
+            return call
+        at = self.next()[2]
+        self.expect("(")
+        why: Ref | None = None
+        if self.peek() != ")":
+            _, name, named = self.next()
+            why = Ref(name, named, self.actions, self.models)
+            if why.type != "string" or why.nullable or why.action or why.glob or why.field:
+                raise LangError(f"line {named}: Failed gives the reason as text, so name it like stringWhy", token=named)
+            why.loop_item = True
+        self.expect(")")
+        if self.peek() != "{":
+            raise LangError(f"line {at}: say what to do when it fails, as in Failed(stringWhy) {{ ... }}", token=at)
+        block = self.braces(at)
+        if not block:
+            raise LangError(f"line {at}: say what to do when it fails; an empty block would hide the failure", token=at)
+        return ("failed", call, why, block, at)
+
     def print_statement(self) -> Node:
         """printLine "Fizz"; or print intTotal; or printLine; to only end the line"""
         word, line = self.next()[1:]
@@ -160,6 +201,8 @@ class StatementParser:
             if self.peek() != "}":
                 self.expect(";")
             return node
+        if word == "fail":
+            return self.fail_statement()
         if word in PRINTS:
             node = self.print_statement()
             self.expect(";")
@@ -201,9 +244,7 @@ class StatementParser:
             return self.each(ref, line)
         args = self.args() if self.peek() == "(" else None
         if ref.action and args is not None and self.linked():
-            node = self.finish_call(self.chained(("answer", ref, args, None), last=True))
-            self.expect(";")
-            return node
+            return self.call_end(self.finish_call(self.chained(("answer", ref, args, None), last=True)), line)
         if not ref.action and isinstance(ref.fields, Interface):
             raise LangError(f"line {line}: interfaces are input parameters only")
         if not ref.action and isinstance(ref.fields, EnumDef) and args is not None:
@@ -266,6 +307,10 @@ class StatementParser:
     def link(self, kind: str, word: str, line: int, last: bool = False, first: bool = False) -> Ref:
         """An action or function used on a value with no name, by its word alone: a capital for an
         action or function, and a small letter for a model's own function."""
+        if word == "Or":                # after a call: the value to use when it fails
+            ref = self.hidden_ref(kind, line)
+            ref.action = "Or"
+            return ref
         dot, name = word[0] == ".", word.lstrip(".")
         small, word = name[0].lower() + name[1:], name[0].upper() + name[1:]
         own = f"{kind}.{word}" in self.functions
@@ -281,13 +326,13 @@ class StatementParser:
         if not method and word not in ACTIONS and word not in self.functions:
             raise LangError(f"line {line}: define {word} above this line before using it here", token=line)
         effect = last and word in ("DivMod", "Int", "ToDouble")
-        if word == "Or" or not effect and word not in ANSWERS and word not in self.functions and not method:
+        if not effect and word not in ANSWERS and word not in self.functions and not method:
             raise LangError(f"line {line}: {word} does not work on an answer; name the answer first", token=line)
         return self.hidden_ref(kind, line, small if method else word)
 
     def chained(self, node: Node, last: bool = False) -> Node:
         """The calls after a call: each works on the answer before it. The last may be an effect."""
-        while self.linked() and self.peek() not in CONDITIONS:
+        while self.linked() and self.peek() not in (*CONDITIONS, *AFTER_CALL):
             _, ref, args, _ = node
             _, word, line = self.next()
             if ref.action in self.actions and ref.action not in ACTIONS and ref.action not in self.functions:
@@ -337,6 +382,11 @@ class StatementParser:
         call: Node = ("stmt", ref, args, None, None, None)
         if start is None:
             return call
+        if ref.action == "Or":          # Or(0, intLeft) sets intLeft to one or the other
+            if len(args) != 2 or args[1][0] != "ref" or args[1][1].action:
+                raise LangError(f"line {ref.line}: on its own line Or takes the other value and where the answer goes, "
+                                "as in Or(0, intLeft)", token=ref.line)
+            return ("stmt", args[-1][1], None, ("answer", ref, args[:-1], start), None, None)
         value = copy.copy(ref)
         value.action, value.type = None, answer_type(start[1], self.functions)
         return ("bind", value, start, call)
@@ -603,6 +653,8 @@ class StatementParser:
                 raise LangError(f"line {line}: follow the answer with a test, as in {word}(...)Equals(...)", token=line)
             return Calculation("True", line), [node]
         _, action, at = self.next()
+        if action in AFTER_CALL:
+            raise LangError(f"line {at}: {FAILED_PLACE}", token=at)
         args = self.args()
         if action not in ("Equals", "Over", "Under", "Near", "Within"):
             raise LangError(f"line {at}: an answer always has a value, so test it with Equals, Over or Under", token=at)
@@ -873,6 +925,8 @@ class StatementParser:
         if self.peek() in STEPS:
             raise LangError(f"line {line}: | takes everything on its left; to go on calculating, put brackets around it, "
                             f"as in (... | {word}) {self.peek()} ...", token=line)
+        if self.peek() in AFTER_CALL:
+            self.expect(";")
         if self.linked():
             raise LangError(f"line {line}: put | before {self.peek()} too", token=line)
         return ("answer", ref, args, left)
@@ -926,7 +980,7 @@ class StatementParser:
             self.old_if()
         if text in WORDS:
             return ("lit", WORDS[text])
-        if text in PRINTS:
+        if text in (*PRINTS, "fail"):
             raise LangError(f"line {line}: {text} is a statement of its own, not a value", token=line)
         if kind == "word":
             enum, _, member = text.partition(".")

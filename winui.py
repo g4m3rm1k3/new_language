@@ -8,7 +8,7 @@ import csharp
 import pathlib
 from typing import Any, NoReturn
 from compiler import Compiler, compile_program
-from core.checks import audit
+from core.checks import audit, check_failures
 from core.names import Ref
 from core.parser import Parser
 from core.source import LangError, tokenize
@@ -250,6 +250,7 @@ def layout(w: WindowParser) -> str:
 def handler(w: WindowParser, name: str, body: Block) -> str:
     compiler = EventCompiler(w)
     compiler.block(body)
+    check_failures(w.functions, body)
     audit({}, body, [c.key for c in w.outputs])
     lines = [f"    private void {name}()", "    {", "        try", "        {", "            checked", "            {"]
     for c in w.inputs:

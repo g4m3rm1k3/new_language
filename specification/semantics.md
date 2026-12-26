@@ -147,8 +147,8 @@ There are no lookup tables or dates yet.
    bypass that parameter's requirements. They may be sentinels.
 4. Initialize the result to its type default. Run the body in isolation.
    `return expr` supplies the result and exits immediately. Reaching the end uses
-   the current result. Every path must set the result with `=` or a call, or
-   return. A loop may run zero times, so it does not count. A list or model
+   the current result. Every path must set the result with `=` or a call,
+   return or fail. A loop may run zero times, so it does not count. A list or model
    result only has to be set or added to somewhere. A one-parameter free function containing a return has
    an implicit integer result. The parser also permits omitted semicolons on
    a final return before `}`.
@@ -159,6 +159,36 @@ There are no lookup tables or dates yet.
 Consequently `intBalanceDebit(walletA.intAmount, walletA.intAmount);` reads
 the old field first. For balance 7 and amount 3 it writes 4. A receiver can
 also be its own destination. See the `destination alias` case.
+
+### Failures
+
+`fail expr;` stops a function and gives the reason, which is text. It works only in a
+function and nothing may follow it in its block. A broken requirement without a fallback is
+also a failure, with a reason such as `contract failed: intAmount > 0`. A failure leaves every
+function it passes through until a line handles it. Unhandled, it stops the program.
+
+| Write | When something on the left fails |
+| --- | --- |
+| `intWalletWithdraw(500, intLeft)Failed(stringWhy) { }` | Runs the block. `stringWhy` is the reason, only inside the block |
+| `intWalletWithdraw(500, intLeft)Failed() { }` | The same, without the reason |
+| `printLine intWalletWithdraw(500)Or(0);` | The value is 0. The value in `Or` is only worked out then |
+
+1. `Failed` follows a call on its own line, including a chain or a lambda after the call. It
+   covers everything on the line before it. It cannot follow `Each`, `print` or `=`.
+2. The destination keeps the value it had. One that is new on that line must be set on every
+   path of the block, unless that path ends with `fail` or `return`, and cannot be read before that.
+3. The block cannot be empty, because that would hide the failure.
+4. `Failed` and `Or` are rejected after something that never fails. A call through an
+   interface counts as one that can.
+5. Only failures are handled. Dividing by 0, overflow, `Max` of an empty list, a range outside a
+   list and other errors still stop the program.
+
+`Or` may be followed by another call. On its own line its last place is the destination:
+`intWalletWithdraw(500)Or(0, intLeft);`. After `|` it is `| Withdraw(500) | Or(0)`.
+Both values have the same type. No function can be called `failed`.
+
+In C# and Python a failure is an exception called `Failure`. Its message is the reason. It is an
+`ArgumentException` in C# and a `ValueError` in Python, and those types by themselves are not handled.
 
 ### Where an answer goes
 
@@ -185,8 +215,8 @@ destination of one call, unless both are the current item: give the item a name.
 lambda's name exists only inside the lambda, and hides an outer one with that name.
 
 These actions give one answer: `Length Sum Max Or AtLeast AtMost Abs Sqrt Sin Cos Tan
-Atan2 Floor Ceiling Round`. `Or` cannot follow another call, because an answer is never
-null. `DivMod` gives two answers, and `Int` and `ToDouble` may give null, so they need
+Atan2 Floor Ceiling Round`. After a call, `Or` gives the value to use when it
+[fails](#failures), because an answer is never null. `DivMod` gives two answers, and `Int` and `ToDouble` may give null, so they need
 named destinations. They may end a chain. `Each` needs its own line.
 
 `calculation | Action` uses the value on the left as if it had a name, so its type decides
@@ -220,7 +250,7 @@ through the generated C# record. The C# boundary rejects undefined enum values.
 ### Examples
 
 `example price(200, 3) = 600;` states what a function must give.
-`example pay(100, 500) fails;` states that a contract must reject the call.
+`example pay(100, 500) fails;` states that the call must fail, by a requirement or `fail`.
 Write them at the top level, usually below the function. The values are the
 inputs in order, starting with the receiver, and trailing optional inputs may be
 omitted. Values are number, string, bool or enum literals. A double
@@ -228,7 +258,7 @@ matches when it is within one part in a billion of the expected value. Lists, mo
 are not supported in examples.
 
 Every check, compilation and interpreter run executes the examples first, in
-imported files too. A mismatch is error `NL105`. Only a contract failure
+imported files too. A mismatch is error `NL105`. Only a [failure](#failures)
 satisfies `fails`. Overflow and other errors do not. Examples produce no target
 code. `python compiler.py --examples file.nl` prints every example in that file
 and exits with 1 if any failed.

@@ -131,6 +131,16 @@ function definitions(source, read, loading = []) {
     }
   }
 
+  // Whether a call can fail: a fail line, a requirement without a fallback, or a call that can fail and is not handled.
+  const canFail = (from, open, methods = {}) => {
+    const close = closing(from, open), block = from.indexOf("{", close), stop = from.indexOf(";", close);
+    if (parts(from.slice(open + 1, close)).some(p => /:/.test(p) && !/\?\?\?|[^?]\?(?!\?)/.test(p.slice(p.indexOf(":"))))) return true;
+    const inside = block >= 0 && (stop < 0 || block < stop) ? from.slice(block, closing(from, block)) : "";
+    return /\bfail\b/.test(inside) || !/\bFailed\b|\)\s*Or\s*\(/.test(inside)
+      && (Object.entries(found.functions).some(([name, f]) => f.fails && new RegExp(`${name}\\s*\\(`).test(inside))
+        || Object.entries(methods).some(([name, f]) => f.fails && inside.includes(`.${name}(`)));
+  };
+
   const heads = [...code.matchAll(/\b(enum|model|interface)\s+([a-z]+)\b[^{;]*\{/g)];
   for (const m of heads) if (m[1] !== "enum") found.models[m[2]] = { fields: [], methods: {} };
   for (const m of heads) if (m[1] === "enum") found.enums[m[2]] = [];
@@ -151,7 +161,8 @@ function definitions(source, read, loading = []) {
     for (const f of body.matchAll(/\bfunction\s+(\w+)\s*\(/g)) {
       const { params } = readFunction(f, open + 1);
       const result = params.at(-1)?.type ?? "int";
-      model.methods[f[1]] = { inputs: params.slice(0, -1), type: result, out: params.at(-1)?.name };
+      model.methods[f[1]] = { inputs: params.slice(0, -1), type: result, out: params.at(-1)?.name,
+        fails: canFail(body, f.index + f[0].length - 1, model.methods) };
       const block = body.indexOf("{", f.index), stop = body.indexOf(";", f.index);
       const last = block >= 0 && (stop < 0 || block < stop) ? closing(body, block) : stop < 0 ? body.length : stop;
       flat = flat.slice(0, f.index) + " ".repeat(Math.max(0, last + 1 - f.index)) + flat.slice(last + 1);
@@ -167,7 +178,8 @@ function definitions(source, read, loading = []) {
     if (!params.length) continue;
     const result = params.length > 1 ? params.at(-1) : null; // one place: the answer is an int
     found.functions[capital(m[1])] = { on: params[0].type, empty: params[0].empty,
-      inputs: params.slice(1, -1), type: result?.type ?? "int", out: result?.name, at: m.index };
+      inputs: params.slice(1, -1), type: result?.type ?? "int", out: result?.name, at: m.index,
+      fails: canFail(code, m.index + m[0].length - 1) };
   }
   return found;
 }
@@ -228,8 +240,8 @@ function variables(code, offset, types, actions) {
       const close = code.indexOf(")", end), open = opening(code, close);
       const next = code.slice(close + 1).trimStart()[0];
       const head = /([\w?.]+)\s*$/.exec(code.slice(0, open))?.[1] ?? "";
-      if (next === "{" && /(^loop|Each)$/.test(head)) declare(variable, at, blocks.find(([a]) => a > close));
-      else if (next === ";" && /[A-Z]/.test(head) && !/(Add|Equals|Each)$/.test(head) && split(head.split(".")[0], types)
+      if (next === "{" && /(^loop|Each|^Failed)$/.test(head)) declare(variable, at, blocks.find(([a]) => a > close));
+      else if ((next === ";" || /^\s*Failed\b/.test(code.slice(close + 1))) && /[A-Z]/.test(head) && !/(Add|Equals|Each)$/.test(head) && split(head.split(".")[0], types)
           && actions.some(a => head.endsWith(a)) || next === ";" && /Each$/.test(head) && before.endsWith(",")) declare(variable, at, block);
     } else if (/,$/.test(before) && /^,\s*[\w?]+\s*\)\s*;/.test(after) && /DivMod\s*\([^()]*,$/.test(before)) declare(variable, at, block);
   }
@@ -485,8 +497,10 @@ function suggest(source, offset, read = () => "", auto = "") {
       if (fits("Else")) offer("Else", "Else(${1:value})", "the value otherwise", 1, { kind: "word" });
       return { start: at.start, items };
     }
-    let on = null;
+    let on = null, fails = false, placed = false; // placed: the last call already says where its answer goes
     for (const { head, args } of calls) {
+      if (head === "Failed") return none;
+      if (on && head === "Or") { fails = false; placed = parts(args).length > 1; continue; }
       const from = on ? { ...on, action: head.replace(/^\./, "") } : base(head)
         ?? (/\./.test(head) && typeOf(head.slice(0, head.lastIndexOf("."))) && { ...typeOf(head.slice(0, head.lastIndexOf("."))), action: head.split(".").at(-1) });
       if (!from) return none;
@@ -494,15 +508,25 @@ function suggest(source, offset, read = () => "", auto = "") {
       const type = defs.functions[from.action]?.type ?? defs.models[from.type]?.methods[from.action]?.type
         ?? (ACTIONS[from.action]?.use === "answer" ? ACTIONS[from.action].type(from.type) : null);
       if (!type) return none;
+      const yours = defs.functions[from.action] ?? defs.models[from.type]?.methods[from.action];
+      fails ||= !!yours?.fails;
+      placed = parts(args).length > (yours?.inputs ?? ACTIONS[from.action].in ?? []).length;
       on = { type, empty: false, rest: "Result" };
     }
-    if (on.steps) { // steps can only be followed by a test
+    if (placed) {
+      if (fails && !at.own && at.statement && fits("Failed"))
+        offer("Failed", "Failed(${1:stringWhy}) {\n\t$0\n}", "when it fails", 0, { kind: "word",
+          doc: "What to do when the call fails. The reason is text.", example: "intWalletWithdraw(500, intLeft)Failed(stringWhy) { printLine stringWhy; }" });
+    } else if (on.steps) { // steps can only be followed by a test
       for (const test of isTest ? ["Equals", "Over", "Under", "Within", "Near"] : [])
         if (fits(test) && ACTIONS[test].on(on.type)) offer(test, `${test}(${ACTIONS[test].in.map((p, i) => `\${${i + 1}:${/^\d/.test(p) ? p : "0"}}`).join(", ")})`, "test", 0, { kind: "action", ...ACTIONS[test], in: undefined });
     } else {
       const methods = Object.entries(defs.models[on.type]?.methods ?? {}).filter(([name]) => fits(name));
       if (at.own || !typed) offerOwn(methods, at.own ? "" : ".", on.type, 0);
       if (!at.own && !defs.models[on.type]) act("", on, at.word, 0);
+      if (fails && !at.own && !at.statement && !isSet && fits("Or"))
+        offer("Or", `Or(\${1:${sample(on.type)}})`, on.type, -1, { kind: "action",
+          doc: "The value to use when the call fails.", example: "printLine intWalletWithdraw(500)Or(0);" });
     }
     return { start: at.start, items };
   }
@@ -634,7 +658,8 @@ function suggest(source, offset, read = () => "", auto = "") {
     add("elseIf", "elseIf(${1:test}) {\n\t$0\n}", "", afterBlock);
     add("else", "else {\n\t$0\n}", "", afterBlock);
     add("loop", "loop(${1:1}, ${2:10}) {\n\t$0\n}", "count from one number to another");
-    add("return", "return $0" + stop, "give the answer and leave", own);
+    add("return", "return $0" + stop, "give the answer and leave", !!own);
+    add("fail", 'fail "$0"' + stop, "stop this function and say why", !!own);
     add("function", "function ${1:name}(${2:intValue}, ${3:intResult}) {\n\t$0\n}", "", top);
     add("model", "model ${1:name} {\n\t$0\n}", "a group of values", top);
     add("enum", "enum ${1:name} { ${2:First}, ${3:Second} }", "a fixed set of choices", top);

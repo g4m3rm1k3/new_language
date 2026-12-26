@@ -16,9 +16,9 @@ import python_target
 from collections.abc import Callable, Iterable
 from types import ModuleType
 from typing import Any, NoReturn
-from core.checks import audit, bind_arguments, bind_inputs, check_action, check_answer, needs_rounding, one_type
+from core.checks import always_sets, audit, bind_arguments, bind_inputs, check_action, check_answer, needs_rounding, one_type, read_before_set
 from core.examples import run_example
-from core.nodes import Calculation, Joined, located, NUMBER_IN_TEXT
+from core.nodes import Calculation, FAIL_TEXT, Joined, located, NUMBER_IN_TEXT
 from core.parser import Parser
 from core.source import LangError, tokenize
 from core.values import element, EnumDef, Fields, Interface, is_list, shown, KINDS, NUMBERS
@@ -52,6 +52,7 @@ class Compiler:
         self.global_keys = {r.key for r in global_refs}
         self.in_handler = False
         self.library = False                    # other code calls the result
+        self.outside: list[tuple[Ref, str]] | None = None    # variables that must be made before a try
         for r in global_refs:
             if r.key not in self.scopes[0]:
                 self.declare(r)
@@ -95,9 +96,13 @@ class Compiler:
         if isinstance(definition, Interface):
             self.fail(ref, "interfaces are input parameters only")
         if isinstance(definition, EnumDef) and not ref.lazy:
-            self.emit(self.to.local(name, self.to.enum_value(ref.type, definition.members[0])))
+            code = self.to.local(name, self.to.enum_value(ref.type, definition.members[0]))
         else:
-            self.emit(self.to.declare(name, ref.base_type, ref.base_nullable or ref.lazy))
+            code = self.to.declare(name, ref.base_type, ref.base_nullable or ref.lazy)
+        if self.outside is None:
+            self.emit(code)
+        else:
+            self.outside.append((ref, code))
         return name
 
     def place(self, ref: Ref) -> str | None:
@@ -201,6 +206,8 @@ class Compiler:
             check_answer(ref, args, self.functions)
             if start is None:
                 return self.answer(ref, args, this)
+            if ref.action == "Or":
+                return self.to.or_failed(self.expr(start, this)[0], self.typed(args[0], ref.type, this)), ref.type
             self.scopes.append({ref.key: self.expr(start, this)[0]})     # the call itself stands in for a name
             code, given = self.answer(ref, args, this)
             self.scopes.pop()
@@ -302,6 +309,13 @@ class Compiler:
             self.store(result, *self.expr(s[1], this))
             self.validate(result, bounds)
             self.emit(self.to.give_back(self.find(result.key)))
+        elif s[0] == "fail":
+            why, kind = self.expr(s[1], this)
+            if kind != "string":
+                raise LangError(f"line {s[2]}: {FAIL_TEXT}", token=s[2])
+            self.emit(self.to.fail(why))
+        elif s[0] == "failed":
+            self.failed(s, this)
         elif s[0] == "lazy":
             self.declare(s[1])
         elif s[0] == "setthis":
@@ -334,6 +348,37 @@ class Compiler:
             self.py_set(s, this)
         else:
             raise LangError("this line does nothing")
+
+    def failed(self, s: Node, this: Any) -> None:
+        """A call, and what to do when it fails."""
+        _, call, why, block, line = s
+        start, before = len(self.lines), list(self.checked_keys)
+        made: list[tuple[Ref, str]] = []
+        self.outside = made
+        self.open(self.to.try_)
+        self.block([call], this)
+        self.close()
+        self.outside = None
+        for ref, _ in made:
+            if not always_sets(block, ref.key):
+                raise LangError(f"line {line}: {ref.key} has no value when this fails; give it one above this line "
+                                "or in the Failed block", token=line)
+            early = read_before_set(block, ref.key)
+            if early is not None:
+                raise LangError(f"line {early}: {ref.key} has no value yet, because the call failed", token=early)
+        self.lines[start:start] = ["    " * self.depth + code for _, code in made]
+        self.checked_keys = before
+        for path in self.spoiled(call):
+            self.forget(path)
+        failure = self.fresh("failure") if why else ""
+        self.open(self.to.caught(failure))
+        self.scopes.append({})
+        if why:
+            name = self.scopes[-1][why.key] = self.fresh(why.key)
+            self.emit(self.to.local(name, self.to.reason(failure)))
+        self.scoped(block, this)
+        self.scopes.pop()
+        self.close()
 
     def statement(self, s: Node, this: Any) -> None:
         _, ref, args, value, limit, body = s
@@ -624,15 +669,15 @@ class Compiler:
         failures = []
         for check in param.checks:
             bound = bounds.get(check.bound, check.bound)
-            failures.append((f"{name} {inverse[check.op]} {bound}", check.message(param)))
+            failures.append((f"{name} {inverse[check.op]} {bound}", check))
         if failures and param.invalid_default is not None:
             self.open(self.to.if_(self.to.any_failed([test for test, _ in failures])))
             self.emit(self.to.assign(name, self.wanted(("lit", param.invalid_default), param.type)[0]))
             self.close()
             return  # A fallback can be a sentinel outside the accepted range.
-        for test, message in failures:
+        for test, check in failures:
             self.open(self.to.if_(test))
-            self.emit(self.to.contract_error(message))
+            self.emit(self.to.fail(self.to.string(check.message(param)), param.line))
             self.close()
 
     def function(self, word: str) -> list[str]:
@@ -664,7 +709,7 @@ class Compiler:
         out = self.declare(result)
         self.return_context = result, bounds
         self.block(body, Item.of(inputs[0].key, inputs[0].type) if inputs[0].type in NUMBERS else None)
-        if not body or body[-1][0] != "return":
+        if not body or body[-1][0] not in ("return", "fail"):
             self.validate(result, bounds)
             self.emit(self.to.give_back(out))
         return self.to.function(f"fn_{word.replace('.', '_')}", signature, result.type, self.lines, self.library)

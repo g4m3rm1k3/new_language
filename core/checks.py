@@ -56,6 +56,8 @@ def answer_type(ref: Ref, functions: Functions) -> str:
     if ref.action not in ANSWERS:
         raise LangError(f"line {ref.line}: {ref.action} does not give back one answer, so it needs its own line",
                         token=ref.line)
+    if ref.action == "Or":
+        return ref.type
     if ref.action in ("Length", "Floor", "Ceiling", "Round"):
         return "int"
     return element(ref.type) if is_list(ref.type) else ref.type
@@ -259,7 +261,7 @@ def always_sets(statements: Block, key: str) -> bool:
     for s in statements:
         while s[0] == "bind":
             s = s[3]
-        if s[0] == "return" or s[0] == "change" and s[1].key == key and not s[1].field:
+        if s[0] in ("return", "fail") or s[0] == "change" and s[1].key == key and not s[1].field:
             return True
         if s[0] == "map" and s[4] and s[4][0] == "ref" and s[4][1].key == key and not s[4][1].field:
             return True
@@ -269,6 +271,9 @@ def always_sets(statements: Block, key: str) -> bool:
                 if block is None and any(out.key == key and not out.field for out in destinations(ref, args)):
                     return True
             elif ref.key == key and not ref.field and (args is not None or value is not None):
+                return True
+        elif s[0] == "failed":
+            if always_sets([s[1]], key) and always_sets(s[3], key):
                 return True
         elif s[0] == "if":
             _, branches, otherwise = s
@@ -281,6 +286,78 @@ def always_sets(statements: Block, key: str) -> bool:
             if complete and all(always_sets(body, key) for body in bodies):
                 return True
     return False
+
+
+def read_before_set(statements: Block, key: str) -> int | None:
+    """The line that reads a variable before these statements have set it."""
+    for s in statements:
+        pieces: list[Block] = [[s]]
+        if s[0] == "if":
+            _, branches, otherwise = s
+            tests: Block = [("test", ref, args) for ref, args, _ in branches]
+            pieces = [tests, *(body for _, _, body in branches), otherwise or []]
+        elif s[0] == "failed":
+            pieces = [[s[1]], s[3]]
+        for piece in pieces:
+            if len(pieces) > 1 and piece is not pieces[0]:
+                line = read_before_set(piece, key)
+                if line is not None:
+                    return line
+                continue
+            read: set[str] = set()
+            uses(piece, read, [])
+            if key in read:
+                return next((ref.line for ref in refs_in(piece) if ref.key == key), 0)
+        if always_sets([s], key):
+            return None
+    return None
+
+
+def made_by(call: Node) -> list[Ref]:
+    """The variables that a call on its own line sets."""
+    while call[0] == "bind":
+        call = call[3]
+    if call[0] == "stmt":
+        return destinations(call[1], call[2]) if call[1].action else [call[1]]
+    return [call[1]] if call[0] == "change" else []
+
+
+def check_failures(functions: Functions, code: object) -> None:
+    """Reject Failed and Or after something that never fails."""
+    known: dict[str, bool] = {}
+
+    def function_fails(word: str) -> bool:
+        if word not in known:
+            known[word] = False
+            params, body = functions[word]
+            known[word] = body is None or any(p.checks and p.invalid_default is None for p in params) or fails(body)
+        return known[word]
+
+    def fails(node: object) -> bool:
+        """Whether a failure can leave this code."""
+        if isinstance(node, Ref):
+            return node.action in functions and function_fails(node.action)
+        if not isinstance(node, (list, tuple)):
+            return False
+        if node[:1] == ("fail",):
+            return True
+        if node[:1] == ("failed",):
+            return fails(node[3])
+        if node[:1] == ("answer",) and node[1].action == "Or" and node[3] is not None:
+            return fails(node[2])
+        return any(map(fails, node))
+
+    def check(node: object) -> None:
+        if not isinstance(node, (list, tuple)):
+            return
+        if node[:1] == ("failed",) and not fails(node[1]):
+            raise LangError(f"line {node[4]}: nothing on this line can fail, so leave out Failed", token=node[4])
+        if node[:1] == ("answer",) and node[1].action == "Or" and node[3] is not None and not fails(node[3]):
+            raise LangError(f"line {node[1].line}: the call before Or never fails, so leave out Or", token=node[1].line)
+        for item in node:
+            check(item)
+
+    check(code)
 
 
 def audit(functions: Functions, program: Block, published: Iterable[str] = ()) -> None:
@@ -305,6 +382,7 @@ def audit(functions: Functions, program: Block, published: Iterable[str] = ()) -
     for params, body in functions.values():
         if body is None:
             continue
+        check_failures(functions, body)
         unused(body, [p.key for p in params])
         result = params[-1]
         pieces = is_list(result.type) or isinstance(result.fields, Fields)
@@ -315,6 +393,7 @@ def audit(functions: Functions, program: Block, published: Iterable[str] = ()) -
                 f"{result.key} is never set" if pieces else \
                 f"not every path sets {result.key}; start the function with {result.key} = ...;"
             raise LangError(f"line {result.line}: {message}", code="NL107", token=result.line)
+    check_failures(functions, program)
     unused(program, published)
 
 

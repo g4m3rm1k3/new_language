@@ -9,7 +9,7 @@ from core.types import Functions
 CS_TYPE = {"int": "int", "string": "string", "double": "double", "bool": "bool"}
 null = "null"
 # Names the generated code needs itself.
-USED = ("Console", "Exception", "Math", "Program", "Rt", "System")
+USED = ("Console", "Exception", "Failure", "Math", "Program", "Rt", "System")
 DEFAULT = {"int": "0", "string": '""', "double": "0.0", "bool": "false"}
 
 # One method each; only the ones a program uses are written.
@@ -37,6 +37,10 @@ HELPERS = r'''    public static List<int> Indexes(int count, (int Start, int End
         if (b == 0) throw new DivideByZeroException("cannot take a remainder by 0");
         long r = (long)a % b;
         return (int)(r != 0 && r < 0 != b < 0 ? r + b : r);
+    }
+    public static T OrElse<T>(Func<T> call, Func<T> fallback)
+    {
+        try { return call(); } catch (Failure) { return fallback(); }
     }
     public static int? ToInt(string text) =>
         System.Text.RegularExpressions.Regex.IsMatch(text.Trim(), @"^[+-]?[0-9]+\z")
@@ -220,7 +224,11 @@ def length(code: str, kind: str) -> str: return f"{code}.Count" if is_list(kind)
 def total(action: str, code: str, kind: str) -> str:
     return f"Rt.Fin({code}.Aggregate(0.0, (a, b) => a + b))" if (action, kind) == ("Sum", "double") else f"{code}.{action}()"
 def give_back(name: str) -> str: return f"return {name};"
-def contract_error(message: str) -> str: return f"throw new ArgumentException({string(message)});"
+try_ = "try"
+def caught(name: str) -> str: return f"catch (Failure {name})" if name else "catch (Failure)"
+def reason(name: str) -> str: return f"{name}.Message"
+def fail(why: str, line: int = 0) -> str: return f"throw new Failure({why});" + (f" // line {line}" if line else "")
+def or_failed(call: str, fallback: str) -> str: return f"Rt.OrElse(() => {call}, () => {fallback})"
 def pick(tests: list[str], values: list[str]) -> str:
     return "(" + "".join(f"{test} ? {value} : " for test, value in zip(tests, values)) + values[-1] + ")"
 def joined(word: str, tests: list[str]) -> str: return {"and": " && ", "or": " || "}[word].join(tests)
@@ -255,6 +263,8 @@ def wrap(lines: list[str], functions: Functions, types: list[str], library: bool
     helpers = only_used(METHODS, code + beside, r"\bRt\.NAME\(")
     if helpers:
         code += f"\nstatic class Rt\n{{\n{helpers}}}\n"
+    if "new Failure(" in code or "catch (Failure" in code + beside:
+        code += f"\n// What a .nl program can handle with Failed or Or.\n{'public ' if library else ''}class Failure(string why) : ArgumentException(why);\n"
     usings = ["using System;"]
     if "List<" in code:
         usings.append("using System.Collections.Generic;")

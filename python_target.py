@@ -11,7 +11,14 @@ DEFAULT = {"int": "0", "string": '""', "double": "0.0", "bool": "False"}
 null = "None"
 
 # Only the ones a program uses are written.
-HELPERS = '''def i32(n):
+HELPERS = '''def or_else(call, fallback):
+    try:
+        return call()
+    except Failure:
+        return fallback()
+
+
+def i32(n):
     if not -2**31 <= n < 2**31:
         raise OverflowError("int overflow")
     return n
@@ -239,7 +246,11 @@ def length(code: str, kind: str) -> str: return f"len({code})"
 def total(action: str, code: str, kind: str) -> str:
     return f"max({code})" if action == "Max" else f"total({code})" if kind == "double" else f"i32(sum({code}))"
 def give_back(name: str) -> str: return f"return {name}"
-def contract_error(message: str) -> str: return f"raise ValueError({string(message)})"
+try_ = "try:"
+def caught(name: str) -> str: return f"except Failure as {name}:" if name else "except Failure:"
+def reason(name: str) -> str: return f"str({name})"
+def fail(why: str, line: int = 0) -> str: return f"raise Failure({why})" + (f"  # line {line}" if line else "")
+def or_failed(call: str, fallback: str) -> str: return f"or_else(lambda: {call}, lambda: {fallback})"
 def joined(word: str, tests: list[str]) -> str: return f" {word} ".join(tests)
 def any_failed(tests: list[str]) -> str: return " or ".join(tests)
 
@@ -261,6 +272,8 @@ def wrap(lines: list[str], functions: Functions, types: list[str], libs: dict[st
                       "def main():", *(lines or ["    pass"]), "", "",
                       'if __name__ == "__main__":', "    main()", ""])
     helpers = only_used(FUNCTIONS, code, r"(?<![\w.])NAME\(")
+    if re.search(r"\b(raise|except) Failure\b", helpers + code):
+        helpers = f'class Failure(ValueError):\n    """What a .nl program can handle with Failed or Or."""\n\n\n{helpers}'
     needed = [f"import {name}" for name in ("math", "re") if re.search(rf"(?<![\w.]){name}\.", helpers + code)]
     if "@dataclass" in code:
         used = [name for name in ("dataclass", "field", "replace") if re.search(rf"(?<![\w.]){name}\b", code)]

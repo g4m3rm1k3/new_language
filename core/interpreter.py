@@ -8,9 +8,9 @@ import re
 from collections.abc import Callable
 from typing import Any
 
-from core.checks import bind_arguments, bind_inputs, check_action, check_answer, needs_rounding, picked_type
+from core.checks import bind_arguments, bind_inputs, check_action, check_answer, made_by, needs_rounding, picked_type
 from core.names import ANSWERS, BLOCK_ACTIONS, ONLY_ON, Ref
-from core.nodes import BY_ZERO, Calculation, COMPARISONS, FunctionReturn, Joined, located, LOW_FIRST, NUMBER_IN_TEXT
+from core.nodes import BY_ZERO, Calculation, COMPARISONS, FAIL_TEXT, FunctionReturn, Joined, located, LOW_FIRST, NUMBER_IN_TEXT
 from core.source import ContractError, LangError
 from core.values import checked, display, element, EnumDef, EnumValue, Fields, holds, Interface, is_list, KINDS, NUMBERS, own, Record, widened
 from core.types import Block, Functions, Node, Value
@@ -146,6 +146,11 @@ class Interpreter:
             check_answer(ref, args, self.functions)
             if start is None:
                 return self.answer(ref, args, this)
+            if ref.action == "Or":
+                try:
+                    return self.eval(start, this)
+                except ContractError:
+                    return self.fit(self.wanted(args[0], ref.type, this), ref.type)
             self.scopes.append({ref.key: self.eval(start, this)})
             try:
                 return self.answer(ref, args, this)
@@ -209,6 +214,13 @@ class Interpreter:
     def step(self, s: Node, this: Any) -> None:
         if s[0] == "return":
             raise FunctionReturn(self.eval(s[1], this))
+        elif s[0] == "fail":
+            why = self.eval(s[1], this)
+            if not isinstance(why, str):
+                raise LangError(FAIL_TEXT)
+            raise ContractError(f"line {s[2]}: {why}", token=s[2])
+        elif s[0] == "failed":
+            self.failed(s, this)
         elif s[0] == "lazy":
             self.scopes[-1][s[1].key] = None
         elif s[0] == "setthis":
@@ -248,6 +260,21 @@ class Interpreter:
             scope[name] = value
         else:
             raise LangError("this line does nothing")
+
+    def failed(self, s: Node, this: Any) -> None:
+        """A call, and what to do when it fails."""
+        _, call, why, block, _ = s
+        try:
+            self.run([call], this)
+        except ContractError as error:
+            for ref in made_by(call):       # the block gives these their value
+                if self.find(ref.key) is None:
+                    self.scopes[-1][ref.key] = ref.default()
+            self.scopes.append({why.key: error.why} if why else {})
+            try:
+                self.scoped(block, this)
+            finally:
+                self.scopes.pop()
 
     def statement(self, s: Node, this: Any) -> None:
         _, ref, args, value, limit, block = s
@@ -465,7 +492,7 @@ class Interpreter:
                 if COMPARISONS[check.op](value, bound):
                     continue
                 if p.invalid_default is None:
-                    raise ContractError(check.message(p))
+                    raise ContractError(f"line {p.line}: {check.message(p)}")
                 inner.put(p, p.invalid_default)
                 return  # The fallback is final, even when it fails another comparison.
 

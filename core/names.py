@@ -16,6 +16,8 @@ ACTIONS = ["HasValue", "Equals", "Length", "Under",
 # These are only actions on these types, so intFirstRound and stringNear stay ordinary names.
 ONLY_ON = {"DivMod": ("int",), "Within": NUMBERS, "AtLeast": NUMBERS, "AtMost": NUMBERS, "Abs": NUMBERS, "ToDouble": ("string",),
            **dict.fromkeys(("Sqrt", "Sin", "Cos", "Tan", "Atan2", "Floor", "Ceiling", "Round", "Near"), ("double",))}
+# These follow a call, so no function can have their name.
+AFTER_CALL = ("Failed",)
 BLOCK_ACTIONS = ("Equals", "HasValue", "Over", "Under", "Near", "Within", "Each")
 # These give back one answer, so a call to them can be used as a value.
 ANSWERS = ("Length", "Sum", "Max", "Or", "AtLeast", "AtMost", "Abs", "Sqrt", "Sin", "Cos", "Tan", "Atan2",

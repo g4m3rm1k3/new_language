@@ -27,13 +27,15 @@ signed       = [ "-" ], ( integer | double ) ;
 bool         = "true" | "false" ;
 block        = "{", { statement }, "}" ;
 statement    = ref, [ "=", ( expr | tests ) | arguments ], ";"
-             | call, ";"              (* the last argument is the destination *)
+             | call, ( ";" | failed )     (* the last argument is the destination *)
              | change, ";"
              | ref, arguments, [ "untilMax", "(", expr, ")" ], block
              | each
              | count | chain | ( "this", "=", expr | "this", stepList ), ";"
              | output, ";"
-             | "return", expr, ";" ;
+             | "return", expr, ";"
+             | "fail", expr, ";" ;                         (* text; only in a function, last in its block *)
+failed       = "Failed", "(", [ typedName ], ")", block ;  (* a new string; the block is not empty *)
 count        = "loop", "(", expr, ",", expr, [ ",", typedName ], ")", block ;
 each         = ref, "(", [ range, "," ], what, ")", ";"          (* the action of ref is Each *)
              | ref, "(", [ range ], [ "," ], [ typedName ], ")", block ;

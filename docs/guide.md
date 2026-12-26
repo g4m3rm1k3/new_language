@@ -23,14 +23,15 @@ differently. For the exact rules, see [semantics](../specification/semantics.md)
 [Functions](#13-functions) ·
 [Answers](#14-where-an-answer-goes) ·
 [Requirements](#15-requirements-and-defaults) ·
-[Checked examples](#16-checked-examples) ·
-[Enums](#17-enums) ·
-[Models](#18-models) ·
-[Interfaces](#19-interfaces) ·
-[Scope](#20-where-a-variable-lives) ·
-[Other files](#21-other-files) ·
-[Python only](#22-python-only) ·
-[Not there yet](#23-not-there-yet)
+[Failures](#16-when-something-fails) ·
+[Checked examples](#17-checked-examples) ·
+[Enums](#18-enums) ·
+[Models](#19-models) ·
+[Interfaces](#20-interfaces) ·
+[Scope](#21-where-a-variable-lives) ·
+[Other files](#22-other-files) ·
+[Python only](#23-python-only) ·
+[Not there yet](#24-not-there-yet)
 
 ## 1. How to read a name
 
@@ -1839,7 +1840,8 @@ printLine intWallet;
 
 ## 15. Requirements and defaults
 
-After a colon, say what an input must be. A call that breaks it stops the program.
+After a colon, say what an input must be. A call that breaks it stops the program, unless you
+[handle it](#16-when-something-fails).
 
 ```nl
 function withdraw(intBalance : > 0, intAmount : > 0 <= intBalance, intResult : >= 0) {
@@ -1917,7 +1919,415 @@ Hello Guest
 Hello Ann
 ```
 
-## 16. Checked examples
+## 16. When something fails
+
+`fail` stops a function and says why. If nothing handles it, the program stops too.
+
+```nl
+function withdraw(intBalance, intAmount : > 0, intLeft) {
+    if(intAmountOver(intBalance)) { fail "Not enough money"; }
+    intLeft = intBalance - intAmount;
+}
+intWallet = 100;
+printLine intWalletWithdraw(30);
+printLine intWalletWithdraw(500);
+```
+
+```text
+70
+stops: line 2: Not enough money
+```
+
+### Do something about it
+
+`Failed` runs its block when the call fails. The reason is text, and you choose its name. The
+answer keeps the value it had.
+
+```nl
+function withdraw(intBalance, intAmount : > 0, intLeft) {
+    if(intAmountOver(intBalance)) { fail "Not enough money"; }
+    intLeft = intBalance - intAmount;
+}
+intWallet = 100;
+intLeft = intWallet;
+intWalletWithdraw(500, intLeft)Failed(stringWhy) { printLine "Could not withdraw: " + stringWhy; }
+printLine intLeft;
+```
+
+```text
+Could not withdraw: Not enough money
+100
+```
+
+When it doesn't fail, the block is skipped.
+
+```nl
+function withdraw(intBalance, intAmount : > 0, intLeft) {
+    if(intAmountOver(intBalance)) { fail "Not enough money"; }
+    intLeft = intBalance - intAmount;
+}
+intWallet = 100;
+intWalletWithdraw(30, this)Failed(stringWhy) { printLine "Could not withdraw: " + stringWhy; }
+printLine intWallet;
+```
+
+```text
+70
+```
+
+A broken requirement is a failure too.
+
+```nl
+function withdraw(intBalance, intAmount : > 0, intLeft) {
+    if(intAmountOver(intBalance)) { fail "Not enough money"; }
+    intLeft = intBalance - intAmount;
+}
+intWallet = 100;
+intWalletWithdraw(-5, this)Failed(stringWhy) { printLine stringWhy; }
+printLine intWallet;
+```
+
+```text
+contract failed: intAmount > 0
+100
+```
+
+Leave the brackets empty if you don't need the reason.
+
+```nl
+function withdraw(intBalance, intAmount : > 0, intLeft) {
+    if(intAmountOver(intBalance)) { fail "Not enough money"; }
+    intLeft = intBalance - intAmount;
+}
+intWallet = 100;
+intWalletWithdraw(500, this)Failed() { printLine "Nothing taken"; }
+printLine intWallet;
+```
+
+```text
+Nothing taken
+100
+```
+
+It covers every call on the line, and a lambda after them.
+
+```nl
+function withdraw(intBalance, intAmount : > 0, intLeft) {
+    if(intAmountOver(intBalance)) { fail "Not enough money"; }
+    intLeft = intBalance - intAmount;
+}
+intWallet = 100;
+intWalletWithdraw(30)Withdraw(100, this)Failed(stringWhy) { printLine stringWhy; }
+intWalletWithdraw(30)Withdraw(100, intX => printLine intX)Failed(stringWhy) { printLine stringWhy; }
+printLine intWallet;
+```
+
+```text
+Not enough money
+Not enough money
+100
+```
+
+### An answer that is new
+
+If the answer has no value yet, the block has to give it one.
+
+```nl
+function withdraw(intBalance, intAmount : > 0, intLeft) {
+    if(intAmountOver(intBalance)) { fail "Not enough money"; }
+    intLeft = intBalance - intAmount;
+}
+intWallet = 100;
+intWalletWithdraw(500, intLeft)Failed() { intLeft = 0; }
+printLine intLeft;
+```
+
+```text
+0
+```
+
+```nl
+function withdraw(intBalance, intAmount : > 0, intLeft) {
+    if(intAmountOver(intBalance)) { fail "Not enough money"; }
+    intLeft = intBalance - intAmount;
+}
+intWallet = 100;
+intWalletWithdraw(500, intLeft)Failed(stringWhy) { printLine stringWhy; }
+printLine intLeft;
+```
+
+```text
+error: line 6: intLeft has no value when this fails; give it one above this line or in the Failed block
+```
+
+```nl
+function withdraw(intBalance, intAmount : > 0, intLeft) {
+    if(intAmountOver(intBalance)) { fail "Not enough money"; }
+    intLeft = intBalance - intAmount;
+}
+intWallet = 100;
+intWalletWithdraw(500, intLeft)Failed() { printLine intLeft; intLeft = 0; }
+printLine intLeft;
+```
+
+```text
+error: line 6: intLeft has no value yet, because the call failed
+```
+
+### Use another value
+
+`Or` gives the value to use when the call fails. It's the same word as for
+[a value that may be empty](#7-values-that-may-be-empty).
+
+```nl
+function withdraw(intBalance, intAmount : > 0, intLeft) {
+    if(intAmountOver(intBalance)) { fail "Not enough money"; }
+    intLeft = intBalance - intAmount;
+}
+intWallet = 100;
+printLine intWalletWithdraw(500)Or(0);                // printed
+printLine intWalletWithdraw(30)Or(0);                 // it didn't fail
+printLine intWalletWithdraw(500)Or(0) + 1;            // in a calculation
+printLine intWalletWithdraw(500)Or(50)Withdraw(20);   // then another call
+printLine intWallet * 2 | Withdraw(500) | Or(1);      // after |
+intWalletWithdraw(500)Or(0, intLeft);                 // into a variable
+printLine intLeft;
+if(intWalletWithdraw(500)Or(0)Equals(0)) { printLine "nothing left"; }
+```
+
+```text
+0
+70
+1
+30
+1
+0
+nothing left
+```
+
+```nl
+function withdraw(intBalance, intAmount : > 0, intLeft) {
+    if(intAmountOver(intBalance)) { fail "Not enough money"; }
+    intLeft = intBalance - intAmount;
+}
+intWallet = 100;
+intWalletWithdraw(500)Or(0);
+```
+
+```text
+error: line 6: on its own line Or takes the other value and where the answer goes, as in Or(0, intLeft)
+```
+
+### Carry on with the rest
+
+One bad item doesn't have to stop a loop.
+
+```nl
+function withdraw(intBalance, intAmount : > 0, intLeft) {
+    if(intAmountOver(intBalance)) { fail "Not enough money"; }
+    intLeft = intBalance - intAmount;
+}
+intWallet = 100;
+listIntAmounts(30, 500, 20);
+listStringProblems();
+listIntAmountsEach(intAmount) {
+    intWalletWithdraw(intAmount, intWallet)Failed(stringWhy) { listStringProblemsAdd(stringWhy); }
+}
+printLine intWallet;
+printLine listStringProblems;
+```
+
+```text
+50
+[Not enough money]
+```
+
+```nl
+function withdraw(intBalance, intAmount : > 0, intLeft) {
+    if(intAmountOver(intBalance)) { fail "Not enough money"; }
+    intLeft = intBalance - intAmount;
+}
+listIntAmounts(30, 500, 20);
+listIntAmountsEach(Withdraw(25)Or(0), printLine);
+```
+
+```text
+5
+475
+0
+```
+
+### In a function
+
+A failure passes through a function that doesn't handle it.
+
+```nl
+function withdraw(intBalance, intAmount : > 0, intLeft) {
+    if(intAmountOver(intBalance)) { fail "Not enough money"; }
+    intLeft = intBalance - intAmount;
+}
+intWallet = 100;
+function buy(intMoney, intPrice, intLeft) { intMoneyWithdraw(intPrice, intLeft); }
+intWalletBuy(500, this)Failed(stringWhy) { printLine stringWhy; }
+```
+
+```text
+Not enough money
+```
+
+Use `fail` in the block to say it in other words, or `return` to give an answer instead.
+
+```nl
+function withdraw(intBalance, intAmount : > 0, intLeft) {
+    if(intAmountOver(intBalance)) { fail "Not enough money"; }
+    intLeft = intBalance - intAmount;
+}
+intWallet = 100;
+function buy(intMoney, intPrice, intLeft) {
+    intMoneyWithdraw(intPrice, intLeft)Failed(stringWhy) { fail "Could not buy it: " + stringWhy; }
+}
+function try(intMoney, intPrice, intLeft) {
+    intMoneyWithdraw(intPrice, intLeft)Failed() { return intMoney; }
+}
+intWalletBuy(500, this)Failed(stringWhy) { printLine stringWhy; }
+printLine intWalletTry(500);
+```
+
+```text
+Could not buy it: Not enough money
+100
+```
+
+A model's own function works the same way.
+
+```nl
+model pet {
+    stringName; intAge = 1;
+    function older(intYears, petOut) {
+        if(intYearsUnder(0)) { fail "Pets only get older"; }
+        petOut = self;
+        petOut.intAge(+intYears);
+    }
+}
+petRex("Rex");
+petRex.older(-1, this)Failed(stringWhy) { printLine stringWhy; }
+printLine petRex.older(-1)Or(petRex);
+petRex.older(2, this)Failed(stringWhy) { printLine stringWhy; }
+printLine petRex;
+```
+
+```text
+Pets only get older
+Pet(Name=Rex, Age=1)
+Pet(Name=Rex, Age=3)
+```
+
+### A checked example that fails
+
+```nl
+function withdraw(intBalance, intAmount, intLeft) {
+    if(intAmountOver(intBalance)) { fail "Not enough money"; }
+    intLeft = intBalance - intAmount;
+}
+example withdraw(100, 30) = 70;
+example withdraw(100, 500) fails;
+printLine "examples passed";
+```
+
+```text
+examples passed
+```
+
+### What isn't caught
+
+Dividing by 0, or a number that gets too big, is a mistake in the program. It still stops.
+
+```nl
+function share(intTotal, intPeople : >= 0, intEach) { intEach = intTotal / intPeople | Floor; }
+intSweets = 10;
+printLine intSweetsShare(-1)Or(0);
+printLine intSweetsShare(0)Or(0);
+```
+
+```text
+0
+stops: line 1: cannot divide by 0
+```
+
+### Mistakes you'll be told about
+
+```nl
+function withdraw(intBalance, intAmount : > 0, intLeft) {
+    if(intAmountOver(intBalance)) { fail "Not enough money"; }
+    intLeft = intBalance - intAmount;
+}
+intWallet = 100;
+intWalletWithdraw(500, this)Failed(stringWhy) { }
+printLine intWallet;
+```
+
+```text
+error: line 6: say what to do when it fails; an empty block would hide the failure
+```
+
+```nl
+function twice(intN, intOut) { intOut = intN * 2; }
+intWallet = 100;
+intWalletTwice(this)Failed(stringWhy) { printLine stringWhy; }
+```
+
+```text
+error: line 3: nothing on this line can fail, so leave out Failed
+```
+
+```nl
+function twice(intN, intOut) { intOut = intN * 2; }
+intWallet = 100;
+printLine intWalletTwice()Or(0);
+```
+
+```text
+error: line 3: the call before Or never fails, so leave out Or
+```
+
+```nl
+function withdraw(intBalance, intAmount : > 0, intLeft) {
+    if(intAmountOver(intBalance)) { fail "Not enough money"; }
+    intLeft = intBalance - intAmount;
+}
+intWallet = 100;
+printLine intWalletWithdraw(500)Failed(stringWhy) { printLine stringWhy; }
+```
+
+```text
+error: line 6: Failed goes after a call on its own line, as in intWalletWithdraw(500, intLeft)Failed(stringWhy) { ... }
+```
+
+```nl
+fail "Not enough money";
+```
+
+```text
+error: line 1: fail only works inside a function
+```
+
+```nl
+function check(intN, intOut) { fail; }
+```
+
+```text
+error: line 1: say why, as in fail "Not enough money";
+```
+
+```nl
+function check(intN, intOut) { fail "no"; intOut = 1; }
+```
+
+```text
+error: line 1: this never runs, because fail stops the function
+```
+
+## 17. Checked examples
 
 Write what a function should give next to it. A wrong one stops everything.
 
@@ -1943,7 +2353,7 @@ example pay(500, 100) = 400;
 error: line 2: example pay(500, 100) gave 600, expected 400
 ```
 
-## 17. Enums
+## 18. Enums
 
 An enum is a fixed set of choices. The first one is the default.
 
@@ -1998,7 +2408,7 @@ printLine sizeShirt;
 error: line 2: unknown member 'size.Huge' of enum size
 ```
 
-## 18. Models
+## 19. Models
 
 A model groups values. Fields with a default can be left out.
 
@@ -2213,7 +2623,7 @@ if(pointAEquals(pointB)) { printLine "same"; }
 error: line 4: a double is rarely exact, so use Near(value, 0.001), Over or Under
 ```
 
-## 19. Interfaces
+## 20. Interfaces
 
 An interface says which functions a model must have. A function can then take any of them.
 
@@ -2249,7 +2659,7 @@ model square implements shape { doubleSide; }
 error: line 2: square must implement shape.Area with matching parameter types and requirements
 ```
 
-## 20. Where a variable lives
+## 21. Where a variable lives
 
 A variable lives in the `{ }` where it was first set. Blocks inside can use and change it.
 
@@ -2303,7 +2713,7 @@ nothing
 25
 ```
 
-## 21. Other files
+## 22. Other files
 
 Put functions, models and enums you want to share in a file of their own. These use
 [lists.nl](../lists.nl).
@@ -2343,7 +2753,7 @@ printLine "both";
 both
 ```
 
-## 22. Python only
+## 23. Python only
 
 With `target python;` a program can use Python libraries. A name that starts with `py`
 holds anything a library gives.
@@ -2367,11 +2777,11 @@ printLine intMonth;
 For windows, see the [Tkinter example](../window.nl) and
 [WinUI windows](../specification/winui.md).
 
-## 23. Not there yet
+## 24. Not there yet
 
 - Lookup tables (find a value by name).
 - Dates and times, except through Python.
-- Carrying on after an error. A broken requirement stops the program.
+- Handling `Failed` for a whole `Each(...)` line. Put the call in a block and handle it there.
 - Passing a function by its name to a function of your own. `Each` on a list can take one.
 - Units, such as mm and inches, as separate types.
 

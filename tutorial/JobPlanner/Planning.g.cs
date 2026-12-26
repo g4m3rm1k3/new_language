@@ -11,11 +11,11 @@ public static class NameLangApi
             if (!Enum.IsDefined(typeof(Operation), operationKind)) throw new ArgumentOutOfRangeException(nameof(operationKind));
             if (intParts <= 0)
             {
-                throw new ArgumentException("line 12: contract failed: intParts > 0");
+                throw new Failure("contract failed: intParts > 0"); // line 12
             }
             if (intParts > 1000)
             {
-                throw new ArgumentException("line 12: contract failed: intParts <= 1000");
+                throw new Failure("contract failed: intParts <= 1000"); // line 12
             }
             int intResult = 0;
             int intCycle = 0;
@@ -34,7 +34,7 @@ public static class NameLangApi
             intResult = (self.Setup + (intCycle * intParts));
             if (intResult <= 0)
             {
-                throw new ArgumentException("line 12: contract failed: intResult > 0");
+                throw new Failure("contract failed: intResult > 0"); // line 12
             }
             return intResult;
         }
@@ -46,11 +46,11 @@ public static class NameLangApi
             if (!Enum.IsDefined(typeof(Operation), operationKind)) throw new ArgumentOutOfRangeException(nameof(operationKind));
             if (intParts <= 0)
             {
-                throw new ArgumentException("line 25: contract failed: intParts > 0");
+                throw new Failure("contract failed: intParts > 0"); // line 25
             }
             if (intParts > 1000)
             {
-                throw new ArgumentException("line 25: contract failed: intParts <= 1000");
+                throw new Failure("contract failed: intParts <= 1000"); // line 25
             }
             int intResult = 0;
             int intCycle = 0;
@@ -69,7 +69,7 @@ public static class NameLangApi
             intResult = (self.Setup + (intCycle * intParts));
             if (intResult <= 0)
             {
-                throw new ArgumentException("line 25: contract failed: intResult > 0");
+                throw new Failure("contract failed: intResult > 0"); // line 25
             }
             return intResult;
         }
@@ -81,17 +81,17 @@ public static class NameLangApi
             if (!Enum.IsDefined(typeof(Operation), operationKind)) throw new ArgumentOutOfRangeException(nameof(operationKind));
             if (intParts <= 0)
             {
-                throw new ArgumentException("line 34: contract failed: intParts > 0");
+                throw new Failure("contract failed: intParts > 0"); // line 34
             }
             if (intParts > 1000)
             {
-                throw new ArgumentException("line 34: contract failed: intParts <= 1000");
+                throw new Failure("contract failed: intParts <= 1000"); // line 34
             }
             int intResult = 0;
             intResult = timingPlan.Minutes(operationKind, intParts);
             if (intResult <= 0)
             {
-                throw new ArgumentException("line 34: contract failed: intResult > 0");
+                throw new Failure("contract failed: intResult > 0"); // line 34
             }
             return intResult;
         }
@@ -116,3 +116,6 @@ public record Fixture : Timing
     public Fixture Copy() => this with {  };
     public override string ToString() => "Fixture(" + "Setup=" + Setup + ")";
 }
+
+// What a .nl program can handle with Failed or Or.
+public class Failure(string why) : ArgumentException(why);

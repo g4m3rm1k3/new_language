@@ -61,6 +61,26 @@ It writes beside the source, replacing `Program.cs` for C# and
 `<name>_out.py` for Python. Each C# compilation in the same folder uses the
 same filename. Edit the NL source and regenerate the outputs.
 
+## When something fails
+
+```nl
+function withdraw(intBalance, intAmount : > 0, intLeft) {
+    if(intAmountOver(intBalance)) { fail "Not enough money"; }
+    intLeft = intBalance - intAmount;
+}
+
+intWallet = 100;
+intWalletWithdraw(500, intWallet)Failed(stringWhy) {
+    printLine "Could not withdraw: " + stringWhy;
+}
+printLine intWallet;                       // 100, as it was
+printLine intWalletWithdraw(500)Or(0);     // 0
+```
+
+`fail` says why. `Failed` handles it on the line that can fail, and `Or` gives another value.
+A broken requirement is handled the same way. Without either, the program stops.
+See [failures](examples/failures.nl) and [the guide](docs/guide.md#16-when-something-fails).
+
 ## Inline requirements
 
 ```nl

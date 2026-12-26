@@ -40,7 +40,11 @@ class SourceLine(int):
 
 
 class ContractError(LangError):
-    """A requirement rejected a value and there was no fallback."""
+    """A failure a program can handle: a fail line, or a requirement without a fallback."""
+
+    @property
+    def why(self) -> str:
+        return re.sub(r"^line \d+: ", "", str(self))
 
 
 def tokenize(src: str, file: Any = None) -> list[Token]:

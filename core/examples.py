@@ -46,7 +46,7 @@ def run_example(functions: Functions, example: Example) -> str | None:
     except ContractError as e:
         if example.expected is None:
             return None
-        return "was rejected: " + re.sub(r"^line \d+: contract failed: ", "", str(e))
+        return "was rejected: " + e.why.removeprefix("contract failed: ")
     except LangError as e:
         return "could not run: " + re.sub(r"^line \d+: ", "", str(e))
     actual = scope.get(answer)

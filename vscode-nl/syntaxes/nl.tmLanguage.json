@@ -164,7 +164,7 @@
     },
     {
       "name": "keyword.control.nl",
-      "match": "\\b(?:if|elseIf|else|ElseIf|Else)\\b(?=\\s*[({])"
+      "match": "\\b(?:if|elseIf|else|ElseIf|Else|Failed)\\b(?=\\s*[({])"
     },
     {
       "name": "entity.name.function.action.nl",
@@ -188,7 +188,7 @@
     },
     {
       "name": "keyword.control.nl",
-      "match": "\\b(?:untilMax|return|printLine|print|and|or|else|function|handler|model|enum|interface|implements|target|using|from|as)\\b"
+      "match": "\\b(?:untilMax|return|fail|printLine|print|and|or|else|function|handler|model|enum|interface|implements|target|using|from|as)\\b"
     },
     {
       "name": "keyword.control.window.nl",

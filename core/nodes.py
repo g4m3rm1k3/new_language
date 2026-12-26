@@ -11,6 +11,7 @@ from core.values import display, shown
 
 
 NUMBER_IN_TEXT = 'to put a number in text, write it as a step: stringName("Total: ", +intTotal);'
+FAIL_TEXT = "fail needs text, as in fail \"Not enough money\";"
 STEPS = ("+", "-", "*", "/", "%")
 LOW_FIRST = "Within takes the lower value first"
 BY_ZERO = {"/": "cannot divide by 0", "%": "cannot take a remainder by 0"}
@@ -57,7 +58,7 @@ class Check:
     bound: int | float | str  # literal or input name
 
     def message(self, param: Ref) -> str:
-        return f"line {param.line}: contract failed: {param.key} {self.op} "\
+        return f"contract failed: {param.key} {self.op} "\
             f"{self.bound if isinstance(self.bound, str) else display(self.bound)}"
 
 
@@ -65,7 +66,7 @@ def located(error: LangError, node: Any) -> LangError:
     """The same error, saying which line it came from."""
     if re.search(r"line \d+:", str(error)):
         return error
-    line = node[2] if node[0] in ("print", "return") else next((ref.line for ref in refs_in(node)), None)
+    line = node[2] if node[0] in ("print", "return", "fail") else next((ref.line for ref in refs_in(node)), None)
     return error if line is None else \
         type(error)(f"line {line}: {error}", code=error.code, token=line, file=error.file)
 
