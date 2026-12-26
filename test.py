@@ -24,6 +24,8 @@ EXPECTED = {
     "original bound": "5\n",
     "compact checks": "1\n7\n3\n",
     "foobar": "foobar\n",
+    "prices": "1112\n946\n3\n20\n",
+    "divide": "3\n-4\n-4\n3\n-2\n2147483647\n-1073741824\n7\n10\nhalf\n",
     "bakery": "2400\n",
     "fizzbuzz": "1\n2\nFizz\n4\nBuzz\nFizz\n7\n8\nFizz\nBuzz\n11\nFizz\n13\n14\nFizzBuzz\n",
     "loop": "11\n12\n21\n22\n1\n2\n3\n2147483646\n2147483647\n6\n1\n3\n10\n",
@@ -40,9 +42,21 @@ FAILURES = {
 RUNTIME = {
     "explicit sentinel": "contract failed: intBalance > 0",
     "remainder by zero": "cannot take a remainder by 0",
+    "divide by zero": "cannot divide by 0",
+    "divide overflow": "overflow",
 }
 CASES = {
  "foobar": ((here/"examples/foobar.nl").read_text(), ""),
+ "prices": ((here/"examples/prices.nl").read_text(), ""),
+ "divide": ("""
+    intM = -7; intR = 7 / 2; intRPrint(); intR = intM / 2; intRPrint(); intR = 7 / -2; intRPrint();
+    intR = intM / -2; intRPrint(); intR = -6 / 3; intRPrint();
+    intLow = -2147483647 - 1; intR = (intLow + 1) / -1; intRPrint(); intR = intLow / 2; intRPrint();
+    intR = 1 + 2 * 9 / 3; intRPrint(); intA = 7; intA(*3, /2); intAPrint();
+    ifIntA(/3)Equals(3) { stringS = "half"; stringSPrint(); }
+ """, ""),
+ "divide by zero": ("intA = 5; intB = 0; intC = intA / intB; intCPrint();", ""),
+ "divide overflow": ("intA = -2147483647 - 1; intB = -1; intC = intA / intB; intCPrint();", ""),
  "bakery": ((here/"examples/bakery.nl").read_text(), ""),
  "fizzbuzz": ((here/"examples/fizzbuzz.nl").read_text(), ""),
  "loop": ("""
@@ -273,6 +287,9 @@ with tempfile.TemporaryDirectory() as d:
                       "loop as a type": "model loop { intA; }",
                       "null in counted loop": 'stringA; int?N; stringAInt(int?N); ifInt?NHasValue() { loop(1, 2) { int?NPrint(); stringAInt(int?N); } }',
                       "remainder by literal zero": "intA = 5 % 0;",
+                      "divide by literal zero": "intA = 5 / 0; intAPrint();",
+                      "divide step by zero": "intA = 5; intA(/0); intAPrint();",
+                      "divide text": 'stringA = "a" / "b"; stringAPrint();',
                       "remainder of text": 'stringA = "a" % "b";',
                       "change before set": "intTotl(+5);",
                       "change out of scope": "loop(1, 2) { intA = 1; } intA(+1);",

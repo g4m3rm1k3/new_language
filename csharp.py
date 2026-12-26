@@ -21,6 +21,11 @@ static class Rt
         }
         return result;
     }
+    public static int Divide(int a, int b)
+    {
+        if (b == 0) throw new DivideByZeroException("cannot divide by 0");
+        return checked((int)(((long)a - Remainder(a, b)) / b));
+    }
     public static int Remainder(int a, int b)
     {
         if (b == 0) throw new DivideByZeroException("cannot take a remainder by 0");
@@ -128,7 +133,10 @@ def count_item(n): return f"(int)i{n}"
 def value(name, kind): return name + (".Value" if kind == "int" else "!")
 def copy(code, kind): return f"new List<int>({code})" if kind == "listInt" else f"({code} with {{ }})"
 def list_of(items): return "new List<int> { " + ", ".join(items) + " }"
-def math(op, a, b, kind): return f"Rt.Remainder({a}, {b})" if op == "%" else f"({a} {op} {b})"
+def math(op, a, b, kind):
+    if op in ("/", "%"):
+        return f"Rt.{'Divide' if op == '/' else 'Remainder'}({a}, {b})"
+    return f"({a} {op} {b})"
 def has_value(name): return f"{name} != null"
 def equals(a, b, kind): return f"{a}.SequenceEqual({b})" if kind == "listInt" else f"{a} == {b}"
 def show(code, kind): return f"Console.WriteLine({f'Rt.Show({code})' if kind == 'listInt' else code});"

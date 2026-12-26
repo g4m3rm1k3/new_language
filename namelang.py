@@ -17,6 +17,8 @@ ACTIONS = ["ForUpdate", "HasValue", "Equals", "Length", "Print", "Under",
            "Read", "Over", "Each", "For", "Int", "Add", "Sum", "Max", "Or"]
 BLOCK_ACTIONS = ("Equals", "HasValue", "Over", "Under", "Each")
 BUILTIN_TYPES = ("listInt", "string", "int")
+STEPS = ("+", "-", "*", "/", "%")
+BY_ZERO = {"/": "cannot divide by 0", "%": "cannot take a remainder by 0"}
 # comparison -> how many values it takes
 CONDITIONS = {"Equals": 1, "Over": 1, "Under": 1, "HasValue": 0}
 
@@ -27,7 +29,7 @@ def name_pattern(models=()):
 TOKEN = re.compile(r"""
     (?P<skip>[ \t\r]+|//[^\n]*) | (?P<nl>\n) | (?P<num>\d+) |
     (?P<str>"[^"\n]*") | (?P<word>(?:[A-Za-z_]\w*::)?[A-Za-z_]\w*(?:\?[A-Z]\w*)?(?:\.[A-Za-z_]\w*(?:\?[A-Z]\w*)?)*) |
-    (?P<sym>=>|<=|>=|==|!=|\?{1,3}|[-+*%(){},;=:<>]) | (?P<bad>.)""", re.X)
+    (?P<sym>=>|<=|>=|==|!=|\?{1,3}|[-+*/%(){},;=:<>]) | (?P<bad>.)""", re.X)
 
 
 class LangError(Exception):
@@ -904,7 +906,7 @@ class Parser:
 
     def changed(self, ref, word):
         """intTotal(+5, *2): apply each step to a variable that already exists."""
-        if self.peek(1) not in ("+", "-", "*", "%"):
+        if self.peek(1) not in STEPS:
             raise LangError(f"line {ref.line}: write {word} = ...; to set a value, "
                             f"or start with a step, as in {word}(+...)", token=ref.line)
         return ("change", ref, self.steps(("ref", ref), word))
@@ -914,12 +916,12 @@ class Parser:
         self.expect("(")
         while self.peek() != ")":
             _, op, at = self.next()
-            if op not in ("+", "-", "*", "%"):
-                raise LangError(f"line {at}: a step starts with +, -, * or %, as in {word}(+...)",
+            if op not in STEPS:
+                raise LangError(f"line {at}: a step starts with +, -, *, / or %, as in {word}(+...)",
                                 token=at)
             right = self.atom()
-            if op == "%" and right == ("lit", 0):
-                raise LangError(f"line {at}: cannot take a remainder by 0", token=at)
+            if op in BY_ZERO and right == ("lit", 0):
+                raise LangError(f"line {at}: {BY_ZERO[op]}", token=at)
             left = ("math", op, left, right)
             if self.peek() != ")":
                 self.expect(",")
@@ -951,7 +953,7 @@ class Parser:
             if word != "else":
                 name = word[2:] if word.startswith("if") else word[6:]
                 name = name[:1].lower() + name[1:]
-                if self.peek() == "(" and self.peek(1) in ("+", "-", "*", "%", ")") and (
+                if self.peek() == "(" and self.peek(1) in (*STEPS, ")") and (
                         name == "this" or not self.ref(name, line).action):
                     if style:
                         raise LangError(f"line {line}: do not mix one-line and {{ }} forms in a chain")
@@ -1144,11 +1146,11 @@ class Parser:
 
     def term(self):
         left = self.atom()
-        while self.peek() in ("*", "%"):
+        while self.peek() in ("*", "/", "%"):
             _, op, line = self.next()
             right = self.atom()
-            if op == "%" and right == ("lit", 0):
-                raise LangError(f"line {line}: cannot take a remainder by 0", token=line)
+            if op in BY_ZERO and right == ("lit", 0):
+                raise LangError(f"line {line}: {BY_ZERO[op]}", token=line)
             left = ("math", op, left, right)
         return left
 
@@ -1429,10 +1431,10 @@ class Interpreter:
             a, b = self.eval(a, this), self.eval(b, this)
             if type(a) is not type(b) or not isinstance(a, (int, str)) or (isinstance(a, str) and op != "+"):
                 raise LangError(f"cannot do {a!r} {op} {b!r}")
-            if op == "%":       # takes the sign of b, so % 3 is always 0, 1 or 2
+            if op in BY_ZERO:   # rounds down, so % 3 is always 0, 1 or 2
                 if b == 0:
-                    raise LangError("cannot take a remainder by 0")
-                return a % b
+                    raise LangError(BY_ZERO[op])
+                return checked(a // b if op == "/" else a % b)
             return checked(a + b if op == "+" else a - b if op == "-" else a * b)
         raise LangError(f"'{kind}' cannot be used as a value")
 

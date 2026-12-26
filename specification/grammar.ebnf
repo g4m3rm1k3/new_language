@@ -36,7 +36,7 @@ change       = ref, stepList ;   (* int or string reference without an action *)
 stepList     = "(", step, { ",", step }, ")" ;
 steps        = stepList, ( "Equals" | "Over" | "Under" ),
                "(", expr, ")", block ;
-step         = ( "+" | "-" | "*" | "%" ), atom ;
+step         = ( "+" | "-" | "*" | "/" | "%" ), atom ;
 branch       = arguments, block | inline ;
 inline       = "(", [ expr, "," ], effect, ")", ";" ;
 effect       = ref, arguments | change | "this", "=", expr | "thisPrint", "(", ")"
@@ -44,7 +44,7 @@ effect       = ref, arguments | change | "this", "=", expr | "thisPrint", "(", "
 arguments    = "(", [ argument, { ",", argument }, [ "," ] ], ")" ;
 argument     = expr | "end" | typedName, "=>", expr | effect ;
 expr         = product, { ( "+" | "-" ), product } ;
-product      = atom, { ( "*" | "%" ), atom } ;
+product      = atom, { ( "*" | "/" | "%" ), atom } ;
 atom         = integer | string | ref | enumValue | "this" | "-", atom | "(", expr, ")" ;
 
 (* Lexical forms. A compound name is a single word token. *)

@@ -19,6 +19,12 @@ def remainder(a, b):
     return a % b
 
 
+def divide(a, b):
+    if b == 0:
+        raise ZeroDivisionError("cannot divide by 0")
+    return i32(a // b)
+
+
 def read_line():
     try:
         return input()
@@ -121,8 +127,8 @@ def value(name, kind): return name
 def copy(code, kind): return f"list({code})" if kind == "listInt" else f"replace({code})"
 def list_of(items): return "[" + ", ".join(items) + "]"
 def math(op, a, b, kind):
-    if op == "%":
-        return f"remainder({a}, {b})"
+    if op in ("/", "%"):
+        return f"{'divide' if op == '/' else 'remainder'}({a}, {b})"
     return f"i32({a} {op} {b})" if kind == "int" else f"({a} {op} {b})"
 def has_value(name): return f"{name} is not None"
 def equals(a, b, kind): return f"{a} == {b}"

@@ -13,7 +13,7 @@ Colours each part of a name separately, in `.nl` files:
 
 Conditions are split too: `ifIntPriceOver` is `if`, `Int`, `Price`, `Over`.
 
-From this directory, run `code --install-extension nl-syntax-0.5.0.vsix`, then
+From this directory, run `code --install-extension nl-syntax-0.6.0.vsix`, then
 reload VS Code.
 
 ## How it works

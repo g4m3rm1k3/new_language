@@ -134,6 +134,11 @@ static class Rt
         }
         return result;
     }
+    public static int Divide(int a, int b)
+    {
+        if (b == 0) throw new DivideByZeroException("cannot divide by 0");
+        return checked((int)(((long)a - Remainder(a, b)) / b));
+    }
     public static int Remainder(int a, int b)
     {
         if (b == 0) throw new DivideByZeroException("cannot take a remainder by 0");

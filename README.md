@@ -183,7 +183,7 @@ int?AgeOr(0, intShown);
 `int`, `string` and `listInt` start at zero, empty text and an empty list.
 `int?` and `string?` start at null. The question mark inside a name describes
 its type. A question mark after a requirement describes a fallback.
-Arithmetic supports `+`, `-`, `*`, `%` (remainder) and parentheses. Use `+` to join strings.
+Arithmetic supports `+`, `-`, `*`, `/` (rounds down), `%` (remainder) and parentheses. Use `+` to join strings.
 Set a value with `=`. Change it with steps, which run left to right:
 `intTotal(+5, *2);` or `stringWord(+"Buzz");`. Changing a variable that does not
 exist is an error, and so is setting one that is never used, so misspelled names

@@ -58,7 +58,7 @@ calls the user function on the unit. Import aliases can avoid a collision.
 | --- | --- |
 | Parentheses and resolved references | Group a value or select a field |
 | Unary minus | Right associative |
-| `*`, `%` | Left associative. `%` is defined below |
+| `*`, `/`, `%` | Left associative. `/` and `%` are defined below |
 | `+`, `-` | Left associative. Two strings permit only concatenation with `+` |
 | `=`, `=>` | Statement assignment, item update or lambda syntax only |
 
@@ -66,9 +66,10 @@ Comparisons in signatures are independent constraints on the same parameter.
 They do not produce general boolean expressions. An action invocation is a
 statement or an allowed effect argument. Calls cannot nest as ordinary values.
 
+`a / b` is a whole number, rounded down: `7 / 2` is 3 and `-7 / 2` is -4.
 `a % b` is the remainder. A nonzero remainder takes the sign of `b`, so
-`x % 3` is always 0, 1 or 2 and `-7 % 3` is 2, on every target. A remainder
-by 0 is an error, reported by the checker when the 0 is literal.
+`x % 3` is always 0, 1 or 2 and `-7 % 3` is 2, on every target. Dividing
+by 0 with either is an error, reported by the checker when the 0 is literal.
 
 Integers are signed 32-bit. Overflow is an error. Strings have Unicode
 code-point length. Plain defaults are 0, empty text and an empty integer list.
@@ -79,7 +80,7 @@ Enums are nominal, have distinct capitalized members, default to their first
 member and print its name. There is no implicit conversion to an integer.
 Different enum types cannot be compared even when member names match.
 
-There is no built-in bool, floating point, division, generic list,
+There is no built-in bool, floating point, generic list,
 list of models, or nested model field. Use integer flags by convention.
 This subset is suitable for the tutorial's integer estimates. It cannot yet
 represent general continuous geometry.
@@ -170,8 +171,8 @@ even with an `else`. These rules apply before execution, including in imports.
 
 A condition can apply steps to its value first: `ifIntAge(+2, *3, %5)Equals(0)`.
 Steps run left to right, each on the result so far, so there is no operator
-precedence between them: 1 becomes 3, then 9, then 4. A step is `+`, `-`, `*` or
-`%` followed by a literal, a variable or a calculation in parentheses. The
+precedence between them: 1 becomes 3, then 9, then 4. A step is `+`, `-`, `*`, `/`
+or `%` followed by a literal, a variable or a calculation in parentheses. The
 variable itself does not change. `Equals`, `Over` or `Under` follows and takes
 one value. These conditions take a block, not the one-line form, and can share a
 chain with other block conditions. Without steps, write `ifIntAgeEquals(5)`.

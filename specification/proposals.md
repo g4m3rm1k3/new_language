@@ -54,13 +54,12 @@ correct themselves.
 | Impossible contract | `intA : > 5 < 3` passes the check | Reject when no value can satisfy the literals |
 | Default breaks its own rule | `intA : > 5 ? 1` returns 1. This is documented, for sentinels | Require an example that shows it |
 | Loop gives up | `untilMax(3)` ends silently when the condition never became true | Require an `else` block for that case |
-| No division | `/` is rejected | Add whole-number division that fails on 0 and rounds down, to match `%` |
 | No portable number to text | `"n=" + intA` is rejected. `String` works only in WinUI windows | Make the `String` action portable |
 | Misleading error | `intAString(stringB);` reports that `stringB` does not exist, instead of that `String` is unavailable | Name the unavailable action |
 
 ## 4. Suggested order
 
 1. The impossible contract check. It adds safety without new syntax.
-2. Division and portable `String`.
+2. Portable `String`.
 3. One form per job, one row at a time, updating the existing programs.
 4. User-defined number types, which need the most design.
