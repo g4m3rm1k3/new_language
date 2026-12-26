@@ -219,6 +219,8 @@ def maths(action: str, values: list[str], kind: str) -> str:
 def to_double(code: str) -> str: return f"to_double({code})"
 def text(code: str, kind: str) -> str:
     return f"text({code})" if kind in ("double", "bool") else f"str({code})"
+def pick(tests: list[str], values: list[str]) -> str:
+    return "(" + "".join(f"{value} if {test} else " for test, value in zip(tests, values)) + values[-1] + ")"
 def has_value(name: str) -> str: return f"{name} is not None"
 def equals(a: str, b: str, kind: str) -> str: return f"{a} == {b}"
 def show(code: str, kind: str, ends: bool) -> str:

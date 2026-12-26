@@ -7,9 +7,9 @@ from collections.abc import Iterable
 from typing import Any, NoReturn
 
 from core.names import ANSWERS, BLOCK_ACTIONS, Ref
-from core.nodes import refs_in
+from core.nodes import Calculation, Joined, refs_in
 from core.source import LangError
-from core.values import checked, element, EnumDef, Fields, is_list, own
+from core.values import checked, display, element, EnumDef, Fields, is_list, own
 from core.types import Block, Functions, Node
 
 
@@ -86,6 +86,8 @@ def destinations(ref: Ref, args: list[Node]) -> list[Ref]:
 
 def whole_division(node: Node) -> bool:
     """Whether an int calculation divides, which drops the fraction."""
+    if node[0] == "pick":
+        return whole_division(node[2]) or any(whole_division(value) for _, _, value in node[1])
     return node[0] == "math" and (node[1] == "/" or whole_division(node[2]) or whole_division(node[3]))
 
 
@@ -94,6 +96,111 @@ def check_widening(node: Node) -> None:
     if whole_division(node):
         raise LangError("/ between ints drops the fraction before this becomes a double; "
                         "make one side a double, as in 5.0 / 2")
+
+
+def type_of(node: Node, functions: Functions, this: str) -> str:
+    """The type a value will have, without working it out."""
+    kind = node[0]
+    if kind == "lit":
+        return {bool: "bool", int: "int", float: "double"}.get(type(node[1]), "string")
+    if kind == "enum":
+        return node[1].type
+    if kind == "ref":
+        return node[1].type
+    if kind == "this":
+        return this
+    if kind == "answer":
+        return answer_type(node[1], functions)
+    if kind == "pick":
+        return picked_type([*(value for _, _, value in node[1]), node[2]], functions, this)
+    if kind == "math":
+        sides = [type_of(side, functions, this) for side in node[2:]]
+        return "string" if "string" in sides else "double" if "double" in sides else sides[0]
+    return "bool" if kind == "is" else "py"
+
+
+def picked_type(values: list[Node], functions: Functions, this: str) -> str:
+    return one_type([type_of(value, functions, this) for value in values])
+
+
+def one_type(found: list[str]) -> str:
+    """The one type of every value in if(..., a)Else(b)."""
+    kinds = list(dict.fromkeys(found))
+    if set(kinds) == {"int", "double"}:
+        return "double"
+    if len(kinds) > 1:
+        raise LangError(f"every value in an if must have the same type, not {kinds[0]} and {kinds[1]}")
+    return kinds[0]
+
+
+def check_reachable(branches: list[Any]) -> None:
+    """Reject a test that an earlier one always beats, such as Over(21) after Over(17)."""
+    def plain(node: Any) -> Any:
+        if isinstance(node, Ref):
+            return ("name", node.path, node.owner, node.glob, node.action)
+        if isinstance(node, (list, tuple)):
+            return tuple(map(plain, node))
+        return node
+
+    def constant(node: Node) -> Any:
+        if node[0] == "lit" and type(node[1]) in (int, float):
+            return node[1]
+        if node[0] == "math" and node[1] == "-" and node[2] == ("lit", 0) and node[3][0] == "lit":
+            return -node[3][1]
+        return None
+
+    def split(ref: Any, args: list[Node]) -> tuple[Any, Any, list[Node]]:
+        """The value tested, the kind of test and what it is compared with."""
+        if isinstance(ref, Calculation):
+            return plain(args[0]), ref.action, args[1:]
+        return plain(ref)[:-1], ref.action, args
+
+    def remainder(ref: Any, args: list[Node]) -> tuple[Any, int, int] | None:
+        """For this(%3)Equals(0): the value before the %, the 3 and the 0."""
+        if not isinstance(ref, Calculation) or ref.action != "Equals" or args[0][:2] != ("math", "%"):
+            return None
+        by, rest = constant(args[0][3]), constant(args[1])
+        return (plain(args[0][2]), by, rest) if type(by) is type(rest) is int and by > 0 else None
+
+    def implies(later: Any, earlier: Any) -> bool:
+        """Whether the earlier test holds every time the later one does."""
+        (ref, args), (before, given) = later, earlier
+        if isinstance(ref, Joined) and ref.word == "or":
+            return all(implies(part[1:], earlier) for part in args)
+        if isinstance(before, Joined) and before.word == "and":
+            return all(implies(later, part[1:]) for part in given)
+        if isinstance(before, Joined) and any(implies(later, part[1:]) for part in given):
+            return True
+        if isinstance(ref, Joined):
+            return any(implies(part[1:], earlier) for part in args)
+        if isinstance(before, Joined):
+            return False
+        subject, action, values = split(ref, args)
+        other, tested, bounds = split(before, given)
+        if subject != other:
+            wide, narrow = remainder(before, given), remainder(ref, args)       # (%15) is 0 only when (%3) is 0 too
+            return bool(wide and narrow and wide[0] == narrow[0] and narrow[1] % wide[1] == 0
+                        and narrow[2] % wide[1] == wide[2])
+        if action == tested and plain(values) == plain(bounds):
+            return True
+        a, b = (constant(v[0]) if len(v) == 1 else None for v in (values, bounds))
+        if a is None or b is None:
+            return False
+        return (action, tested) == ("Over", "Over") and a >= b or (action, tested) == ("Under", "Under") and a <= b \
+            or (action, tested) == ("Equals", "Over") and a > b or (action, tested) == ("Equals", "Under") and a < b
+
+    def text(ref: Any, args: list[Node]) -> str:
+        if isinstance(ref, (Joined, Calculation)) or len(args) > 1:
+            return f"the test on line {ref.line}"
+        name = "this" if ref.path[0] == "_" else ref.path
+        value = constant(args[0]) if args else ""
+        return f"{name}{ref.action or ''}({display(value)})" if args and value is not None else f"the test on line {ref.line}"
+
+    for i, (ref, args, _) in enumerate(branches):
+        for before, given, _ in branches[:i]:
+            if implies((ref, args), (before, given)):
+                raise LangError(f"line {ref.line}: this test is never reached, because {text(before, given)} above it already "
+                                "covers it; put the narrower test first", code="NL108", token=ref.line)
 
 
 def uses(node: object, read: set[str], written: list[Ref]) -> None:

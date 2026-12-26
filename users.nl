@@ -21,13 +21,13 @@ printLine userOlder.intAge;
 printLine userBuyer.intAge;
 
 userBuyer.Birthday(userBuyer);       // now change Ann herself
-ifUserBuyerEquals(userOlder) {
+if(userBuyerEquals(userOlder)) {
     stringNote = "same";
     printLine stringNote;
 }
 
 userBuyer.string?Email = "ann@example.com";
-ifUserBuyer.string?EmailHasValue() {
+if(userBuyer.string?EmailHasValue()) {
     printLine userBuyer.string?Email;
 }
 

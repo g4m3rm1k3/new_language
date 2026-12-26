@@ -26,7 +26,7 @@ fallback     = "???", signed | "?", signed, [ "??", signed ]
 signed       = [ "-" ], ( integer | double ) ;
 bool         = "true" | "false" ;
 block        = "{", { statement }, "}" ;
-statement    = ref, [ "=", ( expr | test, [ joinedTests ] ) | arguments ], ";"
+statement    = ref, [ "=", ( expr | tests ) | arguments ], ";"
              | call, ";"              (* the last argument is the destination *)
              | change, ";"
              | ref, arguments, [ "untilMax", "(", expr, ")" ], block
@@ -34,28 +34,27 @@ statement    = ref, [ "=", ( expr | test, [ joinedTests ] ) | arguments ], ";"
              | output, ";"
              | "return", expr, ";" ;
 count        = "loop", "(", expr, ",", expr, [ ",", typedName ], ")", block ;
-chain        = ifHead, ( branch | steps, block | joined ),   (* a head may also start a call, as in test *)
-               { elseIfHead, ( branch | steps, block | joined ) }, [ "else", ( block | inline ) ] ;
+chain        = "if", "(", tests, ")", block, { "elseIf", "(", tests, ")", block }, [ "else", block ] ;
+pick         = "if", "(", tests, ",", expr, ")", { "ElseIf", "(", tests, ",", expr, ")" },
+               "Else", "(", expr, ")" ;              (* a value; expr may not hold another pick *)
 change       = ref, ( stepList | "(", atom, { ",", step }, ")" ) ;   (* int or string reference without an action *)
 stepList     = "(", step, { ",", step }, ")" ;
 steps        = stepList, ( "Equals" | "Over" | "Under" ),
                "(", expr, ")" ;
-joined       = [ arguments | steps ], [ joinedTests ], block ;
+tests        = test, [ joinedTests ] ;
+joinedTests ], block ;
 joinedTests  = "and", test, { "and", test } | "or", test, { "or", test } ;
 test         = ( ref | "this" ), ( arguments | steps ) | ref   (* a ref alone must be a bool *)
              | call, [ ( "Equals" | "Over" | "Under" | "Near" ), arguments ] ;
 step         = ( "+" | "-" | "*" | "/" | "%" ), atom ;
-branch       = arguments, block | inline ;
-inline       = "(", [ expr, "," ], effect, ")", ";" ;
-effect       = call | change | "this", "=", expr | "this", stepList | output
-             | "return", expr ;
+effect       = call | change | "this", "=", expr | "this", stepList | output ;
 output       = "print", expr | "printLine", [ expr ] ;
 call         = ref, arguments, { capitalName, arguments } ;
 arguments    = "(", [ argument, { ",", argument }, [ "," ] ], ")" ;
 argument     = expr | "end" | typedName, "=>", ( expr | effect ) | effect ;
 expr         = product, { ( "+" | "-" ), product } ;
 product      = atom, { ( "*" | "/" | "%" ), atom } ;
-atom         = integer | double | "pi" | bool | string | ref | call | enumValue | "this" | "-", atom | "(", expr, ")" ;
+atom         = integer | double | "pi" | bool | string | ref | call | pick | enumValue | "this" | "-", atom | "(", expr, ")" ;
 
 (* Lexical forms. A compound name is a single word token. *)
 ref          = [ identifier, "::" ], ( typedName | "this", capitalName ),
@@ -65,9 +64,6 @@ type         = plainType | "list", ? plainType with its first letter uppercased 
 plainType    = "int" | "double" | "bool" | "string" | lowerName ;
 capitalType  = ? type with its first letter uppercased ? ;
 enumValue    = lowerName, ".", capitalName ;
-ifHead       = "if", ( capitalizedRef | "This" ) ;
-elseIfHead   = "elseIf", ( capitalizedRef | "This" ) ;
-capitalizedRef = ? ref with its first character uppercased ? ;
 identifier   = ( lower | upper | "_" ), { wordChar } ;
 capitalName  = upper, { wordChar } ;
 lowerName    = lower, { lower } ;

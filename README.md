@@ -5,7 +5,7 @@ type, the value being used and the action. A function signature tells you which
 inputs it accepts, what happens when they are missing or invalid, and what the
 result must satisfy.
 
-**Start here** · [Build a WinUI job planner](tutorial/README.md) ·
+**Start here** · [Every feature by example](docs/guide.md) · [Build a WinUI job planner](tutorial/README.md) ·
 [Portable grammar](specification/grammar.ebnf) · [Semantics and limits](specification/semantics.md)
 
 ```nl
@@ -30,7 +30,7 @@ printLine intWalletWithdraw(30);                    // 70
 printLine intWalletWithdraw(30)Withdraw(20);        // 50
 intWalletWithdraw(30)Withdraw(20, intLeft);         // intLeft is 50
 intWalletWithdraw(30, intX => printLine intX);      // 70, without keeping it
-ifIntWalletWithdraw(30)Over(50) { printLine "enough left"; }
+if(intWalletWithdraw(30)Over(50)) { printLine "enough left"; }
 ```
 
 ## Run the examples
@@ -94,8 +94,8 @@ changing an input would be surprising, as in `withdraw`.
 
 ```nl
 function menu(intChoice: > 0 ? -1 ?? -2, stringAction) {
-    ifThisEquals(-1, return "Quit");
-    ifThisEquals(-2, return "Ask again");
+    if(thisEquals(-1)) { return "Quit"; }
+    if(thisEquals(-2)) { return "Ask again"; }
     return "Continue";
 }
 ```
@@ -109,7 +109,7 @@ what each sentinel means. The defaults must still match the parameter type.
 
 ```nl
 function canAfford(intBalance: > 0 ?? -1) {
-    ifThisEquals(-1, return 0);
+    if(thisEquals(-1)) { return 0; }
     return 1;
 }
 
@@ -159,6 +159,8 @@ The compiler checks signatures and argument types. Value checks run at call time
 
 ## Language guide
 
+[Every feature by example](docs/guide.md) shows each case with its output. The tests run it.
+
 | Example | What to look for |
 | --- | --- |
 | [tutorial/example.nl](tutorial/example.nl) | Enums, interfaces and the WinUI planning module |
@@ -166,7 +168,7 @@ The compiler checks signatures and argument types. Value checks run at call time
 | [contracts.nl](contracts.nl) | Input checks, result checks and fallbacks |
 | [scopes.nl](scopes.nl) | Lazy totals and lists owned by a loop iteration or a function call |
 | [demo.nl](demo.nl) | Lists, ranges, functions and interactive input |
-| [conditions.nl](conditions.nl) | One-line and block conditions |
+| [conditions.nl](conditions.nl) | Conditions |
 | [users.nl](users.nl) | Models, field defaults, copies and methods |
 | [modules.nl](modules.nl) and [lists.nl](lists.nl) | Importing a function under a local name |
 | [window.nl](window.nl) | Python-only Tkinter interface and event handler |
@@ -184,7 +186,7 @@ stringName = "Ann";
 listIntPrices(5, 12, 20);
 stringText = "42";
 stringTextInt(int?Age);           // null if parsing fails
-ifInt?AgeHasValue() {
+if(int?AgeHasValue()) {
     printLine int?Age;
 }
 int?AgeOr(0, intShown);
@@ -216,11 +218,11 @@ listIntOrders(5, 20, 50);
 listIntPrices(10, 15, 30);
 listIntOrdersEach(intOrder) {
     listIntPricesEach() {
-        ifThisUnder(intOrder) {
+        if(thisUnder(intOrder)) {
             intOrder::intTotal(+this);
         }
     }
-    ifIntTotalHasValue() {
+    if(intTotalHasValue()) {
         printLine intTotal;             // 25, then 55
     }
 }
@@ -234,7 +236,7 @@ outer loop an explicit item name to use it as an owner.
 ```nl
 function calculate(listIntPrices, intResult) {
     listIntPricesEach() {
-        ifThisOver(10) {
+        if(thisOver(10)) {
             calculate::intTotal(+this);
         }
     }
@@ -277,7 +279,7 @@ writing files. See [resolution rules](specification/semantics.md).
 ```nl
 listIntPrices(5, 12, 20);
 listIntPricesEach(intPrice) {
-    ifIntPriceOver(10) {
+    if(intPriceOver(10)) {
         printLine intPrice;
     }
 }
@@ -290,18 +292,17 @@ Use `loop` to count. Both ends are included, and `this` is the current number:
 
 ```nl
 loop(1, 15) {
-    ifThis(%5)Equals(0) { printLine this; }      // 5, 10, 15
+    if(this(%5)Equals(0)) { printLine this; }      // 5, 10, 15
 }
 ```
 
 Put steps in parentheses to test a calculation. They run left to right, so
-`ifIntAge(+2, *3, %5)Equals(0)` adds 2, multiplies by 3, takes the remainder by 5
+`if(intAge(+2, *3, %5)Equals(0))` adds 2, multiplies by 3, takes the remainder by 5
 and then compares. `intAge` itself does not change. Without steps, write
-`ifIntAgeEquals(5)`. See [FizzBuzz](examples/fizzbuzz.nl).
+`if(intAgeEquals(5))`. See [FizzBuzz](examples/fizzbuzz.nl).
 
 A range stays active until changed. Use `For(end, 0, -1)` for reverse order.
-In a one-line condition, `this` is the tested value. In `For`, it is the
-current item. Use `elseIf` and `else` in the same style as the initial `if`.
+In `For` and `Each`, `this` is the current item.
 `stringAnswerEquals("quit") untilMax(3) { ... }` checks before each iteration
 and runs the body at most three times.
 
@@ -348,10 +349,10 @@ doubleSide = 3; doubleSide(*1.5);          // 4.5
 doubleSideSqrt(doubleRoot);
 doubleSideRound(intWhole);                 // 5: a double never becomes an int by itself
 boolBig = doubleSideOver(4) and intWholeUnder(10);
-ifBoolBig { printLine doubleRoot; }
+if(boolBig) { printLine doubleRoot; }
 intSeconds = 3725;
 intSecondsDivMod(60, intMinutes, intLeft); // 62 and 5
-ifDoubleSideNear(4.5, 0.001) { printLine "close enough"; }
+if(doubleSideNear(4.5, 0.001)) { printLine "close enough"; }
 ```
 
 `doubleX = 5 / 2;` is an error, because `/` between ints drops the fraction. Write
@@ -387,14 +388,24 @@ original value:
 
 ```nl
 loop(1, 15) {
-    ifThis(%3)Equals(0) and this(%5)Equals(0) { printLine "FizzBuzz"; }
-    elseIfThis(%3)Equals(0) { printLine "Fizz"; }
-    elseIfThis(%5)Equals(0) { printLine "Buzz"; }
+    if(this(%3)Equals(0) and this(%5)Equals(0)) { printLine "FizzBuzz"; }
+    elseIf(this(%3)Equals(0)) { printLine "Fizz"; }
+    elseIf(this(%5)Equals(0)) { printLine "Buzz"; }
     else { printLine this; }
 }
 ```
 
 Use one joining word per condition. To combine both, put one `if` inside another.
+
+## if, for doing and for choosing
+
+```nl
+if(intAgeOver(17)) { printLine "adult"; } else { printLine "child"; }
+stringGroup = if(intAgeOver(21), "old timer")ElseIf(intAgeOver(17), "adult")Else("child");
+```
+
+With a block it does something. With a comma it picks a value. A test that can never be
+reached, such as over 21 after over 17, is an error.
 
 ## Comments
 

@@ -1,6 +1,6 @@
 # NameLang portable core · draft 1
 
-Read with [the grammar](grammar.ebnf) and [conformance cases](../test.py).
+Read with [the guide by example](../docs/guide.md), [the grammar](grammar.ebnf) and [conformance cases](../test.py).
 The grammar describes forms. These rules restrict which combinations are legal.
 The reference checker is `python compiler.py --check file.nl --json`.
 It parses and generates in memory without executing the program or writing output.
@@ -19,7 +19,7 @@ After a requirement, `?`, `??` and `???` introduce defaults.
 
 Keywords are contextual. Declaration heads are `target using from as enum
 interface implements model function example`. Control and expression words include
-`if elseIf else loop untilMax return this print printLine and or end global`. Python additionally
+`if elseIf else ElseIf Else loop untilMax return this print printLine and or end global`. Python additionally
 uses `handler` and the `py` prefix. Type names use lowercase ASCII letters.
 The built-in types and `list this end global if else loop function return enum interface
 implements model print printLine and or true false pi` are unavailable as user type names. Avoid contextual keywords
@@ -27,8 +27,7 @@ as identifiers. Use ASCII identifiers for cross-target source.
 
 Resolve a reference in this order.
 
-1. Recognize a condition head, remove `if` or `elseIf` and lowercase the next
-   initial. Resolve any `owner::` against enclosing lexical owners. Recognize
+1. Resolve any `owner::` against enclosing lexical owners. Recognize
    `global` before a capitalized type. Recognize a declared type, optional
    nullable marker and nonempty capitalized variable stem.
 2. Resolve `operation.Pocket` as an enum constant when the left side is an
@@ -90,7 +89,7 @@ differ between systems.
 
 `bool` is `true` or `false`, set with `=`. The right side may be a whole test:
 `boolDeep = doubleZUnder(-5) and intTool(%2)Equals(0);`. A bool is a test by itself:
-`ifBoolDeep { }`. For the opposite use `ifBoolDeepEquals(false) { }`. `Equals(true)`
+`if(boolDeep) { }`. For the opposite use `if(boolDeepEquals(false)) { }`. `Equals(true)`
 is rejected as a second way to write the same thing. `pi` is a double literal.
 
 | Action | On | Gives |
@@ -151,7 +150,7 @@ There are no lookup tables or dates yet.
    return. A loop may run zero times, so it does not count. A list or model
    result only has to be set or added to somewhere. A one-parameter free function containing a return has
    an implicit integer result. The parser also permits omitted semicolons on
-   a final return before `}` or on a one-line return branch.
+   a final return before `}`.
 5. Validate the result against the original resolved inputs, even if local
    copies changed. A result may have a `?` default. Commit the completed value
    once, copying lists and models. A failed call does not assign its destination.
@@ -172,7 +171,7 @@ another line, everything in the parentheses goes in and the answer is the value.
 | `intWalletWithdraw(30, intX => printLine intX);` | is `intX` in the one thing the lambda runs |
 | `printLine intWalletWithdraw(30);` | is printed |
 | `intTotal = intWalletWithdraw(30) * 2;` | is used in the calculation |
-| `ifIntWalletWithdraw(30)Over(50) { }` | is tested. A bool answer is a test by itself |
+| `if(intWalletWithdraw(30)Over(50)) { }` | is tested. A bool answer is a test by itself |
 
 Calls chain: `intWalletWithdraw(30)Withdraw(20, intLeft);` runs the second on the
 answer of the first, and only the last call has a destination. In a chain, `this`
@@ -236,8 +235,8 @@ supplies its value. A first change such as
 empty list. After a
 conditional write, use `HasValue` or `Or` before reading. A stored zero exists.
 
-Use either block or inline form throughout a conditional chain. First true
-branch wins. For each enum subject compared to a literal member with `Equals`,
+`if(test) { } elseIf(test) { } else { }` does something. The first true branch wins.
+A test always stands in the brackets of the `if`, with its normal name. For each enum subject compared to a literal member with `Equals`,
 the chain must cover every declared member or end in an explicit `else`.
 Only literal cases count toward coverage. A comparison between variables
 does not itself start a coverage obligation. Independent `if` statements
@@ -245,20 +244,28 @@ are separate chains. An isolated literal test can use `else {}` to explicitly
 ignore other members. Duplicate literal cases for the same subject fail
 even with an `else`. These rules apply before execution, including in imports.
 
-A condition can apply steps to its value first: `ifIntAge(+2, *3, %5)Equals(0)`.
+`if(test, value)ElseIf(test, value)Else(value)` picks a value and may stand wherever a
+value may. `Else` is required. All values have one type, except that an int beside a
+double becomes a double. Only the chosen value is worked out. A value may use what its
+own test proved with `HasValue`. A value `if` cannot stand inside another's value.
+After `)` the words are `ElseIf` and `Else`. After `}` they are `elseIf` and `else`.
+
+A test that an earlier one in the same chain always covers is error `NL108`. This is
+found for `Over`, `Under` and `Equals` with number literals on the same value, for the
+same test written twice, for `(%15)Equals(0)` after `(%3)Equals(0)`, and through `and`
+and `or`. Two earlier tests that only together cover a later one are not found.
+
+A test can apply steps to its value first: `if(intAge(+2, *3, %5)Equals(0))`.
 Steps run left to right, each on the result so far, so there is no operator
 precedence between them: 1 becomes 3, then 9, then 4. A step is `+`, `-`, `*`, `/`
 or `%` followed by a literal, a variable or a calculation in parentheses. The
 variable itself does not change. `Equals`, `Over` or `Under` follows and takes
-one value. These conditions take a block, not the one-line form, and can share a
-chain with other block conditions. Without steps, write `ifIntAgeEquals(5)`.
+one value. Without steps, write `if(intAgeEquals(5))`.
 A literal `%` step that cannot change the result, as in `(%3, %5)`, is an error.
 
-`and` and `or` join whole tests: `ifThis(%3)Equals(0) and this(%5)Equals(0) { }`.
-After the joining word a name keeps its small first letter. Each test starts from the
+`and` and `or` join whole tests: `if(this(%3)Equals(0) and this(%5)Equals(0)) { }`. Each test starts from the
 original values. Tests run left to right and stop once the answer is known. `and` and
-`or` cannot be mixed in one condition; put one `if` inside another. Joined tests need
-a block. `HasValue` joined with `and` proves its path for the later tests and the
+`or` cannot be mixed in one condition; put one `if` inside another. `HasValue` joined with `and` proves its path for the later tests and the
 block. Joined with `or` it proves nothing. Joined tests do not count toward enum
 coverage. `&` and `|` are reserved and rejected.
 
@@ -266,7 +273,7 @@ coverage. `&` and `|` are reserved and rejected.
 and stays on the line, so any other ending is printed as text: `print this; print ", ";`.
 `printLine;` only ends the line. `print;` is rejected. The value can be any expression:
 `printLine "Fizz";`, `print this;`, `printLine listIntA;`. Both are statements, also allowed
-as the effect of a one-line condition and in `For(printLine this)`. There is no `Print`
+in `For(printLine this)` and after `=>`. There is no `Print`
 action. A nullable value must be proven with `HasValue` first.
 
 As a statement, parentheses build a number or text from pieces.
@@ -299,8 +306,7 @@ null write, including replacement of a containing record, invalidates that proof
 Loop bodies must remain safe on subsequent iterations. `untilMax` tests before
 each pass and runs at most the given count.
 
-`this` in an inline branch denotes its tested subject. Within an item operation
-it denotes the innermost item. Otherwise a number receiver supplies it in a
+Within an item operation `this` denotes the innermost item. Otherwise a number receiver supplies it in a
 function. Prefer explicit names for outer values. `Each` binds a local item.
 `ForUpdate` writes items back, as does `For(this(+5))`. `this.intCents` reads a field
 of a model item. `For(lambda, destination)` produces a new list.
@@ -335,10 +341,11 @@ indicates failure. Invalid command syntax is a separate usage error.
 | NL105 | An example did not give the stated result |
 | NL106 | A variable is set but never used |
 | NL107 | A function may finish without setting its result |
+| NL108 | A test that an earlier one always covers |
 | NL201 | Window declaration or control binding error |
 
 Token-backed diagnostics report a one-based line and column and token length
 in Unicode code points. Parser errors in imports retain their originating module.
-Some general errors still derive a line from the message and lack a span.
+Some general errors have the line of their statement and lack a span.
 Unknown locations are null. Runtime
 exceptions are separate. The checker does not build generated host code.

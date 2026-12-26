@@ -1,7 +1,7 @@
 // A module: only models and functions.
 function keepOver(listIntItems, intLimit, listIntResult) {
     listIntItemsEach(intItem) {
-        ifIntItemOver(intLimit) {
+        if(intItemOver(intLimit)) {
             listIntResultAdd(intItem);
         }
     }

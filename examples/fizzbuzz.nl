@@ -2,15 +2,15 @@ target csharp, python;
 
 loop(1, 30) {
     stringWord = "";
-    ifThis(%3)Equals(0) { stringWord(+"Fizz"); }
-    ifThis(%5)Equals(0) { stringWord(+"Buzz"); }
-    ifStringWordEquals("") { printLine this; } else { printLine stringWord; }
+    if(this(%3)Equals(0)) { stringWord(+"Fizz"); }
+    if(this(%5)Equals(0)) { stringWord(+"Buzz"); }
+    if(stringWordEquals("")) { printLine this; } else { printLine stringWord; }
 }
 
 loop(1, 101){
-    ifThis(%15)Equals(0){printLine"FizzBuzz";}
-    elseIfThis(%3)Equals(0){printLine"Fizz";}
-    elseIfThis(%5)Equals(0){printLine"Buzz";}
+    if(this(%15)Equals(0)){printLine"FizzBuzz";}
+    elseIf(this(%3)Equals(0)){printLine"Fizz";}
+    elseIf(this(%5)Equals(0)){printLine"Buzz";}
     else { printLine this; }
 }
 

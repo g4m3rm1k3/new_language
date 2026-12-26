@@ -3,7 +3,7 @@ target csharp, python;
 // Your own function: works on any listInt. The last value is the result.
 function keepOver(listIntItems, intLimit, listIntResult) {
     listIntItemsEach(intItem) {
-        ifIntItemOver(intLimit) {
+        if(intItemOver(intLimit)) {
             listIntResultAdd(intItem);
         }
     }
@@ -30,7 +30,7 @@ printLine listIntPrices;                     // [5, 12, 20]
 // User input
 stringAgeRead("How old are you? ");
 stringAgeInt(int?Age);
-ifInt?AgeHasValue() {
+if(int?AgeHasValue()) {
     int?Age(+1);
     printLine int?Age;
 }
@@ -66,13 +66,13 @@ printLine userOlder.intAge;
 printLine userBuyer.intAge;
 
 userBuyer.Birthday(userBuyer);       // now change Ann herself
-ifUserBuyerEquals(userOlder) {
+if(userBuyerEquals(userOlder)) {
     stringNote = "same";
     printLine stringNote;
 }
 
 userBuyer.string?Email = "ann@example.com";
-ifUserBuyer.string?EmailHasValue() {
+if(userBuyer.string?EmailHasValue()) {
     printLine userBuyer.string?Email;
 }
 
@@ -90,17 +90,17 @@ stringTextInt(int?Number);
 intUserInput;
 int?NumberOr(0, intUserInput);
 
-ifIntUserInputOver(10, printLine this);
-elseIfIntUserInputOver(5, this = this + 1);
-else(printLine this);
+if(intUserInputOver(10)) { printLine intUserInput; }
+elseIf(intUserInputOver(5)) { intUserInput = intUserInput + 1; }
+else { printLine intUserInput; }
 printLine intUserInput;
 
 // Block form
-ifIntUserInputOver(10) {
+if(intUserInputOver(10)) {
     stringSize = "big";
     printLine stringSize;
 }
-elseIfIntUserInputOver(5) {
+elseIf(intUserInputOver(5)) {
     stringSize = "medium";
     printLine stringSize;
 }

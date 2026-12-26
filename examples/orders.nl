@@ -13,7 +13,7 @@ function orderTotal(listItemOrder, intResult : >= 0) {
 // Keep the names of the items that cost more than the limit.
 function namesOver(listItemOrder, intLimit, listStringResult) {
     listItemOrderEach(itemLine) {
-        ifItemLine.intCentsOver(intLimit) { listStringResultAdd(itemLine.stringName); }
+        if(itemLine.intCentsOver(intLimit)) { listStringResultAdd(itemLine.stringName); }
     }
 }
 

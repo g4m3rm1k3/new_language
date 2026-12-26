@@ -7,17 +7,17 @@ stringTextInt(int?Number);
 intUserInput;
 int?NumberOr(0, intUserInput);
 
-ifIntUserInputOver(10, printLine this);
-elseIfIntUserInputOver(5, this = this + 1);
-else(printLine this);
+if(intUserInputOver(10)) { printLine intUserInput; }
+elseIf(intUserInputOver(5)) { intUserInput = intUserInput + 1; }
+else { printLine intUserInput; }
 printLine intUserInput;
 
 // Block form
-ifIntUserInputOver(10) {
+if(intUserInputOver(10)) {
     stringSize = "big";
     printLine stringSize;
 }
-elseIfIntUserInputOver(5) {
+elseIf(intUserInputOver(5)) {
     stringSize = "medium";
     printLine stringSize;
 }

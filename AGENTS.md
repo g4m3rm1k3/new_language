@@ -12,6 +12,8 @@ Read [the portable semantics](specification/semantics.md) and
   `python compiler.py --check tutorial/planning.nl --target csharp --json`.
   An empty diagnostics list
   is a static check, not evidence that the generated app built or ran.
+- Every feature and every case has a program in `docs/guide.md`. When behavior changes, change
+  the guide in the same commit. `python -m tests.guide` runs its programs in all three ways.
 - When changing semantics, update the interpreter and both targets. Add expected
   output and rejection cases to `test.py`. Run `python test.py`. Preserve tests
   for invalid versus missing defaults, aliases, scoped values and ambiguous names.

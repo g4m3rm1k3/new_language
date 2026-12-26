@@ -6,9 +6,9 @@ import copy
 import math
 import pathlib
 import re
-from typing import Any
+from typing import Any, NoReturn
 
-from core.checks import answer_type, check_answer, uses
+from core.checks import answer_type, check_answer, check_reachable, uses
 from core.names import ACTIONS, ANSWERS, BLOCK_ACTIONS, CONDITIONS, ONLY_ON, Ref
 from core.nodes import BY_ZERO, Calculation, Example, Joined, refs_in, STEPS
 from core.source import LangError
@@ -50,6 +50,8 @@ class StatementParser:
             depth += (a == "{") - (a == "}")
             if a == "function" and depth == 0:
                 word = name[:1].upper() + name[1:]
+                if word in ("If", "ElseIf", "Else"):
+                    raise LangError(f"line {line}: a function cannot be called '{name}'", token=line)
                 if word in self.actions:
                     raise LangError(f"line {line}: '{name}' is already an action")
                 self.actions.append(word)
@@ -154,9 +156,11 @@ class StatementParser:
             node = self.print_statement()
             self.expect(";")
             return node
-        if re.match(r"if[A-Z]", word):
+        if word == "if":
             return self.chain()
-        if word == "else" or re.match(r"elseIf", word):
+        if re.match(r"(if|elseIf)[A-Z]", word):
+            self.old_if()
+        if word in ("else", "elseIf"):
             raise LangError(f"line {line}: '{word}' must come straight after an if")
         if re.fullmatch(r"py[A-Z]\w*", word) and self.peek(1) == "=":
             self.i += 2
@@ -235,7 +239,7 @@ class StatementParser:
                             f"'{ref.action}', so it needs () or a different name")
         if block is not None and limit is None and ref.action in CONDITIONS:
             raise LangError(f"line {line}: start a condition with if, "
-                            f"as in if{word[0].upper()}{word[1:]}(...)")
+                            f"as in if({word}(...)) {{ }}")
         if limit is not None and block is None:
             raise LangError(f"line {line}: untilMax needs a block")
         if ref.field and not ref.action and args is None and value is None:
@@ -399,7 +403,7 @@ class StatementParser:
     def truth(self) -> Node:
         """The value after boolDeep = : true, another bool, or a whole test."""
         kind, word, line = self.t[self.i]
-        if kind != "word" or word in WORDS or self.peek(1) == ";" or word.split(".")[0] in self.libs:
+        if kind != "word" or word in WORDS or word == "if" or self.peek(1) == ";" or word.split(".")[0] in self.libs:
             return self.expr()
         self.next()
         ref, args = self.exact_test(word, line)
@@ -414,7 +418,7 @@ class StatementParser:
         return ref, args
 
     def test(self, word: str, name: str, line: int) -> tuple[Any, list[Node]]:
-        """One test, such as ThisOver(3) after if, or intAOver(3) after and."""
+        """One test, such as thisOver(3) or intAOver(3)."""
         if self.peek() == "(" and self.peek(1) in (*STEPS, ")") and (
                 name == "this" or not self.ref(name, line).action):
             return self.test_steps(word, name, line)
@@ -426,13 +430,13 @@ class StatementParser:
         if ref.action not in CONDITIONS:
             raise LangError(f"line {line}: '{word}' needs to end in "
                             "Over, Under, Equals or HasValue")
-        args = self.args(effects=("return", "print"))
+        args = self.args()
         if ref.type == "bool" and ref.action == "Equals" and args[:1] == [("lit", True)]:
             raise LangError(f"line {line}: a bool is already a test, so write {word[:-6].rstrip('.')}", token=line)
         return ref, args
 
     def answer_test(self, word: str, ref: Ref, line: int) -> tuple[Calculation, list[Node]]:
-        """ifIntWalletWithdraw(30)Over(50): a test on an answer. A bool answer is a test by itself."""
+        """if(intWalletWithdraw(30)Over(50)): a test on an answer. A bool answer is a test by itself."""
         node = self.chained(("answer", ref, self.args(), None))
         last = node[1]
         if last.action in self.actions and last.action not in ACTIONS and last.action not in self.functions:
@@ -455,7 +459,7 @@ class StatementParser:
         return Calculation(action, line), [node, *args]
 
     def test_steps(self, word: str, name: str, line: int) -> tuple[Calculation, list[Node]]:
-        """ifIntA(+2, *3, %5)Equals(0): the variable itself does not change."""
+        """if(intA(+2, *3, %5)Equals(0)): the variable itself does not change."""
         subject = None if name == "this" else self.ref(name, line)
         left = self.steps(("ref", subject) if subject else ("this",), word)
         action = self.next()[1]
@@ -471,7 +475,7 @@ class StatementParser:
         return Calculation(action, line), [left, *args]
 
     def joined(self, ref: Any, args: list[Node]) -> tuple[Joined, list[Node]]:
-        """The rest of: ifThis(%3)Equals(0) and this(%5)Equals(0) { }"""
+        """The rest of: if(this(%3)Equals(0) and this(%5)Equals(0)) { }"""
         joiner, first = self.peek(), self.t[self.i][2]
         tests: list[Node] = [("test", ref, args)]
         while self.peek() in ("and", "or"):
@@ -490,66 +494,90 @@ class StatementParser:
             tests.append(("test", *self.exact_test(word, at)))
         return Joined(joiner, first), tests
 
+    def whole_test(self) -> tuple[Any, list[Node]]:
+        """What stands in the brackets of an if: one test, or several joined with and / or."""
+        kind, word, line = self.next()
+        if kind != "word" or word in WORDS or word in PRINTS:
+            raise LangError(f"line {line}: an if needs a test, such as if(intAgeOver(17))", token=line)
+        if word[0].isupper():
+            raise LangError(f"line {line}: write {word[0].lower()}{word[1:]} inside if( )", token=line)
+        ref, args = self.exact_test(word, line)
+        return self.joined(ref, args) if self.peek() in ("and", "or") else (ref, args)
+
     def chain(self) -> Node:
-        """if... / elseIf... / else, either all blocks or all one-liners."""
+        """if(test) { } elseIf(test) { } else { }"""
         branches: list[Any] = []
         otherwise: Block | None = None
-        style: bool | None = None
         while True:
             _, word, line = self.next()
-            if word != "else":
-                name = word[2:] if word.startswith("if") else word[6:]
-                ref, args = self.test(word, name[:1].lower() + name[1:], line)
-                one_line = False
-                if not isinstance(ref, Calculation) and ref.action:
-                    count = CONDITIONS[ref.action]
-                    if len(args) not in (count, count + 1):
-                        raise LangError(f"line {line}: wrong number of values for {word}")
-                    one_line = len(args) > count
-                if self.peek() in ("and", "or"):
-                    if one_line:
-                        raise LangError(f"line {line}: tests joined with '{self.peek()}' need a {{ }} block",
-                                        token=line)
-                    ref, args = self.joined(ref, args)
-                    if self.peek() != "{":
-                        raise LangError(f"line {line}: tests joined with '{ref.word}' need a {{ }} block", token=line)
-                if isinstance(ref, Calculation) and self.peek() != "{":
-                    raise LangError(f"line {line}: a test on a calculation or an answer needs a {{ }} block", token=line)
-                if one_line:
-                    subject = copy.copy(ref)
-                    subject.action = None
-                    body = [self.one_liner(args.pop(), subject, line)]
-                    if body[0][0] != "return" or self.peek() == ";":
-                        self.expect(";")
-                else:
-                    body = self.braces(line)
-                branches.append((ref, args, body))
+            if word == "else":
+                if self.peek() == "(":
+                    raise LangError(f"line {line}: write else {{ ... }} here", token=line)
+                otherwise = self.braces(line)
             else:
-                one_line = self.peek() == "("
-                if one_line and style is False:
-                    raise LangError(f"line {line}: write else {{ ... }} here; "
-                                    "do not mix one-line and { } forms in a chain", token=line)
-                if one_line:
-                    args = self.args(effects=("return", "print"))
-                    if len(args) != 1:
-                        raise LangError(f"line {line}: else takes one thing to run")
-                    paths = {r.path for r, _, _ in branches}
-                    subject = None
-                    if len(paths) == 1:
-                        subject = copy.copy(branches[0][0])
-                        subject.action = None
-                    otherwise = [self.one_liner(args[0], subject, line)]
-                    if otherwise[0][0] != "return" or self.peek() == ";":
-                        self.expect(";")
-                else:
-                    otherwise = self.braces(line)
-            if style is not None and style != one_line:
-                raise LangError(f"line {line}: do not mix one-line and {{ }} forms in a chain")
-            style = one_line
+                self.expect("(")
+                ref, args = self.whole_test()
+                if self.peek() == ",":
+                    raise LangError(f"line {line}: to do something, write if(...) {{ ... }}; an if with a comma "
+                                    "picks a value, so it goes after = or print", token=line)
+                self.expect(")")
+                if self.peek() != "{":
+                    raise LangError(f"line {line}: follow the test with a {{ }} block", token=line)
+                branches.append((ref, args, self.braces(line)))
             following = self.peek()
-            if word == "else" or not (following == "else" or following.startswith("elseIf")):
+            if re.match(r"elseIf[A-Z]", following):
+                self.old_if()
+            if following in ("Else", "ElseIf"):
+                raise LangError(f"line {line}: after a }} write {following[0].lower()}{following[1:]}", token=line)
+            if word == "else" or following not in ("else", "elseIf"):
                 self.check_enum_cases(branches, otherwise)
+                check_reachable(branches)
                 return ("if", branches, otherwise)
+
+    def pick(self) -> Node:
+        """if(test, value)ElseIf(test, value)Else(value): the value of the first test that holds."""
+        branches: list[Any] = []
+        while True:
+            line = self.t[self.i][2]
+            self.expect("(")
+            ref, args = self.whole_test()
+            if self.peek() != ",":
+                raise LangError(f"line {line}: put the value after the test, as in if(..., 1)Else(2)", token=line)
+            self.next()
+            branches.append((ref, args, self.picked(line)))
+            _, word, at = self.next()
+            if word == "Else":
+                self.expect("(")
+                otherwise = self.picked(at)
+                break
+            if word in ("else", "elseIf"):
+                raise LangError(f"line {at}: after a ) write {word[0].upper()}{word[1:]}", token=at)
+            if word != "ElseIf":
+                raise LangError(f"line {at}: end with Else(...), so there is always a value", token=at)
+        self.check_enum_cases(branches, [])
+        check_reachable(branches)
+        return ("pick", branches, otherwise)
+
+    def picked(self, line: int) -> Node:
+        value = self.expr()
+        if value[0] in ("setthis", "lambda", "change", "end"):
+            raise LangError(f"line {line}: an if with a comma picks a value; to do something, use a {{ }} block", token=line)
+
+        def nested(node: Any) -> bool:
+            return isinstance(node, (list, tuple)) and (node[:1] == ("pick",) or any(map(nested, node)))
+
+        if nested(value):
+            raise LangError(f"line {line}: one value if cannot hold another; use ElseIf, or give the inner one a name",
+                            token=line)
+        self.expect(")")
+        return value
+
+    def old_if(self) -> NoReturn:
+        _, word, line = self.t[self.i]
+        head = "elseIf" if word.startswith("else") else "if"
+        name = word[len(head)].lower() + word[len(head) + 1:]
+        inside = name + ("(...)" if self.peek(1) == "(" else "")
+        raise LangError(f"line {line}: put the test in brackets: {head}({inside})", token=line)
 
     @staticmethod
     def check_enum_cases(branches: list[Any], otherwise: Block | None) -> None:
@@ -585,33 +613,6 @@ class StatementParser:
             body.append(self.statement())
         self.next()
         return body
-
-    def one_liner(self, node: Node, subject: Ref | None, line: int) -> Node:
-        """Turn the thing to run into an ordinary statement; 'this' is the tested value."""
-        def swap(n: Any) -> Any:
-            if isinstance(n, list):
-                return [swap(x) for x in n]
-            if not isinstance(n, tuple):
-                return n
-            if n[0] in ("this", "setthis") and subject is None:
-                raise LangError(f"line {line}: 'this' is unclear here, because the "
-                                "conditions test different things")
-            if n == ("this",):
-                return ("ref", subject)
-            return tuple(swap(x) for x in n)
-
-        if node[0] == "answer":
-            node = self.finish_call(node)
-        if node[0] == "setthis":
-            value = swap(node[1])
-            if subject is None:
-                raise LangError(f"line {line}: 'this' is unclear here, because the "
-                                "conditions test different things")
-            return ("stmt", subject, None, value, None, None)
-        node = swap(node)
-        if node[0] in ("return", "change", "print", "stmt", "bind"):
-            return node
-        raise LangError(f"line {line}: run printLine this, a call, or this = ...")
 
     def ref(self, word: str, line: int) -> Ref:
         if word.endswith("Print") and self.peek() == "(" and not any(
@@ -657,11 +658,7 @@ class StatementParser:
         self.expect("(")
         out = []
         while self.peek() != ")":
-            if "return" in effects and self.peek() == "return":
-                out.append(self.return_statement())
-                if self.peek() != ")":
-                    raise LangError("return must end a one-line condition")
-            elif "print" in effects and self.peek() in PRINTS:
+            if "print" in effects and self.peek() in PRINTS:
                 out.append(self.print_statement())
             else:
                 out.append(self.expr())
@@ -722,6 +719,11 @@ class StatementParser:
             return ("setthis", self.steps(("this",), "this"))
         if text == "end":
             return ("end",)
+        if text == "if":
+            return self.pick()
+        if re.fullmatch(r"if[A-Z]\w*", text):
+            self.i -= 1
+            self.old_if()
         if text in WORDS:
             return ("lit", WORDS[text])
         if text in PRINTS:

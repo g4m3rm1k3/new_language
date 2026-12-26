@@ -39,19 +39,19 @@ window jobPlanner {
         intBest = intSingleTime;
         intSaving = intFixtureTime - intSingleTime;
         stringFaster = "Single setup";
-        ifIntFixtureTimeUnder(intSingleTime) {
+        if(intFixtureTimeUnder(intSingleTime)) {
             intBest = intFixtureTime;
             intSaving = intSingleTime - intFixtureTime;
             stringFaster = "Batch fixture";
         }
         intSavingString(stringSaving);
         stringSummary = stringFaster + " saves " + stringSaving + " min";
-        ifIntSavingEquals(0) {
+        if(intSavingEquals(0)) {
             stringSummary = "Both setups take the same time";
         }
 
         stringUnit = " parts";
-        ifIntPartsEquals(1) { stringUnit = " part"; }
+        if(intPartsEquals(1)) { stringUnit = " part"; }
         operationKindString(stringKind);
         intPartsString(stringCount);
         intBestString(stringBest);

@@ -1,10 +1,12 @@
 """The pieces of a parsed program that are not plain tuples."""
 import operator
+import re
 from dataclasses import dataclass
 from collections.abc import Iterator
 from typing import Any
 
 from core.names import Ref
+from core.source import LangError
 from core.values import display, shown
 
 
@@ -15,8 +17,8 @@ BY_ZERO = {"/": "cannot divide by 0", "%": "cannot take a remainder by 0"}
 
 @dataclass(frozen=True)
 class Calculation:
-    """The test in ifIntA(+1, %3)Equals(0): both values are in the arguments.
-    The action True tests a function's bool answer, as in ifIntAIsLarge()."""
+    """The test in if(intA(+1, %3)Equals(0)): both values are in the arguments.
+    The action True tests a function's bool answer, as in if(intAIsLarge())."""
     action: str
     line: int
 
@@ -56,6 +58,15 @@ class Check:
     def message(self, param: Ref) -> str:
         return f"line {param.line}: contract failed: {param.key} {self.op} "\
             f"{self.bound if isinstance(self.bound, str) else display(self.bound)}"
+
+
+def located(error: LangError, node: Any) -> LangError:
+    """The same error, saying which line it came from."""
+    if re.search(r"line \d+:", str(error)):
+        return error
+    line = node[2] if node[0] in ("print", "return") else next((ref.line for ref in refs_in(node)), None)
+    return error if line is None else \
+        type(error)(f"line {line}: {error}", code=error.code, token=line, file=error.file)
 
 
 def refs_in(node: object) -> Iterator[Ref]:

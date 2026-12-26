@@ -11,7 +11,7 @@ Colours each part of a name separately, in `.nl` files:
 | Nullable variable | `?Age` in `int?Age` (orange, italic) |
 | Action | `Add`, `Each`, or your own function: `Estimate` in `intPartsEstimate(...)` |
 
-Conditions are split too: `ifIntPriceOver` is `if`, `Int`, `Price`, `Over`.
+Tests are split the same way: `intPriceOver` is `int`, `Price`, `Over`.
 
 From this directory, run `code --install-extension nl-syntax-0.8.0.vsix`, then
 reload VS Code.

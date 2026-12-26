@@ -11,6 +11,6 @@ moveN = moveM; moveN.pointTo.doubleY = 7; moveN.listPointPathAdd(pointA); moveN.
 moveN.Reversed(moveR); printLine moveR.pointFrom; moveR.Size(doubleL); printLine doubleL; moveN.pointFrom.Gap(pointB, doubleG); printLine doubleG;
 moveN.listPointPathEach() { printLine this.doubleX; } moveN.listIntTagsSum(intS); printLine intS; moveN.listIntTagsFor(this(*2)); printLine moveN.listIntTags;
 jobJ(moveN); jobJ.moveFirst.pointFrom.doubleX = -1; printLine jobJ.moveFirst.pointFrom; printLine moveN.pointFrom; jobJ.moveFirst.pointTo(3, 4); printLine jobJ.moveFirst.pointTo;
-ifJobJ.moveFirst.shapeKindEquals(shape.Arc) { printLine "arc"; } else { printLine "line"; } jobJ.moveFirst.shapeKind = shape.Line; printLine jobJ.moveFirst.shapeKind; printLine moveN.shapeKind;
+if(jobJ.moveFirst.shapeKindEquals(shape.Arc)) { printLine "arc"; } else { printLine "line"; } jobJ.moveFirst.shapeKind = shape.Line; printLine jobJ.moveFirst.shapeKind; printLine moveN.shapeKind;
 listMoveAll(moveM, moveN); listMoveAllEach() { printLine this.pointTo.doubleY; } moveM.pointTo.doubleY = 55; printLine listMoveAll;
-moveN.int?Line = 4; ifMoveN.int?LineHasValue() { printLine moveN.int?Line; } moveQ; printLine moveQ; function grow(intA, intB) { intB = intA + 1; } model tag { intN = 1; } tagT; tagT.intNGrow(intO); printLine intO;
+moveN.int?Line = 4; if(moveN.int?LineHasValue()) { printLine moveN.int?Line; } moveQ; printLine moveQ; function grow(intA, intB) { intB = intA + 1; } model tag { intN = 1; } tagT; tagT.intNGrow(intO); printLine intO;

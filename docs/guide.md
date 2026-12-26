@@ -1,0 +1,1959 @@
+# NameLang by example
+
+Every case the language has, with a small program and what it shows. The tests run
+each program here and compare the output, so these pages match what works today.
+
+A block marked `error:` is rejected before it runs. A block marked `stops:` starts,
+then stops at that line. Generated C# and Python stop at the same place, but may word it
+differently. For the exact rules, see [semantics](../specification/semantics.md).
+
+**Contents:**
+[Names](#1-how-to-read-a-name) ·
+[Printing](#2-printing) ·
+[Comments](#3-comments) ·
+[Variables](#4-variables) ·
+[Numbers](#5-numbers) ·
+[Text](#6-text) ·
+[Empty values](#7-values-that-may-be-empty) ·
+[Tests](#8-tests) ·
+[if](#9-if-do-something) ·
+[if for a value](#10-if-pick-a-value) ·
+[Loops](#11-loops) ·
+[Lists](#12-lists) ·
+[Functions](#13-functions) ·
+[Answers](#14-where-an-answer-goes) ·
+[Requirements](#15-requirements-and-defaults) ·
+[Checked examples](#16-checked-examples) ·
+[Enums](#17-enums) ·
+[Models](#18-models) ·
+[Interfaces](#19-interfaces) ·
+[Scope](#20-where-a-variable-lives) ·
+[Other files](#21-other-files) ·
+[Python only](#22-python-only) ·
+[Not there yet](#23-not-there-yet)
+
+## 1. How to read a name
+
+A name is a type, then what it is, then what to do with it.
+
+| Name | Type | What it is | What to do |
+| --- | --- | --- | --- |
+| `intAge` | `int` | `Age` | |
+| `intAgeOver(17)` | `int` | `Age` | `Over`: is it over 17? |
+| `listIntPricesSum()` | `listInt` | `Prices` | `Sum`: add them up |
+| `intWalletWithdraw(30)` | `int` | `Wallet` | `Withdraw`: a function you wrote |
+
+```nl
+intAge = 30;
+listIntPrices(5, 12, 20);
+printLine intAge;
+printLine listIntPricesSum();
+```
+
+```text
+30
+37
+```
+
+If a name could be split in two ways, NameLang asks instead of guessing. Here it could be
+`Unit` + `PriceAdd`, or `UnitPrice` + `Add`:
+
+```nl
+function priceAdd(intPrice, intExtra, intOut) { intOut = intPrice + intExtra; }
+intUnit = 10;
+intUnitPriceAdd(5, intTotal);
+printLine intTotal;
+```
+
+```text
+error: line 3: NL101 ambiguous name 'intUnitPriceAdd': intUnitPrice(+...) or intUnit.PriceAdd
+```
+
+Put a dot where the action starts.
+
+```nl
+function priceAdd(intPrice, intExtra, intOut) { intOut = intPrice + intExtra; }
+intUnit = 10;
+intUnit.PriceAdd(5, intTotal);
+printLine intTotal;
+```
+
+```text
+15
+```
+
+Your own functions can't take the name of a built-in action.
+
+```nl
+function sum(intA, intB, intOut) { intOut = intA + intB; }
+```
+
+```text
+error: line 1: 'sum' is already an action
+```
+
+## 2. Printing
+
+`printLine` shows one value and ends the line.
+
+```nl
+printLine "Hello";
+printLine 42;
+printLine 2 + 3;
+intAge = 30;
+printLine intAge;
+```
+
+```text
+Hello
+42
+5
+30
+```
+
+`print` stays on the same line, so you choose what comes next.
+
+```nl
+print "a";
+print ", ";
+print "b";
+printLine;
+printLine "next line";
+```
+
+```text
+a, b
+next line
+```
+
+`printLine;` alone ends the line. `print;` alone would do nothing.
+
+```nl
+print;
+```
+
+```text
+error: line 1: print needs a value, as in print "hello";
+```
+
+## 3. Comments
+
+```nl
+// to the end of the line
+/* over
+   several lines */
+printLine /* or in the middle */ 1;
+```
+
+```text
+1
+```
+
+## 4. Variables
+
+A variable starts with a type. Without a value it starts at zero, empty text, `false` or
+an empty list.
+
+```nl
+intCount;
+doubleSize;
+stringName;
+boolDone;
+listIntPrices;
+printLine intCount;
+printLine doubleSize;
+printLine stringName;
+printLine boolDone;
+printLine listIntPrices;
+```
+
+```text
+0
+0
+
+false
+[]
+```
+
+Set it with `=`. For numbers and text, brackets do the same.
+
+```nl
+intAge = 5;
+intHeight(120);
+doublePrice = 2.5;
+doubleTiny = 1e-7;
+stringName = "Ann";
+boolMember = true;
+printLine intAge;
+printLine intHeight;
+printLine doublePrice;
+printLine doubleTiny;
+printLine stringName;
+printLine boolMember;
+```
+
+```text
+5
+120
+2.5
+1e-7
+Ann
+true
+```
+
+A bool is only set with `=`.
+
+```nl
+boolMember(true);
+```
+
+```text
+error: line 1: set a bool with =, as in boolMember = true;
+```
+
+The type never changes.
+
+```nl
+intAge = "five";
+```
+
+```text
+error: line 1: intAge cannot hold a string
+```
+
+A variable you set must be used. This catches misspelled names.
+
+```nl
+intTotal = 5;
+intTotl = 6;
+printLine intTotal;
+```
+
+```text
+error: line 2: intTotl is set but never used; did you mean intTotal?
+```
+
+```nl
+printLine intMissing;
+```
+
+```text
+error: line 1: intMissing does not exist here
+```
+
+## 5. Numbers
+
+`int` is a whole number. `double` can have a fraction.
+
+```nl
+printLine 2 + 3 * 4;
+printLine (2 + 3) * 4;
+printLine 7 - 10;
+printLine 30 / 3;
+printLine 30 % 3;
+printLine 7 / 2;
+printLine 7 % 2;
+printLine -7 / 2;
+printLine -7 % 2;
+```
+
+```text
+14
+20
+-3
+10
+0
+3
+1
+-4
+1
+```
+
+`/` divides and `%` gives what is left over. Between ints, `/` rounds down.
+
+```nl
+printLine 5.0 / 2;
+printLine 0.1 + 0.2;
+printLine 7.5 % 2;
+printLine 4.0;
+printLine pi;
+```
+
+```text
+2.5
+0.30000000000000004
+1.5
+4
+3.141592653589793
+```
+
+### Changing a number
+
+Brackets that start with a sign change the number. Steps run left to right.
+
+```nl
+intTotal = 10;
+intTotal(+5);
+printLine intTotal;
+intTotal(-3, *2);
+printLine intTotal;
+intTotal(/5);
+printLine intTotal;
+intTotal(%3);
+printLine intTotal;
+intExtra = 4;
+intTotal(+intExtra, *(intExtra - 1));
+printLine intTotal;
+```
+
+```text
+15
+24
+4
+1
+15
+```
+
+A calculation inside a step needs its own brackets, as in `*(intExtra - 1)`.
+
+Brackets that start without a sign start fresh.
+
+```nl
+intTotal = 10;
+intTotal(1, +2, *3);
+printLine intTotal;
+```
+
+```text
+9
+```
+
+A new number can start with `+` or `-`, from zero.
+
+```nl
+intDebt(-5);
+printLine intDebt;
+```
+
+```text
+-5
+```
+
+```nl
+intTotal(*2);
+printLine intTotal;
+```
+
+```text
+error: line 1: intTotal has no value for * yet
+```
+
+### Mixing int and double
+
+An int can go into a double. A double never becomes an int by itself.
+
+```nl
+doubleSide = 3;
+doubleSide(*1.5);
+printLine doubleSide;
+```
+
+```text
+4.5
+```
+
+```nl
+intSide = 1.5;
+printLine intSide;
+```
+
+```text
+error: line 1: intSide cannot hold a double; use Round, Floor or Ceiling
+```
+
+```nl
+doubleHalf = 5 / 2;
+printLine doubleHalf;
+```
+
+```text
+error: line 1: / between ints drops the fraction before this becomes a double; make one side a double, as in 5.0 / 2
+```
+
+### Number actions
+
+For every number:
+
+```nl
+intTemperature = -7;
+printLine intTemperatureAbs();
+printLine intTemperatureAtLeast(0);
+printLine intTemperatureAtMost(-10);
+doubleDepth = -2.5;
+printLine doubleDepthAbs();
+printLine doubleDepthAtLeast(1);
+printLine doubleDepthAtMost(1);
+```
+
+```text
+7
+0
+-10
+2.5
+1
+-2.5
+```
+
+For ints, `DivMod` gives both answers of a division.
+
+```nl
+intSeconds = 3725;
+intSecondsDivMod(60, intMinutes, intLeft);
+printLine intMinutes;
+printLine intLeft;
+```
+
+```text
+62
+5
+```
+
+For doubles, `Round`, `Floor` and `Ceiling` give an int. `Round` sends halves up.
+
+```nl
+doublePrice = 2.5;
+printLine doublePriceRound();
+printLine doublePriceFloor();
+printLine doublePriceCeiling();
+doublePrice = -2.5;
+printLine doublePriceRound();
+printLine doublePriceFloor();
+printLine doublePriceCeiling();
+```
+
+```text
+3
+2
+3
+-2
+-3
+-2
+```
+
+`Sqrt` is the square root. Angles are in radians.
+
+```nl
+doubleArea = 16;
+printLine doubleAreaSqrt();
+doubleAngle = 0;
+printLine doubleAngleSin();
+printLine doubleAngleCos();
+printLine doubleAngleTan();
+doubleY = 0;
+printLine doubleYAtan2(1);
+```
+
+```text
+4
+0
+1
+0
+0
+```
+
+### When a number goes wrong
+
+```nl
+printLine 5 / 0;
+```
+
+```text
+error: line 1: cannot divide by 0
+```
+
+```nl
+intBy = 0;
+printLine 5 / intBy;
+```
+
+```text
+stops: line 2: cannot divide by 0
+```
+
+```nl
+intBig = 2147483647;
+intBig(+1);
+printLine intBig;
+```
+
+```text
+stops: line 2: int overflow: 2147483648
+```
+
+```nl
+doubleArea = -1;
+printLine doubleAreaSqrt();
+```
+
+```text
+stops: line 2: cannot take the square root of a negative number
+```
+
+```nl
+intTotal = 100;
+intTotal(%3, %5);
+printLine intTotal;
+```
+
+```text
+error: line 2: each step uses the last result, so %5 changes nothing after %3; test each one: this(%3)Equals(0) and this(%5)Equals(0)
+```
+
+## 6. Text
+
+```nl
+stringFirst = "Ann";
+stringBoth = stringFirst + " Lee";
+printLine stringBoth;
+stringBoth(+"!");
+printLine stringBoth;
+printLine stringBothLength();
+```
+
+```text
+Ann Lee
+Ann Lee!
+8
+```
+
+To put a number in text, add it as a step. The first piece starts the text.
+
+```nl
+intTotal = 42;
+doublePrice = 2.5;
+boolPaid = true;
+stringLine("Total: ", +intTotal, +" at ", +doublePrice, +", paid: ", +boolPaid);
+printLine stringLine;
+```
+
+```text
+Total: 42 at 2.5, paid: true
+```
+
+```nl
+intTotal = 42;
+printLine "Total: " + intTotal;
+```
+
+```text
+error: line 2: to put a number in text, write it as a step: stringName("Total: ", +intTotal);
+```
+
+Text becomes a number with `Int` or `ToDouble`. The text may not be a number, so the
+answer may be empty. See [empty values](#7-values-that-may-be-empty).
+
+```nl
+stringAge = "42";
+stringAgeInt(int?Age);
+printLine int?AgeOr(0);
+stringAge = "old";
+stringAgeInt(int?Age);
+printLine int?AgeOr(0);
+stringSize = "2.5";
+stringSizeToDouble(double?Size);
+printLine double?SizeOr(0);
+```
+
+```text
+42
+0
+2.5
+```
+
+`Read` waits for someone to type. The text in the brackets is shown first.
+
+```nl input=Ann,42
+stringNameRead("Name? ");
+printLine stringName;
+stringAgeRead();
+printLine stringAge;
+```
+
+```text
+Name? Ann
+42
+```
+
+## 7. Values that may be empty
+
+A `?` after the type means the value may be empty. It starts empty.
+
+```nl
+int?Age;
+if(int?AgeHasValue()) { printLine int?Age; } else { printLine "no age"; }
+int?Age = 30;
+if(int?AgeHasValue()) { printLine int?Age; } else { printLine "no age"; }
+```
+
+```text
+no age
+30
+```
+
+`Or` gives a value to use when it is empty.
+
+```nl
+string?Name;
+printLine string?NameOr("Guest");
+string?NameOr("Guest", stringShown);
+printLine stringShown;
+```
+
+```text
+Guest
+Guest
+```
+
+You can't use the value until you have checked it.
+
+```nl
+int?Age;
+printLine int?Age;
+```
+
+```text
+error: line 2: int?Age may be null; check HasValue or use Or
+```
+
+After `and`, a check with `HasValue` counts for the rest of the test.
+
+```nl
+int?Age = 30;
+if(int?AgeHasValue() and int?AgeOver(17)) { printLine "adult"; }
+```
+
+```text
+adult
+```
+
+After `or` it doesn't, because the value may still be empty.
+
+```nl
+int?Age = 30;
+if(int?AgeHasValue() or int?AgeOver(17)) { printLine "adult"; }
+```
+
+```text
+error: line 2: int?Age may be null; check HasValue or use Or
+```
+
+## 8. Tests
+
+A test is true or false.
+
+| Test | True when |
+| --- | --- |
+| `intAgeOver(17)` | it is more than 17 |
+| `intAgeUnder(18)` | it is less than 18 |
+| `intAgeEquals(18)` | it is exactly 18 |
+| `doubleSizeNear(4.5, 0.01)` | it is within 0.01 of 4.5 |
+| `int?AgeHasValue()` | it isn't empty |
+| `boolMember` | it is true |
+| `boolMemberEquals(false)` | it is false |
+| `intAgeIsAdult()` | your own function says so |
+
+```nl
+function isAdult(intYears, boolOut) { boolOut = intYearsOver(17); }
+intAge = 18;
+if(intAgeOver(17)) { printLine "over 17"; }
+if(intAgeUnder(18)) { printLine "under 18"; } else { printLine "18 or more"; }
+if(intAgeEquals(18)) { printLine "exactly 18"; }
+if(intAgeIsAdult()) { printLine "adult"; }
+stringName = "Ann";
+if(stringNameEquals("Ann")) { printLine "hello Ann"; }
+boolMember = false;
+if(boolMember) { printLine "member"; }
+if(boolMemberEquals(false)) { printLine "not a member"; }
+```
+
+```text
+over 17
+18 or more
+exactly 18
+adult
+hello Ann
+not a member
+```
+
+`Over(17)` means 18 or more for a whole number, so there is no "at least" test.
+
+### Doubles use Near
+
+A double is rarely exact: `0.1 + 0.2` isn't quite `0.3`.
+
+```nl
+doubleSum = 0.1 + 0.2;
+if(doubleSumNear(0.3, 0.0001)) { printLine "close enough"; }
+```
+
+```text
+close enough
+```
+
+```nl
+doubleSum = 0.1 + 0.2;
+if(doubleSumEquals(0.3)) { printLine "equal"; }
+```
+
+```text
+error: line 2: a double is rarely exact, so use Near(value, 0.001), Over or Under
+```
+
+### Testing a calculation
+
+Put steps before the test. The variable itself doesn't change.
+
+```nl
+intAge = 10;
+if(intAge(%2)Equals(0)) { printLine "even"; }
+if(intAge(+5, *2)Over(29)) { printLine "more than 29"; }
+if(intAge(-3)Under(8)) { printLine "less than 8"; }
+printLine intAge;
+```
+
+```text
+even
+more than 29
+less than 8
+10
+```
+
+### Joining tests
+
+`and` needs both. `or` needs one of them.
+
+```nl
+intAge = 30;
+if(intAgeOver(17) and intAgeUnder(65)) { printLine "working age"; }
+if(intAgeUnder(5) or intAgeOver(64)) { printLine "free ticket"; } else { printLine "pays"; }
+```
+
+```text
+working age
+pays
+```
+
+Don't mix them in one test. Put one `if` inside another.
+
+```nl
+intAge = 30;
+if(intAgeOver(17) and intAgeUnder(65) or intAgeEquals(5)) { printLine intAge; }
+```
+
+```text
+error: line 2: do not mix 'and' with 'or' in one test; put one if inside another
+```
+
+### Keeping the result of a test
+
+```nl
+intAge = 30;
+boolAdult = intAgeOver(17);
+boolWorking = intAgeOver(17) and intAgeUnder(65);
+printLine boolAdult;
+if(boolWorking) { printLine "working age"; }
+```
+
+```text
+true
+working age
+```
+
+## 9. if: do something
+
+With a `{ }` block, an `if` does something.
+
+```nl
+intAge = 30;
+if(intAgeOver(17)) { printLine "adult"; }
+```
+
+```text
+adult
+```
+
+```nl
+intAge = 10;
+if(intAgeOver(17)) {
+    printLine "adult";
+} else {
+    printLine "child";
+}
+```
+
+```text
+child
+```
+
+The first test that is true wins.
+
+```nl
+intAge = 18;
+if(intAgeOver(64)) { printLine "senior"; }
+elseIf(intAgeOver(17)) { printLine "adult"; }
+elseIf(intAgeOver(12)) { printLine "teenager"; }
+else { printLine "child"; }
+```
+
+```text
+adult
+```
+
+One `if` can hold another.
+
+```nl
+intAge = 30;
+boolMember = true;
+if(intAgeOver(17)) {
+    if(boolMember) { printLine "adult member"; }
+}
+```
+
+```text
+adult member
+```
+
+### Tests that can never be reached
+
+Everyone over 21 is also over 17, so the second test would never get a turn.
+
+```nl
+intAge = 30;
+if(intAgeOver(17)) { printLine "adult"; }
+elseIf(intAgeOver(21)) { printLine "old timer"; }
+```
+
+```text
+error: line 3: this test is never reached, because intAgeOver(17) above it already covers it; put the narrower test first
+```
+
+The same goes for FizzBuzz: anything that divides by 15 also divides by 3.
+
+```nl
+loop(1, 15) {
+    if(this(%3)Equals(0)) { printLine "Fizz"; }
+    elseIf(this(%15)Equals(0)) { printLine "FizzBuzz"; }
+}
+```
+
+```text
+error: line 3: this test is never reached, because the test on line 2 above it already covers it; put the narrower test first
+```
+
+```nl
+loop(1, 15) {
+    if(this(%15)Equals(0)) { printLine "FizzBuzz"; }
+    elseIf(this(%3)Equals(0)) { printLine "Fizz"; }
+    elseIf(this(%5)Equals(0)) { printLine "Buzz"; }
+    else { printLine this; }
+}
+```
+
+```text
+1
+2
+Fizz
+4
+Buzz
+Fizz
+7
+8
+Fizz
+Buzz
+11
+Fizz
+13
+14
+FizzBuzz
+```
+
+### Common mistakes
+
+```nl
+intAge = 30;
+ifIntAgeOver(17) { printLine "adult"; }
+```
+
+```text
+error: line 2: put the test in brackets: if(intAgeOver(...))
+```
+
+```nl
+intAge = 30;
+if(intAgeOver(17)) printLine "adult";
+```
+
+```text
+error: line 2: follow the test with a { } block
+```
+
+## 10. if: pick a value
+
+With a comma, an `if` picks a value. It goes wherever a value goes.
+
+```nl
+intAge = 30;
+stringGroup = if(intAgeOver(17), "adult")Else("child");
+printLine stringGroup;
+printLine if(intAgeOver(17), "adult")Else("child");
+```
+
+```text
+adult
+adult
+```
+
+`ElseIf` adds more choices. After a `)` the words start with a capital, and after a `}`
+they don't.
+
+```nl
+listIntAges(5, 18, 40);
+listIntAgesEach() {
+    printLine if(thisOver(21), "old timer")ElseIf(thisOver(17), "adult")Else("child");
+}
+```
+
+```text
+child
+adult
+old timer
+```
+
+In a calculation, in text, in a function and in a lambda:
+
+```nl
+function ticket(intAge, intOut) { return if(intAgeOver(17), 12)Else(5); }
+intAge = 10;
+printLine if(intAgeOver(17), 12)Else(5) * 2;
+stringLine("You are ", +if(intAgeOver(17), "an adult")Else("a child"));
+printLine stringLine;
+printLine intAgeTicket();
+listIntAges(5, 18, 40);
+listIntAgesFor(intA => if(intAOver(17), intA)Else(0), listIntAdults);
+printLine listIntAdults;
+```
+
+```text
+10
+You are a child
+5
+[0, 18, 40]
+```
+
+A checked value can be used in its own choice.
+
+```nl
+int?Age = 30;
+printLine if(int?AgeHasValue(), int?Age)Else(-1);
+```
+
+```text
+30
+```
+
+There is always an `Else`, so there is always a value.
+
+```nl
+intAge = 30;
+printLine if(intAgeOver(17), "adult");
+```
+
+```text
+error: line 2: end with Else(...), so there is always a value
+```
+
+Every value has the same type. An int next to a double becomes a double.
+
+```nl
+intAge = 30;
+printLine if(intAgeOver(17), "adult")Else(0);
+```
+
+```text
+error: line 2: every value in an if must have the same type, not string and int
+```
+
+One value `if` can't hold another.
+
+```nl
+intAge = 30;
+printLine if(intAgeOver(17), if(intAgeOver(64), "senior")Else("adult"))Else("child");
+```
+
+```text
+error: line 2: one value if cannot hold another; use ElseIf, or give the inner one a name
+```
+
+With a comma it can't do something, only give a value.
+
+```nl
+intAge = 30;
+if(intAgeOver(17), printLine "adult");
+```
+
+```text
+error: line 2: to do something, write if(...) { ... }; an if with a comma picks a value, so it goes after = or print
+```
+
+## 11. Loops
+
+### Counting
+
+`loop` includes both ends. `this` is the current number.
+
+```nl
+loop(1, 5) { print this; print " "; }
+printLine;
+```
+
+```text
+1 2 3 4 5 
+```
+
+If the first number is bigger, nothing runs.
+
+```nl
+loop(5, 1) { printLine this; }
+printLine "done";
+```
+
+```text
+done
+```
+
+### A loop in a loop
+
+`this` is always the innermost loop. Give the outer one a name.
+
+```nl
+loop(1, 3, intRow) {
+    loop(1, 4) { print intRow * this; print " "; }
+    printLine;
+}
+```
+
+```text
+1 2 3 4 
+2 4 6 8 
+3 6 9 12 
+```
+
+A total for each row, and one for everything:
+
+```nl
+intAll = 0;
+loop(1, 3, intRow) {
+    intTotal = 0;
+    loop(1, 4) { intTotal(+this); intAll(+(intRow * this)); }
+    print intTotal;
+    print " ";
+}
+printLine;
+printLine intAll;
+```
+
+```text
+10 10 10 
+60
+```
+
+### Every item in a list
+
+```nl
+listStringNames("Ann", "Bob");
+listStringNamesEach() { printLine this; }
+listStringNamesEach(stringName) { printLine stringName + "!"; }
+```
+
+```text
+Ann
+Bob
+Ann!
+Bob!
+```
+
+### Until something is true
+
+`untilMax` repeats until the test is true, but never more than the number you give. So a
+loop can't run forever.
+
+```nl
+intSize = 1;
+intSizeOver(100) untilMax(50) { intSize(*3); }
+printLine intSize;
+intSize = 1;
+intSizeOver(100) untilMax(2) { intSize(*3); }
+printLine intSize;
+```
+
+```text
+243
+9
+```
+
+## 12. Lists
+
+Put `list` before any type.
+
+```nl
+listIntPrices(5, 12, 20);
+listStringNames("Ann", "Bob");
+listDoubleSizes(1.5, 2);
+listBoolAnswers(true, false);
+listIntEmpty;
+printLine listIntPrices;
+printLine listStringNames;
+printLine listDoubleSizes;
+printLine listBoolAnswers;
+printLine listIntEmpty;
+```
+
+```text
+[5, 12, 20]
+[Ann, Bob]
+[1.5, 2]
+[true, false]
+[]
+```
+
+```nl
+listIntPrices(5, 12);
+listIntPricesAdd(20);
+printLine listIntPrices;
+printLine listIntPricesLength();
+printLine listIntPricesSum();
+printLine listIntPricesMax();
+```
+
+```text
+[5, 12, 20]
+3
+37
+20
+```
+
+```nl
+listIntPrices(5);
+listIntPricesAdd("six");
+printLine listIntPrices;
+```
+
+```text
+error: line 2: expected an int, got a string
+```
+
+```nl
+listIntEmpty;
+printLine listIntEmptyMax();
+```
+
+```text
+stops: line 2: Max of an empty list
+```
+
+Setting one list to another copies it.
+
+```nl
+listIntA(1, 2);
+listIntB = listIntA;
+if(listIntAEquals(listIntB)) { printLine "same"; }
+listIntBAdd(3);
+if(listIntAEquals(listIntB)) { printLine "same"; } else { printLine "different"; }
+printLine listIntA;
+```
+
+```text
+same
+different
+[1, 2]
+```
+
+### Making a new list
+
+`For` runs a lambda on each item. The last place is the new list.
+
+```nl
+listIntPrices(5, 12, 20);
+listIntPricesFor(intP => intP * 2, listIntDouble);
+printLine listIntDouble;
+listIntPricesFor(intP => if(intPOver(10), "dear")Else("cheap"), listStringLabels);
+printLine listStringLabels;
+```
+
+```text
+[10, 24, 40]
+[cheap, dear, dear]
+```
+
+### Changing every item
+
+```nl
+listIntPrices(5, 12, 20);
+listIntPricesForUpdate(intP => intP + 1);
+printLine listIntPrices;
+listIntPricesFor(this(*2));
+printLine listIntPrices;
+listIntPricesFor(this = 0);
+printLine listIntPrices;
+```
+
+```text
+[6, 13, 21]
+[12, 26, 42]
+[0, 0, 0]
+```
+
+Changing `this` inside `Each` changes a copy, not the list.
+
+```nl
+listIntPrices(5, 12);
+listIntPricesEach() { this(+1); print this; print " "; }
+printLine;
+printLine listIntPrices;
+```
+
+```text
+6 13 
+[5, 12]
+```
+
+### Doing one thing for each item
+
+```nl
+listIntPrices(5, 12);
+listIntPricesFor(printLine this);
+listIntPricesFor(intTotal(+this));
+printLine intTotal;
+listIntPricesFor(listIntCopyAdd(this + 1));
+printLine listIntCopy;
+```
+
+```text
+5
+12
+17
+[6, 13]
+```
+
+### Part of a list, or backwards
+
+`For(first, last, step)` picks which items later loops visit. Counting starts at 0, and
+`end` is the last one. It stays that way until you change it.
+
+```nl
+listIntPrices(5, 12, 20, 31);
+listIntPricesFor(1, 2, 1);
+listIntPricesFor(printLine this);
+listIntPricesFor(end, 0, -1);
+listIntPricesEach() { print this; print " "; }
+printLine;
+listIntPricesFor(0, end, 1);
+listIntPricesEach() { print this; print " "; }
+printLine;
+```
+
+```text
+12
+20
+31 20 12 5 
+5 12 20 31 
+```
+
+## 13. Functions
+
+The first place is the value you call it on. The last place is the answer.
+
+```nl
+function withdraw(intBalance, intAmount, intResult) {
+    intResult = intBalance - intAmount;
+}
+intWallet = 100;
+intWalletWithdraw(30, intLeft);
+printLine intLeft;
+printLine intWallet;
+```
+
+```text
+70
+100
+```
+
+`return` gives the answer and leaves the function.
+
+```nl
+function group(intAge, stringOut) {
+    if(intAgeOver(17)) { return "adult"; }
+    return "child";
+}
+intAge = 10;
+printLine intAgeGroup();
+```
+
+```text
+child
+```
+
+With only one place, the answer is an int. `this` is the number it was called on.
+
+```nl
+function twice(intN) { return this * 2; }
+intAge = 10;
+printLine intAgeTwice();
+```
+
+```text
+20
+```
+
+A function can work on any type.
+
+```nl
+function shout(stringText, stringOut) { stringOut = stringText + "!"; }
+function half(doubleN, doubleOut) { doubleOut = doubleN / 2; }
+function average(listDoubleItems, doubleOut) {
+    doubleOut = listDoubleItemsSum() / listDoubleItemsLength();
+}
+stringName = "Ann";
+printLine stringNameShout();
+doubleSize = 5;
+printLine doubleSizeHalf();
+listDoubleSizes(1, 2, 6);
+printLine listDoubleSizesAverage();
+```
+
+```text
+Ann!
+2.5
+3
+```
+
+A function works on copies, so it never changes your variables.
+
+```nl
+function addOne(listIntItems, intOut) { listIntItemsAdd(1); listIntItemsLength(intOut); }
+listIntPrices(5, 12);
+printLine listIntPricesAddOne();
+printLine listIntPrices;
+```
+
+```text
+3
+[5, 12]
+```
+
+### What a function may not do
+
+```nl
+function show(intN, intOut) { printLine intN; intOut = intN; }
+```
+
+```text
+error: line 1: a function cannot print
+```
+
+```nl
+globalIntRate = 5;
+function rate(intN, intOut) { intOut = intN * globalIntRate; }
+```
+
+```text
+error: line 2: 'globalIntRate' is not allowed in a function
+```
+
+```nl
+function count(intN, intOut) { intNCount(intOut); }
+```
+
+```text
+error: line 1: a function cannot call itself
+```
+
+```nl
+function group(intAge, stringOut) { if(intAgeOver(17)) { stringOut = "adult"; } }
+```
+
+```text
+error: line 1: not every path sets stringOut; start the function with stringOut = ...;
+```
+
+A function that uses another comes after it.
+
+```nl
+function four(intN, intOut) { intOut = intNTwo() * 2; }
+function two(intN, intOut) { intOut = intN * 2; }
+```
+
+```text
+error: line 1: define Two before using it here
+```
+
+## 14. Where an answer goes
+
+On its own line, the last place says where the answer goes. Inside another line,
+everything in the brackets goes in.
+
+```nl
+function withdraw(intBalance, intAmount, intResult) { intResult = intBalance - intAmount; }
+intWallet = 100;
+intWalletWithdraw(30, intLeft);                     // into a variable
+printLine intLeft;
+printLine intWalletWithdraw(30);                    // printed
+printLine intWalletWithdraw(30) * 2;                // in a calculation
+intWalletWithdraw(30, intX => printLine intX);      // to a lambda, then forgotten
+if(intWalletWithdraw(30)Over(50)) { printLine "enough left"; }
+intWalletWithdraw(30, this);                        // back into intWallet
+printLine intWallet;
+```
+
+```text
+70
+70
+140
+70
+enough left
+70
+```
+
+Calls follow each other. Each works on the answer before it.
+
+```nl
+function withdraw(intBalance, intAmount, intResult) { intResult = intBalance - intAmount; }
+intWallet = 100;
+printLine intWalletWithdraw(30)Withdraw(20);
+intWalletWithdraw(30)Withdraw(20, intLeft);
+printLine intLeft;
+intWalletWithdraw(30)Withdraw(20, this);
+printLine intWallet;
+```
+
+```text
+50
+50
+50
+```
+
+An answer can be an input too.
+
+```nl
+function withdraw(intBalance, intAmount, intResult) { intResult = intBalance - intAmount; }
+intWallet = 100;
+intBill = 50;
+printLine intWalletWithdraw(intBillWithdraw(10));
+```
+
+```text
+60
+```
+
+The answer has to go somewhere, and there is one way to name it.
+
+```nl
+function withdraw(intBalance, intAmount, intResult) { intResult = intBalance - intAmount; }
+intWallet = 100;
+intWalletWithdraw(30);
+```
+
+```text
+error: line 3: Withdraw works on int and takes 2 values including the result; end with where the answer goes, or print it
+```
+
+```nl
+function withdraw(intBalance, intAmount, intResult) { intResult = intBalance - intAmount; }
+intWallet = 100;
+intLeft = intWalletWithdraw(30);
+printLine intLeft;
+```
+
+```text
+error: line 3: put the name last instead of using =, as in Withdraw(..., intLeft);
+```
+
+`this` can't mean two things in one line. Name the loop's number.
+
+```nl
+function withdraw(intBalance, intAmount, intResult) { intResult = intBalance - intAmount; }
+intWallet = 100;
+loop(1, 3) { intWalletWithdraw(this, this); }
+```
+
+```text
+error: line 3: 'this' would mean two things here; give the item a name, as in loop(1, 3, intRow)
+```
+
+```nl
+function withdraw(intBalance, intAmount, intResult) { intResult = intBalance - intAmount; }
+intWallet = 100;
+loop(1, 3, intDay) { intWalletWithdraw(intDay, this); }
+printLine intWallet;
+```
+
+```text
+94
+```
+
+## 15. Requirements and defaults
+
+After a colon, say what an input must be. A call that breaks it stops the program.
+
+```nl
+function withdraw(intBalance : > 0, intAmount : > 0 <= intBalance, intResult : >= 0) {
+    intResult = intBalance - intAmount;
+}
+intWallet = 100;
+printLine intWalletWithdraw(30);
+printLine intWalletWithdraw(500);
+```
+
+```text
+70
+stops: line 1: contract failed: intAmount <= intBalance
+```
+
+You can use `>`, `>=`, `<`, `<=`, `==` and `!=`, with a number or an earlier input. The
+answer can have a requirement too.
+
+```nl
+function take(intStock, intCount, intLeft : >= 0) { intLeft = intStock - intCount; }
+intShelf = 5;
+printLine intShelfTake(9);
+```
+
+```text
+stops: line 1: contract failed: intLeft >= 0
+```
+
+| After the requirement | Bad value | Missing value |
+| --- | --- | --- |
+| nothing | stops | stops |
+| `? 1` | becomes 1 | stops |
+| `?? 2` | stops | becomes 2 |
+| `? 1 ?? 2` | becomes 1 | becomes 2 |
+| `??? 1` | becomes 1 | becomes 1 |
+
+```nl
+function cost(intPrice : >= 0, intCount : > 0 <= 100 ? 1 ?? 2, intOut) { intOut = intPrice * intCount; }
+intPrice = 10;
+printLine intPriceCost(5);
+printLine intPriceCost(-3);
+printLine intPriceCost();
+```
+
+```text
+50
+10
+20
+```
+
+```nl
+function cost(intPrice, intCount : > 0 ??? 1, intOut) { intOut = intPrice * intCount; }
+intPrice = 10;
+printLine intPriceCost(-3);
+printLine intPriceCost();
+```
+
+```text
+10
+10
+```
+
+A default without a requirement, and an empty value passed in:
+
+```nl
+function greet(stringName ?? "Guest", stringOut) { stringOut = "Hello " + stringName; }
+string?Name;
+printLine string?NameGreet();
+string?Name = "Ann";
+printLine string?NameGreet();
+```
+
+```text
+Hello Guest
+Hello Ann
+```
+
+## 16. Checked examples
+
+Write what a function should give next to it. A wrong one stops everything.
+
+```nl
+function pay(intBalance : > 0, intAmount : > 0 <= intBalance, intResult) {
+    intResult = intBalance - intAmount;
+}
+example pay(500, 100) = 400;
+example pay(100, 500) fails;
+printLine "examples passed";
+```
+
+```text
+examples passed
+```
+
+```nl
+function pay(intBalance, intAmount, intResult) { intResult = intBalance + intAmount; }
+example pay(500, 100) = 400;
+```
+
+```text
+error: line 2: example pay(500, 100) gave 600, expected 400
+```
+
+## 17. Enums
+
+An enum is a fixed set of choices. The first one is the default.
+
+```nl
+enum size { Small, Medium, Large }
+sizeShirt;
+printLine sizeShirt;
+sizeShirt = size.Large;
+printLine sizeShirt;
+if(sizeShirtEquals(size.Large)) { printLine "large"; } else { printLine "not large"; }
+```
+
+```text
+Small
+Large
+large
+```
+
+An `if` on an enum must cover every choice or have an `else`. When someone adds a
+choice, every `if` that forgot it is reported.
+
+```nl
+enum size { Small, Medium, Large }
+sizeShirt = size.Medium;
+if(sizeShirtEquals(size.Small)) { printLine 10; }
+elseIf(sizeShirtEquals(size.Medium)) { printLine 12; }
+elseIf(sizeShirtEquals(size.Large)) { printLine 15; }
+```
+
+```text
+12
+```
+
+```nl
+enum size { Small, Medium, Large }
+sizeShirt = size.Medium;
+if(sizeShirtEquals(size.Small)) { printLine 10; }
+elseIf(sizeShirtEquals(size.Medium)) { printLine 12; }
+```
+
+```text
+error: line 3: incomplete enum cases for sizeShirt: add size.Large or an explicit else
+```
+
+```nl
+enum size { Small, Medium, Large }
+sizeShirt = size.Huge;
+printLine sizeShirt;
+```
+
+```text
+error: line 2: unknown member 'size.Huge' of enum size
+```
+
+## 18. Models
+
+A model groups values. Fields with a default can be left out.
+
+```nl
+model pet { stringName; intAge = 1; string?Owner; }
+petFirst("Rex", 3, "Ann");
+petSecond("Tom");
+printLine petFirst;
+printLine petSecond;
+printLine petFirst.stringName;
+```
+
+```text
+Pet(Name=Rex, Age=3, Owner=Ann)
+Pet(Name=Tom, Age=1, Owner=null)
+Rex
+```
+
+Fields work like variables.
+
+```nl
+model pet { stringName; intAge = 1; string?Owner; }
+petFirst("Rex");
+petFirst.intAge = 4;
+petFirst.intAge(+1);
+printLine petFirst.intAge;
+petFirst.stringName(+" the dog");
+printLine petFirst.stringName;
+if(petFirst.intAgeOver(3)) { printLine "grown up"; }
+if(petFirst.string?OwnerHasValue()) { printLine petFirst.string?Owner; } else { printLine "no owner"; }
+```
+
+```text
+5
+Rex the dog
+grown up
+no owner
+```
+
+Setting one model to another copies it.
+
+```nl
+model pet { stringName; }
+petFirst("Rex");
+petSecond = petFirst;
+if(petFirstEquals(petSecond)) { printLine "same"; }
+petSecond.stringName = "Tom";
+printLine petFirst.stringName;
+```
+
+```text
+same
+Rex
+```
+
+### Functions in a model
+
+Inside, the model is called `petSelf` (its type, then `Self`). Call it with a dot. It
+works on a copy, so give back a changed one.
+
+```nl
+model pet {
+    stringName; intAge = 1;
+    function older(intYears, petOut) {
+        petOut = petSelf;
+        petOut.intAge(+intYears);
+    }
+    function label(stringOut) { stringOut(petSelf.stringName, +", ", +petSelf.intAge); }
+}
+petRex("Rex", 3);
+printLine petRex.Label();
+printLine petRex.Older(2)Label();
+petRex.Older(1, this);
+printLine petRex.Label();
+```
+
+```text
+Rex, 3
+Rex, 5
+Rex, 4
+```
+
+### Models in models, and lists of them
+
+```nl
+model point { doubleX; doubleY; }
+model line { pointFrom; pointTo; listPointMarks; }
+pointStart(1, 2);
+lineEdge(pointStart, pointStart);
+lineEdge.pointTo.doubleX(+5);
+lineEdge.listPointMarksAdd(lineEdge.pointTo);
+printLine lineEdge.pointTo.doubleX;
+printLine pointStart.doubleX;
+printLine lineEdge.listPointMarksLength();
+```
+
+```text
+6
+1
+1
+```
+
+```nl
+model pet { stringName; intAge; }
+petRex("Rex", 3);
+petTom("Tom", 5);
+listPetAll(petRex, petTom);
+listPetAllEach() { printLine this.stringName; }
+listPetAllFor(petOne => petOne.intAge, listIntAges);
+printLine listIntAges;
+```
+
+```text
+Rex
+Tom
+[3, 5]
+```
+
+A model with a double or a list can't use `Equals`. Compare the fields you mean.
+
+```nl
+model point { doubleX; }
+pointA(1);
+pointB(1);
+if(pointAEquals(pointB)) { printLine "same"; }
+```
+
+```text
+error: line 4: a double is rarely exact, so use Near(value, 0.001), Over or Under
+```
+
+## 19. Interfaces
+
+An interface says which functions a model must have. A function can then take any of them.
+
+```nl
+interface shape { function area(doubleOut); }
+model square implements shape {
+    doubleSide;
+    function area(doubleOut) { doubleOut = squareSelf.doubleSide * squareSelf.doubleSide; }
+}
+model oblong implements shape {
+    doubleWidth; doubleHeight;
+    function area(doubleOut) { doubleOut = oblongSelf.doubleWidth * oblongSelf.doubleHeight; }
+}
+function paint(intCoats, shapeWall, doubleOut) { doubleOut = shapeWall.Area() * intCoats; }
+squareSmall(2);
+oblongWide(2, 5);
+intCoats = 3;
+printLine intCoatsPaint(squareSmall);
+printLine intCoatsPaint(oblongWide);
+```
+
+```text
+12
+30
+```
+
+```nl
+interface shape { function area(doubleOut); }
+model square implements shape { doubleSide; }
+```
+
+```text
+error: line 2: square must implement shape.Area with matching parameter types and requirements
+```
+
+## 20. Where a variable lives
+
+A variable lives in the `{ }` where it was first set. Blocks inside can use and change it.
+
+```nl
+intTotal = 0;
+loop(1, 3) { intTotal(+this); }
+printLine intTotal;
+```
+
+```text
+6
+```
+
+```nl
+loop(1, 3) { intInside = this; printLine intInside; }
+printLine intInside;
+```
+
+```text
+error: line 2: intInside does not exist here
+```
+
+`global` makes a variable for the whole program, even from inside a block.
+
+```nl
+loop(1, 1) { globalIntCount = 5; }
+printLine intCount;
+```
+
+```text
+5
+```
+
+`name::` makes a variable that belongs to an outer loop from inside an inner one. It
+starts empty for each pass, so check it first. Setting it to 0 in the outer loop is
+usually simpler.
+
+```nl
+listIntOrders(5, 20);
+listIntPrices(10, 15);
+listIntOrdersEach(intOrder) {
+    listIntPricesEach() {
+        if(thisUnder(intOrder)) { intOrder::intTotal(+this); }
+    }
+    if(intTotalHasValue()) { printLine intTotal; } else { printLine "nothing"; }
+}
+```
+
+```text
+nothing
+25
+```
+
+## 21. Other files
+
+Put functions, models and enums you want to share in a file of their own. These use
+[lists.nl](../lists.nl).
+
+```nl
+using lists;
+listIntPrices(5, 12, 20);
+listIntPricesKeepOver(10, listIntBig);
+printLine listIntBig;
+```
+
+```text
+[12, 20]
+```
+
+Take one function, under a name you choose:
+
+```nl
+from lists using keepOver as keepBig;
+listIntPrices(5, 12, 20);
+listIntPricesKeepBig(10, listIntBig);
+printLine listIntBig;
+```
+
+```text
+[12, 20]
+```
+
+`target` says which languages to write. It goes on the first line.
+
+```nl
+target csharp, python;
+printLine "both";
+```
+
+```text
+both
+```
+
+## 22. Python only
+
+With `target python;` a program can use Python libraries. A name that starts with `py`
+holds anything a library gives.
+
+```nl python
+target python;
+using math;
+from datetime using date as day;
+doubleRoot = math.sqrt(16.0);
+printLine doubleRoot;
+pyDay = day(2030, 1, 31);
+intMonth = pyDay.month;
+printLine intMonth;
+```
+
+```text
+4
+1
+```
+
+For windows, see the [Tkinter example](../window.nl) and
+[WinUI windows](../specification/winui.md).
+
+## 23. Not there yet
+
+- Lookup tables (find a value by name).
+- Dates and times, except through Python.
+- Carrying on after an error. A broken requirement stops the program.
+- Passing a function by its name. Use a lambda.
+- Units, such as mm and inches, as separate types.
+
+Ideas being discussed are in [proposals](../specification/proposals.md).

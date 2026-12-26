@@ -8,9 +8,9 @@ import re
 from collections.abc import Callable
 from typing import Any
 
-from core.checks import bind_arguments, bind_inputs, check_action, check_answer, check_widening
+from core.checks import bind_arguments, bind_inputs, check_action, check_answer, check_widening, picked_type
 from core.names import ANSWERS, BLOCK_ACTIONS, ONLY_ON, Ref
-from core.nodes import BY_ZERO, Calculation, COMPARISONS, FunctionReturn, Joined, NUMBER_IN_TEXT
+from core.nodes import BY_ZERO, Calculation, COMPARISONS, FunctionReturn, Joined, located, NUMBER_IN_TEXT
 from core.source import ContractError, LangError
 from core.values import checked, display, element, EnumDef, EnumValue, Fields, holds, Interface, is_list, KINDS, NUMBERS, own, Record, widened
 from core.types import Block, Functions, Node, Value
@@ -150,6 +150,14 @@ class Interpreter:
                 return self.answer(ref, args, this)
             finally:
                 self.scopes.pop()
+        if kind == "pick":
+            _, branches, otherwise = node
+            this_type = "" if this is None else this.type if isinstance(this, Ref) else this[1]
+            wanted = picked_type([*(value for _, _, value in branches), otherwise], self.functions, this_type)
+            for ref, args, value in branches:
+                if self.test(ref, args, this):
+                    return self.wanted(value, wanted, this)
+            return self.wanted(otherwise, wanted, this)
         if kind == "is":
             return self.test(node[1], node[2], this)
         raise LangError(f"'{kind}' cannot be used as a value")
@@ -195,45 +203,51 @@ class Interpreter:
 
     def run(self, statements: Block, this: Any = None) -> None:
         for s in statements:
-            if s[0] == "return":
-                raise FunctionReturn(self.eval(s[1], this))
-            elif s[0] == "lazy":
-                self.scopes[-1][s[1].key] = None
-            elif s[0] == "setthis":
-                if this is None:
-                    raise LangError("'this' only works inside For")
-                value = checked(self.eval(s[1], this))
-                if isinstance(this, Ref):
-                    self.put(this, value)
-                else:
-                    this[0] = self.fit(widened(value, this[1]), this[1])
-            elif s[0] == "stmt":
-                self.statement(s, this)
-            elif s[0] == "print":
-                print(display(self.eval(s[1], this)), end="\n" if s[3] else "")
-            elif s[0] == "if":
-                self.conditional(s, this)
-            elif s[0] == "count":
-                self.count(s, this)
-            elif s[0] == "change":
-                self.change(s, this)
-            elif s[0] == "bind":
-                _, ref, node, then = s
-                self.scopes[-1][ref.key] = self.fit(self.wanted(node, ref.type, this), ref.type)
-                self.run([then], this)
-            elif s[0] == "handler":
-                self.make_handler(s[1], s[2])
-            elif s[0] == "pycall":
-                self.external(s[1], this)
-            elif s[0] == "pyset":
-                _, name, node, line = s
-                value = self.eval(node, this)
-                scope = self.find(name)
-                if scope is None:       # top-level ones are visible to handlers
-                    scope = self.scopes[0] if len(self.scopes) == 2 else self.scopes[-1]
-                scope[name] = value
+            try:
+                self.step(s, this)
+            except LangError as error:
+                raise located(error, s) from None
+
+    def step(self, s: Node, this: Any) -> None:
+        if s[0] == "return":
+            raise FunctionReturn(self.eval(s[1], this))
+        elif s[0] == "lazy":
+            self.scopes[-1][s[1].key] = None
+        elif s[0] == "setthis":
+            if this is None:
+                raise LangError("'this' only works inside For")
+            value = checked(self.eval(s[1], this))
+            if isinstance(this, Ref):
+                self.put(this, value)
             else:
-                raise LangError("this line does nothing")
+                this[0] = self.fit(widened(value, this[1]), this[1])
+        elif s[0] == "stmt":
+            self.statement(s, this)
+        elif s[0] == "print":
+            print(display(self.eval(s[1], this)), end="\n" if s[3] else "")
+        elif s[0] == "if":
+            self.conditional(s, this)
+        elif s[0] == "count":
+            self.count(s, this)
+        elif s[0] == "change":
+            self.change(s, this)
+        elif s[0] == "bind":
+            _, ref, node, then = s
+            self.scopes[-1][ref.key] = self.fit(self.wanted(node, ref.type, this), ref.type)
+            self.run([then], this)
+        elif s[0] == "handler":
+            self.make_handler(s[1], s[2])
+        elif s[0] == "pycall":
+            self.external(s[1], this)
+        elif s[0] == "pyset":
+            _, name, node, line = s
+            value = self.eval(node, this)
+            scope = self.find(name)
+            if scope is None:       # top-level ones are visible to handlers
+                scope = self.scopes[0] if len(self.scopes) == 2 else self.scopes[-1]
+            scope[name] = value
+        else:
+            raise LangError("this line does nothing")
 
     def statement(self, s: Node, this: Any) -> None:
         _, ref, args, value, limit, block = s
@@ -360,7 +374,11 @@ class Interpreter:
     def conditional(self, node: Node, this: Any) -> None:
         _, branches, otherwise = node
         for ref, args, body in branches:
-            if self.test(ref, args, this):
+            try:
+                holds_now = self.test(ref, args, this)
+            except LangError as error:
+                raise located(error, ("print", None, ref.line)) from None
+            if holds_now:
                 return self.scoped(body, this)
         if otherwise is not None:
             self.scoped(otherwise, this)

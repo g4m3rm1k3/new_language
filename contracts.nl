@@ -12,14 +12,14 @@ function cost(intPrice : >= 0, intQuantity : > 0 <= 100 ? 1 ?? 2, intResult : >=
 
 // Null becomes -1. A supplied balance must be positive, even if it is -1.
 function canAfford(intBalance: > 0 ?? -1) {
-    ifThisEquals(-1, return 0);
+    if(thisEquals(-1)) { return 0; }
     return 1;
 }
 
 // Invalid means quit. Missing means ask again. Positive choices pass through.
 function menu(intChoice: > 0 ? -1 ?? -2, stringAction) {
-    ifThisEquals(-1, return "Quit");
-    ifThisEquals(-2, return "Ask again");
+    if(thisEquals(-1)) { return "Quit"; }
+    if(thisEquals(-2)) { return "Ask again"; }
     return "Continue";
 }
 

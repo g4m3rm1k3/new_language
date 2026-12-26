@@ -16,9 +16,9 @@ import python_target
 from collections.abc import Iterable
 from types import ModuleType
 from typing import Any, NoReturn
-from core.checks import audit, bind_arguments, bind_inputs, check_action, check_answer, check_widening
+from core.checks import audit, bind_arguments, bind_inputs, check_action, check_answer, check_widening, one_type
 from core.examples import run_example
-from core.nodes import Calculation, Joined, NUMBER_IN_TEXT
+from core.nodes import Calculation, Joined, located, NUMBER_IN_TEXT
 from core.parser import Parser
 from core.source import LangError, tokenize
 from core.values import element, EnumDef, Fields, Interface, is_list, shown, KINDS, NUMBERS
@@ -206,6 +206,18 @@ class Compiler:
             code, given = self.answer(ref, args, this)
             self.scopes.pop()
             return code, given
+        if kind == "pick":
+            _, branches, otherwise = node
+            before, tests, found = self.checked_keys, [], []
+            for ref, args, value in branches:
+                test, proven = self.condition(ref, args, this)
+                self.checked_keys = before + proven
+                tests.append(test)
+                found.append((value, *self.expr(value, this)))
+                self.checked_keys = before
+            found.append((otherwise, *self.expr(otherwise, this)))
+            wanted = one_type([given for _, _, given in found])
+            return self.to.pick(tests, [self.widen(value, code, given, wanted)[0] for value, code, given in found]), wanted
         if kind == "is":
             return self.condition(node[1], node[2], this)[0], "bool"
         raise LangError(f"'{kind}' cannot be used as a value")
@@ -281,41 +293,47 @@ class Compiler:
 
     def block(self, statements: Block, this: Any = None) -> None:
         for s in statements:
-            if s[0] == "return":
-                result, bounds = self.return_context
-                self.store(result, *self.expr(s[1], this))
-                self.validate(result, bounds)
-                self.emit(self.to.give_back(self.find(result.key)))
-            elif s[0] == "lazy":
-                self.declare(s[1])
-            elif s[0] == "setthis":
-                if this is None:
-                    raise LangError("'this' only works inside For")
-                self.emit(self.to.assign(this, self.typed(s[1], getattr(this, "kind", "int"), this)))
-            elif s[0] == "stmt":
-                self.statement(s, this)
-            elif s[0] == "print":
-                self.show(s, this)
-            elif s[0] == "if":
-                self.conditional(s, this)
-            elif s[0] == "count":
-                self.count(s, this)
-            elif s[0] == "change":
-                self.change(s, this)
-            elif s[0] == "bind":
-                _, ref, node, then = s
-                code = self.typed(node, ref.type, this)
-                name = self.scopes[-1][ref.key] = self.fresh("answer")
-                self.emit(self.to.local(name, code))
-                self.block([then], this)
-            elif s[0] == "handler":
-                self.handler(s)
-            elif s[0] == "pycall":
-                self.emit(self.external(s[1], this))
-            elif s[0] == "pyset":
-                self.py_set(s, this)
-            else:
-                raise LangError("this line does nothing")
+            try:
+                self.step(s, this)
+            except LangError as error:
+                raise located(error, s) from None
+
+    def step(self, s: Node, this: Any) -> None:
+        if s[0] == "return":
+            result, bounds = self.return_context
+            self.store(result, *self.expr(s[1], this))
+            self.validate(result, bounds)
+            self.emit(self.to.give_back(self.find(result.key)))
+        elif s[0] == "lazy":
+            self.declare(s[1])
+        elif s[0] == "setthis":
+            if this is None:
+                raise LangError("'this' only works inside For")
+            self.emit(self.to.assign(this, self.typed(s[1], getattr(this, "kind", "int"), this)))
+        elif s[0] == "stmt":
+            self.statement(s, this)
+        elif s[0] == "print":
+            self.show(s, this)
+        elif s[0] == "if":
+            self.conditional(s, this)
+        elif s[0] == "count":
+            self.count(s, this)
+        elif s[0] == "change":
+            self.change(s, this)
+        elif s[0] == "bind":
+            _, ref, node, then = s
+            code = self.typed(node, ref.type, this)
+            name = self.scopes[-1][ref.key] = self.fresh("answer")
+            self.emit(self.to.local(name, code))
+            self.block([then], this)
+        elif s[0] == "handler":
+            self.handler(s)
+        elif s[0] == "pycall":
+            self.emit(self.external(s[1], this))
+        elif s[0] == "pyset":
+            self.py_set(s, this)
+        else:
+            raise LangError("this line does nothing")
 
     def statement(self, s: Node, this: Any) -> None:
         _, ref, args, value, limit, body = s
@@ -477,7 +495,10 @@ class Compiler:
         _, branches, otherwise = node
         before = list(self.checked_keys)
         for number, (ref, args, body) in enumerate(branches):
-            test, proven = self.condition(ref, args, this)
+            try:
+                test, proven = self.condition(ref, args, this)
+            except LangError as error:
+                raise located(error, ("print", None, ref.line)) from None
             self.open(self.to.if_(test) if number == 0 else self.to.else_if(test))
             self.checked_keys = list(before)
             self.scoped(body, this, proven)

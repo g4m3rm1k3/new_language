@@ -21,9 +21,9 @@ model counter implements delivery {
 
     function fee(priorityKind, intItems : > 0 <= 500, intResult : >= 0) {
         intExtra;
-        ifPriorityKindEquals(priority.Standard) { intExtra = 0; }
-        elseIfPriorityKindEquals(priority.Rush) { intExtra = 500; }
-        elseIfPriorityKindEquals(priority.Overnight) { intExtra = 1500; }
+        if(priorityKindEquals(priority.Standard)) { intExtra = 0; }
+        elseIf(priorityKindEquals(priority.Rush)) { intExtra = 500; }
+        elseIf(priorityKindEquals(priority.Overnight)) { intExtra = 1500; }
         intResult = counterSelf.intBase + intExtra;
     }
 }
@@ -33,9 +33,9 @@ model courier implements delivery {
 
     function fee(priorityKind, intItems : > 0 <= 500, intResult : >= 0) {
         intExtra;
-        ifPriorityKindEquals(priority.Standard) { intExtra = 300; }
-        elseIfPriorityKindEquals(priority.Rush) { intExtra = 700; }
-        elseIfPriorityKindEquals(priority.Overnight) { intExtra = 1200; }
+        if(priorityKindEquals(priority.Standard)) { intExtra = 300; }
+        elseIf(priorityKindEquals(priority.Rush)) { intExtra = 700; }
+        elseIf(priorityKindEquals(priority.Overnight)) { intExtra = 1200; }
         intResult = courierSelf.intBase + intExtra;
     }
 }
@@ -54,12 +54,12 @@ model customer {
 // PRESSURE: a percentage discount needs division, so tiers are flat cents.
 function discount(intSubtotal : >= 0, intVisits : >= 0 ? 0 ?? 0, intResult : >= 0 <= intSubtotal) {
     intResult = 0;
-    ifIntSubtotalOver(9999) { intResult = 1000; }
-    elseIfIntSubtotalOver(4999) { intResult = 400; }
-    elseIfIntSubtotalOver(1999) { intResult = 150; }
+    if(intSubtotalOver(9999)) { intResult = 1000; }
+    elseIf(intSubtotalOver(4999)) { intResult = 400; }
+    elseIf(intSubtotalOver(1999)) { intResult = 150; }
     else {}
-    ifIntVisitsOver(9) {
-        ifIntSubtotalOver(1999) { intResult(+250); } else {}
+    if(intVisitsOver(9)) {
+        if(intSubtotalOver(1999)) { intResult(+250); } else {}
     } else {}
 }
 
@@ -74,7 +74,7 @@ function quote(intItems : > 0 <= 500, priorityKind, deliveryPlan, intResult : >=
 
 function bigItems(listIntPrices, intResult) {
     listIntPricesEach() {
-        ifThisOver(1000) {
+        if(thisOver(1000)) {
             bigItems::intTotal(+this);
         } else {}
     }
@@ -93,7 +93,7 @@ customerBuyer.string?Email = "ann@example.com";
 customerBuyer.Visit(customerLoyal);
 printLine customerBuyer.intVisits;          // 12, original unchanged
 printLine customerLoyal.intVisits;          // 13
-ifCustomerBuyer.string?EmailHasValue() {
+if(customerBuyer.string?EmailHasValue()) {
     printLine customerBuyer.string?Email;
 } else {
     stringNote = "no email";
@@ -122,14 +122,14 @@ printLine intSubtotal;                      // 4650
 listIntThresholds(500, 1500);
 listIntThresholdsEach(intThreshold) {
     listIntPricesEach(intPrice) {
-        ifIntPriceUnder(intThreshold) {
+        if(intPriceUnder(intThreshold)) {
             intThreshold::intTotal(+intPrice);
             intThreshold::listIntMatchesAdd(intPrice);
         } else {}
     }
-    ifIntTotalHasValue() {
+    if(intTotalHasValue()) {
         printLine intTotal;                 // 350, then 2100
-        ifListIntMatchesHasValue() {
+        if(listIntMatchesHasValue()) {
             printLine listIntMatches;       // [350], then [500, 1250, 350]
         } else {}
     } else {
@@ -145,7 +145,7 @@ int?ParsedOr(0, intParsedShown);
 printLine intParsedShown;                   // 24
 stringBad = "many";
 stringBadInt(int?Bad);
-ifInt?BadHasValue() {
+if(int?BadHasValue()) {
     printLine int?Bad;
 } else {
     stringNote = "unparsed";
@@ -165,9 +165,9 @@ printLine intDiscount;                      // 400 (150 tier + 250 loyalty)
 priorityKind = priority.Rush;
 printLine priorityKind;                     // Rush
 stringLabel = "standard";
-ifPriorityKindEquals(priority.Standard) { stringLabel = "standard"; }
-elseIfPriorityKindEquals(priority.Rush) { stringLabel = "rush"; }
-elseIfPriorityKindEquals(priority.Overnight) { stringLabel = "overnight"; }
+if(priorityKindEquals(priority.Standard)) { stringLabel = "standard"; }
+elseIf(priorityKindEquals(priority.Rush)) { stringLabel = "rush"; }
+elseIf(priorityKindEquals(priority.Overnight)) { stringLabel = "overnight"; }
 printLine stringLabel;                      // rush
 
 counterDesk;

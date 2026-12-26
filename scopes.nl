@@ -2,7 +2,7 @@ target csharp, python;
 
 function calculate(listIntPrices, intResult) {
     listIntPricesEach() {
-        ifThisOver(10) {
+        if(thisOver(10)) {
             calculate::intTotal(+this);
         }
     }
@@ -16,14 +16,14 @@ listIntPrices(10, 15, 30);
 listIntOrdersEach(intOrder) {
     printLine intOrder;
     listIntPricesEach(intPrice) {
-        ifIntPriceUnder(intOrder) {
+        if(intPriceUnder(intOrder)) {
             intOrder::intTotal(+intPrice);
             intOrder::listIntMatchesAdd(intPrice);
         }
     }
-    ifIntTotalHasValue() {
+    if(intTotalHasValue()) {
         printLine intTotal;                 // 25, then 55
-        ifListIntMatchesHasValue() {
+        if(listIntMatchesHasValue()) {
             printLine listIntMatches;
         }
     }

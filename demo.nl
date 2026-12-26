@@ -3,7 +3,7 @@ target csharp, python;
 // Your own function: works on any listInt. The last value is the result.
 function keepOver(listIntItems, intLimit, listIntResult) {
     listIntItemsEach(intItem) {
-        ifIntItemOver(intLimit) {
+        if(intItemOver(intLimit)) {
             listIntResultAdd(intItem);
         }
     }
@@ -29,7 +29,7 @@ printLine listIntPrices;                     // [5, 12, 20]
 // User input
 stringAgeRead("How old are you? ");
 stringAgeInt(int?Age);
-ifInt?AgeHasValue() {
+if(int?AgeHasValue()) {
     int?Age(+1);
     printLine int?Age;
 }

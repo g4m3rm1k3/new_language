@@ -216,6 +216,8 @@ def total(action: str, code: str, kind: str) -> str:
     return f"Rt.Fin({code}.Aggregate(0.0, (a, b) => a + b))" if (action, kind) == ("Sum", "double") else f"{code}.{action}()"
 def give_back(name: str) -> str: return f"return {name};"
 def contract_error(message: str) -> str: return f"throw new ArgumentException({string(message)});"
+def pick(tests: list[str], values: list[str]) -> str:
+    return "(" + "".join(f"{test} ? {value} : " for test, value in zip(tests, values)) + values[-1] + ")"
 def joined(word: str, tests: list[str]) -> str: return {"and": " && ", "or": " || "}[word].join(tests)
 def any_failed(tests: list[str]) -> str: return " || ".join(tests)
 
