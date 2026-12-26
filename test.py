@@ -1,6 +1,7 @@
 """Run each program three ways (interpreter, C#, Python). Needs the .NET SDK."""
 import json, pathlib, subprocess, sys, tempfile
 from compiler import compile_source
+from namelang import LangError
 here = pathlib.Path(__file__).resolve().parent
 PROJ = ('<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><OutputType>Exe</OutputType>'
         '<TargetFramework>net8.0</TargetFramework></PropertyGroup></Project>')
@@ -22,6 +23,13 @@ EXPECTED = {
     "fallbacks": "3\n4\n6\n4\n5\nGuest\n",
     "original bound": "5\n",
     "compact checks": "1\n7\n3\n",
+    "foobar": "foobar\n",
+    "bakery": "2400\n",
+    "fizzbuzz": "1\n2\nFizz\n4\nBuzz\nFizz\n7\n8\nFizz\nBuzz\n11\nFizz\n13\n14\nFizzBuzz\n",
+    "loop": "11\n12\n21\n22\n1\n2\n3\n2147483646\n2147483647\n6\n1\n3\n10\n",
+    "changes": "15\n40\n80\nFizzBuzz!\n9\n6\n3\n1\n3\n7\n-5\n30\n",
+    "steps": "1\n4\nneg\nvars\nfield\nfunction\n3\n",
+    "remainder": "1\n2\n-2\n-1\n0\n0\n7\n2\nover\nunder\ntext\n",
 }
 FAILURES = {
     "strict input": ("intN : > 0", "intOut", "intOut = intN;", "intN > 0"),
@@ -29,14 +37,66 @@ FAILURES = {
     "early result": ("intN", "intOut : > 0", "ifThisEquals(0, return 0); return 1;", "intOut > 0"),
     "strict result": ("intN", "intOut : >= 0", "intOut = -1;", "intOut >= 0"),
 }
+RUNTIME = {
+    "explicit sentinel": "contract failed: intBalance > 0",
+    "remainder by zero": "cannot take a remainder by 0",
+}
 CASES = {
+ "foobar": ((here/"examples/foobar.nl").read_text(), ""),
+ "bakery": ((here/"examples/bakery.nl").read_text(), ""),
+ "fizzbuzz": ((here/"examples/fizzbuzz.nl").read_text(), ""),
+ "loop": ("""
+    function sumTo(intN, intOut) { loop(1, intN) { intOut(+this); } }
+    loop(1, 2, intRow) { loop(1, 2) { intCell = intRow * 10 + this; intCellPrint(); } }
+    loop(5, 1) { thisPrint(); }
+    intEnd = 3;
+    loop(1, intEnd) { intEnd = 9; thisPrint(); this = 100; }
+    loop(2147483646, 2147483647) { thisPrint(); }
+    intA = 3; intASumTo(intB); intBPrint();
+    loop(1, 2, intRow) { loop(1, this) { intRow::intTotal(+this); } intTotalOr(0, intT); intTPrint(); }
+    listIntL(10); listIntLEach() { loop(this, this) { thisPrint(); } }
+ """, ""),
+ "changes": ("""
+    model box { intWide; }
+    intAge = 20; intAge(-5); intAgePrint(); intAge(+5, *2); intAgePrint(); intAge(+intAge); intAgePrint();
+    stringWord = "Fizz"; stringWord(+"Buzz", +"!"); stringWordPrint();
+    boxA(7); boxA.intWide(+(1 + 1)); boxA.intWidePrint();
+    int?N; stringT = "5"; stringTInt(int?N); ifInt?NHasValue() { int?N(+1); int?NPrint(); }
+    intSum = 0; listIntL(1, 2); listIntLFor(intSum(+this)); intSumPrint();
+    loop(1, 2, intRow) { loop(1, intRow) { intRow::intTotal(+this); } intTotalOr(0, intT); intTPrint(); }
+    ifIntSumUnder(9, intSum(+4)); intSumPrint();
+    loop(1, 1, intRow) { intRow::intDebt(-5); intDebtPrint(); }
+    globalIntAll = 10; loop(1, 2) { intAll(+10); } intAllPrint();
+ """, ""),
+ "steps": ("""
+    model box { intWide; }
+    function odd(intN, intOut) { ifThis(%2)Equals(1) { intOut = 1; } }
+    loop(1, 1) { thisPrint(); ifThis(+2, *3, %5)Equals(4) { intR = 4; intRPrint(); } }
+    intA = 3; intB = 4; intSize = 5;
+    ifIntA(-5)Under(0) { stringS = "neg"; stringSPrint(); }
+    ifIntA(+intB, %intSize)Equals(intA - 1) { stringS = "vars"; stringSPrint(); } else { }
+    boxA(7);
+    ifIntA(%2)Equals(0) { } elseIfBoxA.intWide(*(intA - 1), - -1)Equals(15) { stringS = "field"; stringSPrint(); }
+    intAOdd(intO); ifIntOEquals(1) { stringS = "function"; stringSPrint(); }
+    intAPrint();
+ """, ""),
+ "remainder": ("""
+    intM = -7; intR = 7 % 3; intRPrint(); intR = intM % 3; intRPrint();
+    intR = 7 % -3; intRPrint(); intR = intM % -3; intRPrint(); intR = -6 % 3; intRPrint();
+    intLow = -2147483647 - 1; intR = intLow % -1; intRPrint();
+    intR = 1 + 2 * 5 % 4 * 3; intRPrint(); intR = 17 % 10 % 5; intRPrint();
+    ifIntR(+1)Under(3) { } elseIfIntR(+1)Over(2) { stringS = "over"; stringSPrint(); } else { }
+    ifIntR(*2)Under(5) { stringS = "under"; stringSPrint(); }
+    stringA = "a"; ifStringA(+"b")Equals("ab") { stringS = "text"; stringSPrint(); }
+ """, ""),
+ "remainder by zero": ("intA = 5; intB = 0; intC = intA % intB;", ""),
  "enum else": ('enum mode { Fast, Slow } modeA = mode.Slow; '
                'ifModeAEquals(mode.Fast) { modeAPrint(); } '
                'else { stringS = "fallback"; stringSPrint(); }', ""),
  "explicit actions": ("""
     function priceAdd(intN,intOut) { intOut = intN + 1; }
     intUnit = 10; intUnitPrice = 5; intAmount = 2;
-    intUnitPrice.Add(intAmount); intUnitPricePrint(); intAmountPrint();
+    intUnitPrice(+intAmount); intUnitPricePrint(); intAmountPrint();
     intUnit.PriceAdd(intAmount); intAmountPrint();
  """, ""),
  "destination alias": ("""
@@ -84,14 +144,14 @@ CASES = {
  "lazy zero and reset": ("""
     listIntRows(1, 0, 1);
     listIntRowsEach(intRow) {
-        ifIntRowOver(0) { intRow::intTotalAdd(0); }
+        ifIntRowOver(0) { intRow::intTotal(+0); }
         intTotalOr(-1, intShown);
         intShownPrint();
     }
  """, ""),
  "function ownership": ("""
     function collect(listIntItems, intOut) {
-        listIntItemsEach() { collect::intValueAdd(this); }
+        listIntItemsEach() { collect::intValue(+this); }
         intValueOr(-1, intOut);
     }
     listIntA(1,2,3); listIntEmpty;
@@ -103,8 +163,8 @@ CASES = {
     function countAll(listIntRows, intOut) {
         listIntRowsEach(intRow) {
             listIntRowsEach(intCol) {
-                intRow::intTotalAdd(intRow);
-                countAll::intTotalAdd(intCol);
+                intRow::intTotal(+intRow);
+                countAll::intTotal(+intCol);
             }
             intTotalOr(0, intPartial);
             listIntPartsAdd(intPartial);
@@ -113,7 +173,7 @@ CASES = {
     }
     listIntRows(1,2);
     listIntRowsEach(intRow) {
-        listIntRowsEach() { intRow::intTotalAdd(intRow); }
+        listIntRowsEach() { intRow::intTotal(+intRow); }
         ifIntTotalHasValue() { intTotalPrint(); }
     }
     listIntRowsCountAll(intN); intNPrint();
@@ -150,7 +210,7 @@ CASES = {
  "global": ('stringC; ifStringCEquals("") { globalIntAge = 7; } intAgePrint();', ""),
  "add in loop": ('listIntA(1,2); listIntAFor(listIntNAdd(this + 1)); listIntNPrint();', ""),
  "update": ('listIntA(1,2,3); listIntAForUpdate(intV => intV * 3); listIntAPrint(); listIntAMax(intM); intMPrint();', ""),
- "empty block": ('stringA; ifStringAEquals("") { } intB(1); intBPrint();', ""),
+ "empty block": ('stringA; ifStringAEquals("") { } intB = 1; intBPrint();', ""),
  "function": ('function doubled(intN, intOut) { intOut = intN + intN; } '
               'function twice(listIntA, intX, listIntB) { intXDoubled(intY); listIntAEach(intI) { listIntBAdd(intI + intY); } listIntAAdd(9); } '
               'listIntP(1,2); listIntPTwice(5, listIntQ); listIntQPrint(); listIntPPrint(); '
@@ -181,9 +241,8 @@ with tempfile.TemporaryDirectory() as d:
         a = sh([sys.executable, str(here/"namelang.py"), str(d/"t.nl")], data)
         x = sh(["dotnet", str(d/"out"/"t.dll")], data)
         y = sh([sys.executable, str(d/"t.py")], data)
-        if name in FAILURES or name == "explicit sentinel":
-            comparison = "intBalance > 0" if name == "explicit sentinel" else FAILURES[name][-1]
-            message = "contract failed: " + comparison
+        if name in FAILURES or name in RUNTIME:
+            message = RUNTIME.get(name) or "contract failed: " + FAILURES[name][-1]
             ok = all(proc.returncode and message in proc.stderr for proc in (a, x, y))
         else:
             ok = all(not proc.returncode and proc.stdout == EXPECTED.get(name, a.stdout)
@@ -205,6 +264,41 @@ with tempfile.TemporaryDirectory() as d:
                       "mixed forms": 'intA; ifIntAOver(1, thisPrint()); else { }',
                       "unclear this": 'intA; intB; ifIntAOver(1, thisPrint()); elseIfIntBOver(1, thisPrint()); else(thisPrint());',
                       "number as message": 'stringN; stringNRead(5);',
+                      "loop with one value": "loop(5) { }",
+                      "loop to end": "loop(1, end) { }",
+                      "loop over text": 'loop(1, "a") { }',
+                      "loop item type": "loop(1, 2, stringA) { }",
+                      "loop item after loop": "loop(1, 2, intI) { } intIPrint();",
+                      "loop print in function": "function f(intA, intB) { loop(1, 2) { thisPrint(); } }",
+                      "loop as a type": "model loop { intA; }",
+                      "null in counted loop": 'stringA; int?N; stringAInt(int?N); ifInt?NHasValue() { loop(1, 2) { int?NPrint(); stringAInt(int?N); } }',
+                      "remainder by literal zero": "intA = 5 % 0;",
+                      "remainder of text": 'stringA = "a" % "b";',
+                      "change before set": "intTotl(+5);",
+                      "change out of scope": "loop(1, 2) { intA = 1; } intA(+1);",
+                      "set with parentheses": "intA(5);",
+                      "set text with parentheses": 'stringA("x");',
+                      "Add on a number": "intA = 1; intAAdd(5);",
+                      "dotted Add on a number": "intA = 1; intA.Add(5);",
+                      "change to other type": 'intA = 1; intA(+"x");',
+                      "change text by minus": 'stringA = "x"; stringA(-"x");',
+                      "change a null": "int?A; int?A(+1);",
+                      "change as a value": "intA = 1; intB = intA(+1);",
+                      "change in a call": "function f(intX, intY, intZ) { } intA = 1; intAF(intA(+1), intB);",
+                      "change without comma": "intA = 1; intA(+2 *3);",
+                      "no steps": "intA; ifIntA()Equals(5) { }",
+                      "step without operator": "intA; ifIntA(%3, 5)Equals(5) { }",
+                      "step by literal zero": "intA; ifIntA(+1, %0)Equals(5) { }",
+                      "steps without a test": "intA; ifIntA(%3) { }",
+                      "steps before HasValue": "int?A; ifInt?A(%3)HasValue() { }",
+                      "steps on a null": "int?A; ifInt?A(%3)Equals(0) { }",
+                      "steps one-line": "intA; ifIntA(%3)Equals(0, intAPrint());",
+                      "steps one-line else": "intA; ifIntA(%3)Equals(0) { } else(intAPrint());",
+                      "steps types": 'intA; ifIntA(%3)Equals("a") { }',
+                      "steps on text": 'stringA; ifStringA(+"b")Over("a") { }',
+                      "steps on unknown": "ifIntA(%3)Equals(0) { }",
+                      "steps outside if": "intA; intA(%3)Equals(0) { }",
+                      "calculation without a name": "intA; ifEquals(intA % 3, 0) { }",
                       "print in function": "function f(intA, intB) { intAPrint(); }"}.items():
         (d/"t.nl").write_text("target csharp, python; " + src)
         c = sh([sys.executable, str(here/"compiler.py"), str(d/"t.nl")])
@@ -243,7 +337,7 @@ with tempfile.TemporaryDirectory() as d:
     both("model import", 'from m using pet; petA("Rex"); petA.Hello(stringS); stringSPrint();', "Rex\n")
     both("library", "using math; from os.path using basename as base; intA = math.factorial(5); intAPrint(); "
          'stringB = base("x/y.txt"); stringBPrint();', "120\ny.txt\n")
-    both("handler", "from functools using partial; globalIntCount = 0; handler onTick() { intCountAdd(1); } "
+    both("handler", "from functools using partial; globalIntCount = 0; handler onTick() { intCount(+1); } "
          "pyTick = partial(onTick); pyTick(); pyTick(); intCountPrint();", "2\n")
     rejects("circle", "using a;")
     rejects("duplicate enum branch", "enum a { One, Two } aX; ifAXEquals(a.One) {} elseIfAXEquals(a.One) {} else {}")
@@ -287,13 +381,46 @@ with tempfile.TemporaryDirectory() as d:
     rejects("unrelated model", "interface spec { function count(intOut); } model item { intA; } function calc(intX, specY, intZ) {} itemA; intX; intXCalc(itemA,intN);")
     rejects("return outside function", "return 0;")
     rejects("wrong return type", 'function check(intX) { return "yes"; }')
-    rejects("unknown owner", "intMissing::intTotalAdd(1);")
-    rejects("expired owner", "listIntA(1); listIntAEach(intI) {} intI::intNAdd(1);")
-    rejects("escaped value", "listIntA(1); listIntAEach(intI) { intI::intNAdd(1); } intNPrint();")
-    rejects("unchecked read", "listIntA(1); listIntAEach(intI) { ifIntIOver(2) { intI::intNAdd(1); } intNPrint(); }")
-    rejects("reserved parameter", "function f(intX, intY) { f::intYAdd(1); }")
-    rejects("reserved item", "listIntA(1); listIntAEach(intI) { intI::intIAdd(1); }")
-    rejects("cross function", "function f(intX, intY) {} function g(intX, intY) { f::intTAdd(1); }")
+    rejects("unknown owner", "intMissing::intTotal(+1);")
+    rejects("expired owner", "listIntA(1); listIntAEach(intI) {} intI::intN(+1);")
+    rejects("escaped value", "listIntA(1); listIntAEach(intI) { intI::intN(+1); } intNPrint();")
+    rejects("unchecked read", "listIntA(1); listIntAEach(intI) { ifIntIOver(2) { intI::intN(+1); } intNPrint(); }")
+    rejects("reserved parameter", "function f(intX, intY) { f::intY(+1); }")
+    rejects("reserved item", "listIntA(1); listIntAEach(intI) { intI::intI(+1); }")
+    rejects("cross function", "function f(intX, intY) {} function g(intX, intY) { f::intT(+1); }")
+    pay = "function pay(intBalance, intAmount : > 0 <= intBalance ? 1 ?? 2, intOut : >= 0) { intOut = intBalance - intAmount; } "
+    strict = "function take(intHave, intN : <= intHave, intOut) { intOut = intHave - intN; } "
+    def examples(label, source, problem=None):
+        try:
+            for target in ("python", "csharp"):
+                compile_source(source, target, d)
+            check("example " + label, problem is None, "accepted")
+        except LangError as e:
+            check("example " + label, problem is not None and problem in str(e), e)
+    examples("values and defaults", pay + "example pay(9, 4) = 5; example pay(9) = 7; example pay(9, 10) = 8; example pay(9, -4) = 8;")
+    examples("contract rejects", strict + "example take(3, 4) fails;")
+    examples("text, enum and return", 'enum size { Small, Big } function name(sizeA) { return 1; } '
+             'function tag(sizeA, stringB ?? "x", stringOut) { ifSizeAEquals(size.Big) { stringOut = "big" + stringB; } else { } } '
+             'example tag(size.Big) = "bigx"; example tag(size.Small, "y") = ""; example name(size.Big) = 1;')
+    examples("missing receiver", "function f(intA : > 0 ?? -1) { return this; } example f() = -1; example f(3) = 3;")
+    examples("wrong value", pay + "example pay(9, 4) = 6;", "pay(9, 4) gave 5, expected 6")
+    examples("should fail", strict + "example take(3, 1) fails;", "gave 2, but should fail")
+    examples("unexpected rejection", strict + "example take(3, 4) = 0;", "was rejected: intN <= intHave")
+    examples("overflow is not a rejection", "function f(intA, intOut) { intOut = intA * intA; } example f(99999) fails;", "could not run: int overflow")
+    examples("unknown function", "example nope(1) = 1;", "no function 'nope'")
+    examples("value count", pay + "example pay(1, 2, 3) = 1;", "takes intBalance, intAmount")
+    examples("value type", pay + 'example pay("a") = 1;', "is a int")
+    examples("result type", pay + 'example pay(9) = "a";', "is a int")
+    examples("needs literals", pay + "intA = 1; example pay(intA) = 1;", "not 'intA'")
+    (d/"shop.nl").write_text(strict + "example take(3, 1) = 1;")
+    examples("in an imported file", "using shop;", "shop.nl: line 1: example take(3, 1) gave 2")
+    (d/"t.nl").write_text(strict + "\nexample take(3, 1) = 2;\n  example take(3, 1) = 1;")
+    report = sh([sys.executable, str(here/"compiler.py"), "--check", str(d/"t.nl"), "--json"])
+    issue = json.loads(report.stdout)["diagnostics"][0]
+    check("example location", report.returncode == 1 and (issue["code"], issue["line"], issue["column"]) == ("NL105", 3, 3), issue)
+    report = sh([sys.executable, str(here/"compiler.py"), "--examples", str(d/"t.nl")])
+    check("example report", report.returncode == 1 and report.stdout.splitlines() == [
+        "ok   take(3, 1) = 2", "FAIL line 3: take(3, 1) gave 2, expected 1", "2 examples, 1 failed"], report)
     rejects("unknown bound", "function f(intA : > intB, intB) {}")
     rejects("no requirement", "function f(intA ? 2, intB) {}")
     rejects("bad default", 'function f(intA, intB ?? "x", intC) {}')
@@ -338,7 +465,6 @@ return 0;
 with tempfile.TemporaryDirectory() as temp:
     from nl import generate
     from winui import render
-    from namelang import LangError
     import xml.etree.ElementTree as ET
     d = pathlib.Path(temp)
     for file in ("window.nl", "planning.nl"):

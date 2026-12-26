@@ -30,7 +30,7 @@ listIntPricesPrint();                     // [5, 12, 20]
 stringAgeRead("How old are you? ");
 stringAgeInt(int?Age);
 ifInt?AgeHasValue() {
-    int?AgeAdd(1);
+    int?Age(+1);
     int?AgePrint();
 }
 int?AgeOr(0, intShown);

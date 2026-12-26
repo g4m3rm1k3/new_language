@@ -2,6 +2,7 @@ __pycache__/
 *.py[cod]
 *_out.py
 /Program.cs
+/examples/Program.cs
 /generated/
 bin/
 obj/

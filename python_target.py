@@ -13,6 +13,12 @@ def i32(n):
     return n
 
 
+def remainder(a, b):
+    if b == 0:
+        raise ZeroDivisionError("cannot take a remainder by 0")
+    return a % b
+
+
 def read_line():
     try:
         return input()
@@ -109,10 +115,15 @@ else_ = "else:"
 def until_header(n, count, test): return f"for tries{n} in range({count}):"
 def until_check(test): return [f"if {test}:", "    break"]
 def loop(i, items): return f"for {i} in indexes(len({items}), {items}_range):"
+def count(n, first, last): return f"for i{n} in range({first}, {last} + 1):"
+def count_item(n): return f"i{n}"
 def value(name, kind): return name
 def copy(code, kind): return f"list({code})" if kind == "listInt" else f"replace({code})"
 def list_of(items): return "[" + ", ".join(items) + "]"
-def math(op, a, b, kind): return f"i32({a} {op} {b})" if kind == "int" else f"({a} {op} {b})"
+def math(op, a, b, kind):
+    if op == "%":
+        return f"remainder({a}, {b})"
+    return f"i32({a} {op} {b})" if kind == "int" else f"({a} {op} {b})"
 def has_value(name): return f"{name} is not None"
 def equals(a, b, kind): return f"{a} == {b}"
 def show(code, kind): return f"print({code})"

@@ -3,6 +3,7 @@
 Usage: python compiler.py program.nl
 
 C# goes to Program.cs, Python goes to <name>_out.py.
+Run a file's examples with: python compiler.py --examples program.nl
 """
 import argparse
 import json
@@ -11,7 +12,7 @@ import sys
 
 import csharp
 import python_target
-from namelang import EnumDef, Fields, Interface, LangError, Parser, bind_arguments, tokenize
+from namelang import Calculation, EnumDef, Fields, Interface, LangError, Parser, bind_arguments, shown, tokenize
 
 TARGETS = {"csharp": csharp, "python": python_target}
 
@@ -221,6 +222,10 @@ class Compiler:
                 self.statement(s, this)
             elif s[0] == "if":
                 self.conditional(s, this)
+            elif s[0] == "count":
+                self.count(s, this)
+            elif s[0] == "change":
+                self.change(s, this)
             elif s[0] == "handler":
                 self.handler(s)
             elif s[0] == "pycall":
@@ -247,18 +252,22 @@ class Compiler:
             values = [self.expr(a, this) for a in args]
             if ref.fields is not None and not ref.field:
                 return self.store(ref, self.create(ref, values), ref.type)
-            if ref.type == "listInt":
-                if any(kind != "int" for _, kind in values):
-                    self.fail(ref, f"{ref.key} only holds ints")
-                code = self.to.list_of([c for c, _ in values])
-                return self.store(ref, code, "listInt")
-            if len(values) != 1:
-                self.fail(ref, f"{ref.key} takes one value")
-            return self.store(ref, *values[0])
+            if any(kind != "int" for _, kind in values):
+                self.fail(ref, f"{ref.key} only holds ints")
+            return self.store(ref, self.to.list_of([c for c, _ in values]), "listInt")
         if ref.lazy:
             self.initialize(ref)
         elif self.find(ref.key) is None:
             self.declare(ref)
+
+    def change(self, node, this):
+        """intTotal(+5, *2);"""
+        _, ref, value = node
+        if ref.lazy:
+            self.initialize(ref)
+        elif self.find(ref.key) is None:
+            self.fail(ref, f"{ref.path} does not exist yet; set it first with =")
+        self.store(ref, *self.expr(value, this))
 
     def initialize(self, ref):
         name = self.place(ref)
@@ -278,6 +287,15 @@ class Compiler:
 
     def condition(self, ref, args, this):
         """Return (test code, nullable paths the test proves)."""
+        if isinstance(ref, Calculation):
+            (left, kind), (right, other) = (self.expr(a, this) for a in args)
+            if kind != other:
+                self.fail(ref, f"cannot compare {kind} with {other}")
+            if ref.action == "Equals":
+                return self.to.equals(left, right, kind), []
+            if kind != "int":
+                self.fail(ref, f"{ref.action} only works on int")
+            return f"{left} {'>' if ref.action == 'Over' else '<'} {right}", []
         if ref.action == "HasValue":
             name = self.place(ref)
             if name is None or not (ref.nullable or ref.lazy):
@@ -376,10 +394,24 @@ class Compiler:
         self.temp += 1
         i = f"i{self.temp}"
         self.open(self.to.loop(i, items))
+        self.item_block(item, f"{items}[{i}]", body)
+
+    def count(self, node, this):
+        """loop(first, last) { }"""
+        _, item, first, last, body = node
+        first, last = self.number(first, this), self.number(last, this)
+        for path in self.spoiled(body):
+            self.forget(path)
+        self.temp += 1
+        self.open(self.to.count(self.temp, first, last))
+        self.item_block(item, self.to.count_item(self.temp), body)
+
+    def item_block(self, item, code, body):
+        """The inside of an opened loop, with a fresh local for its item."""
         self.scopes.append({})
         name = self.fresh(item.key)
         self.scopes[-1][item.key] = name
-        self.emit(self.to.local(name, f"{items}[{i}]"))
+        self.emit(self.to.local(name, code))
         self.scoped(body, name)
         self.scopes.pop()
         self.close()
@@ -472,7 +504,7 @@ class Compiler:
         if a in self.functions:
             return self.user_call(ref, args, this)
         allowed = {"Read": ["string"], "Int": ["string"], "Length": ["string", "listInt"],
-                   "Add": ["int", "listInt"], "Sum": ["listInt"], "Max": ["listInt"],
+                   "Add": ["listInt"], "Sum": ["listInt"], "Max": ["listInt"],
                    "For": ["listInt"], "ForUpdate": ["listInt"]}
         counts = {"Read": [0, 1], "Print": [0], "Int": [1], "Length": [1], "Add": [1],
                   "Sum": [1], "Max": [1], "Or": [2],
@@ -515,11 +547,8 @@ class Compiler:
             amount = self.number(args[0], this)
             if ref.lazy:
                 self.initialize(ref)
-            if ref.type == "int":
-                self.store(ref, self.to.math("+", self.read(ref), amount, "int"), "int")
-            else:
-                name = self.place(ref) or self.declare(ref)
-                self.emit(self.to.append(name, amount))
+            name = self.place(ref) or self.declare(ref)
+            self.emit(self.to.append(name, amount))
         elif a in ("Sum", "Max"):
             self.store(self.target(args[0], ref.line), self.to.total(a, self.read(ref)), "int")
         else:
@@ -571,6 +600,8 @@ class Compiler:
             self.emit(self.to.assign(cur, self.number(body[1], cur)))
         elif body[0] == "call":
             self.call(body[1], body[2], cur)
+        elif body[0] == "change":
+            self.change(body, cur)
         elif body[0] == "ref" and body[1].action == "Print":
             self.emit(self.to.show(cur, "int"))
         else:
@@ -621,6 +652,21 @@ def is_window(source):
     return any(a[1] == "using" and b[:2] == ("word", "winui") for a, b in zip(tokens, tokens[1:]))
 
 
+def report_examples(path):
+    """Print every example of one file. Imported files check their own when loaded."""
+    parser = Parser(tokenize(path.read_text(encoding="utf-8"), path), path.parent)
+    parser.check_examples = False
+    parser.program()
+    failed = 0
+    for example in parser.examples:
+        problem = parser.run_example(example)
+        failed += problem is not None
+        wanted = "fails" if example.expected is None else f"= {shown(example.expected)}"
+        print(f"FAIL line {example.line}: {example} {problem}" if problem else f"ok   {example} {wanted}")
+    print(f"{len(parser.examples)} examples, {failed} failed")
+    return failed
+
+
 def main(path):
     source = path.read_text(encoding="utf-8")
     parser = Parser(tokenize(source), path.parent)
@@ -659,6 +705,8 @@ if __name__ == "__main__":
                 for target in parser.targets or ["python"]:
                     compile_source(source, target, path.parent)
             print(json.dumps({"ok": True, "diagnostics": []}) if "--json" in sys.argv else "ok")
+        elif len(sys.argv) == 3 and sys.argv[1] == "--examples":
+            sys.exit(1 if report_examples(pathlib.Path(sys.argv[2])) else 0)
         elif len(sys.argv) == 4 and sys.argv[1] == "--library":
             path, output = map(pathlib.Path, sys.argv[2:])
             if output.suffix != ".cs":

@@ -11,6 +11,147 @@
       "match": "\"[^\"]*\""
     },
     {
+      "begin": "\\b(enum)\\s+([a-z]+)\\s*(?=\\{)",
+      "beginCaptures": {
+        "1": {
+          "name": "keyword.control.nl"
+        },
+        "2": {
+          "name": "storage.type.user.nl"
+        }
+      },
+      "end": "\\}",
+      "patterns": [
+        {
+          "name": "comment.line.double-slash.nl",
+          "match": "//.*$"
+        },
+        {
+          "name": "constant.other.enum.nl",
+          "match": "\\b[A-Z]\\w*"
+        }
+      ]
+    },
+    {
+      "match": "\\b(model|interface)\\s+([a-z]+)(?:\\s+(implements)\\s+([a-z]+))?",
+      "captures": {
+        "1": {
+          "name": "keyword.control.nl"
+        },
+        "2": {
+          "name": "storage.type.user.nl"
+        },
+        "3": {
+          "name": "keyword.control.nl"
+        },
+        "4": {
+          "name": "storage.type.user.nl"
+        }
+      }
+    },
+    {
+      "match": "\\b(example)\\s+(\\w+)(?=\\s*\\()",
+      "captures": {
+        "1": {
+          "name": "keyword.control.nl"
+        },
+        "2": {
+          "name": "entity.name.function.nl"
+        }
+      }
+    },
+    {
+      "name": "keyword.control.nl",
+      "match": "\\bfails\\b(?=\\s*;)"
+    },
+    {
+      "match": "\\b(function|handler)\\s+(\\w+)",
+      "captures": {
+        "1": {
+          "name": "keyword.control.nl"
+        },
+        "2": {
+          "name": "entity.name.function.nl"
+        }
+      }
+    },
+    {
+      "match": "\\b(window|button)\\s+(\\w+)(?=\\s*\\{)",
+      "captures": {
+        "1": {
+          "name": "keyword.control.nl"
+        },
+        "2": {
+          "name": "entity.name.function.nl"
+        }
+      }
+    },
+    {
+      "match": "\\b(from)\\s+(\\w+)\\s+(using)\\s+(\\w+)(?:\\s+(as)\\s+(\\w+))?",
+      "captures": {
+        "1": {
+          "name": "keyword.control.nl"
+        },
+        "2": {
+          "name": "entity.name.namespace.nl"
+        },
+        "3": {
+          "name": "keyword.control.nl"
+        },
+        "4": {
+          "name": "entity.name.function.nl"
+        },
+        "5": {
+          "name": "keyword.control.nl"
+        },
+        "6": {
+          "name": "entity.name.function.nl"
+        }
+      }
+    },
+    {
+      "match": "\\b(using)\\s+([\\w.]+)(?:\\s+(as)\\s+(\\w+))?",
+      "captures": {
+        "1": {
+          "name": "keyword.control.nl"
+        },
+        "2": {
+          "name": "entity.name.namespace.nl"
+        },
+        "3": {
+          "name": "keyword.control.nl"
+        },
+        "4": {
+          "name": "entity.name.namespace.nl"
+        }
+      }
+    },
+    {
+      "match": "\\b(target)\\s+(csharp|python)(?:\\s*,\\s*(csharp|python))?",
+      "captures": {
+        "1": {
+          "name": "keyword.control.nl"
+        },
+        "2": {
+          "name": "constant.language.target.nl"
+        },
+        "3": {
+          "name": "constant.language.target.nl"
+        }
+      }
+    },
+    {
+      "match": "(if|elseIf)([A-Z]\\w*)(?=::)",
+      "captures": {
+        "1": {
+          "name": "keyword.control.nl"
+        },
+        "2": {
+          "name": "entity.name.scope.nl"
+        }
+      }
+    },
+    {
       "name": "entity.name.scope.nl",
       "match": "\\b[A-Za-z_]\\w*(?=::)"
     },
@@ -20,139 +161,398 @@
     },
     {
       "name": "invalid.illegal.nullable-list.nl",
-      "match": "\\b(?:listInt|globalListInt)\\?\\w*"
+      "match": "\\b(?:listInt|globalListInt|(?:if|elseIf)ListInt)\\?\\w*"
     },
     {
-      "match": "\\b(global)(String|Int)(\\?)([A-Z]\\w*?)(ForUpdate|HasValue|KeepOver|Equals|Length|Print|Read|For|Int|Add|Sum|Max|Or)?(?!\\w)",
+      "match": "(?<=\\))\\s*(Equals|Over|Under)(?=\\s*\\()",
       "captures": {
         "1": {
-          "name": "storage.modifier.global.nl"
-        },
-        "2": {
-          "name": "storage.type.primitive.nl"
-        },
-        "3": {
-          "name": "keyword.operator.nullable.nl"
-        },
-        "4": {
-          "name": "variable.other.nullable.nl"
-        },
-        "5": {
           "name": "entity.name.function.action.nl"
         }
       }
-    },
-    {
-      "match": "\\b(global)(List)(Int)([A-Z]\\w*?)(ForUpdate|HasValue|KeepOver|Equals|Length|Print|Read|For|Int|Add|Sum|Max|Or)?(?!\\w)",
-      "captures": {
-        "1": {
-          "name": "storage.modifier.global.nl"
-        },
-        "2": {
-          "name": "storage.type.container.nl"
-        },
-        "3": {
-          "name": "storage.type.primitive.nl"
-        },
-        "4": {
-          "name": "variable.other.nl"
-        },
-        "5": {
-          "name": "entity.name.function.action.nl"
-        }
-      }
-    },
-    {
-      "match": "\\b(global)(String|Int)()([A-Z]\\w*?)(ForUpdate|HasValue|KeepOver|Equals|Length|Print|Read|For|Int|Add|Sum|Max|Or)?(?!\\w)",
-      "captures": {
-        "1": {
-          "name": "storage.modifier.global.nl"
-        },
-        "2": {
-          "name": "storage.type.primitive.nl"
-        },
-        "3": {
-          "name": "keyword.operator.nullable.nl"
-        },
-        "4": {
-          "name": "variable.other.nl"
-        },
-        "5": {
-          "name": "entity.name.function.action.nl"
-        }
-      }
-    },
-    {
-      "match": "\\b()(string|int)(\\?)([A-Z]\\w*?)(ForUpdate|HasValue|KeepOver|Equals|Length|Print|Read|For|Int|Add|Sum|Max|Or)?(?!\\w)",
-      "captures": {
-        "1": {
-          "name": "storage.modifier.global.nl"
-        },
-        "2": {
-          "name": "storage.type.primitive.nl"
-        },
-        "3": {
-          "name": "keyword.operator.nullable.nl"
-        },
-        "4": {
-          "name": "variable.other.nullable.nl"
-        },
-        "5": {
-          "name": "entity.name.function.action.nl"
-        }
-      }
-    },
-    {
-      "match": "\\b()(list)(Int)([A-Z]\\w*?)(ForUpdate|HasValue|KeepOver|Equals|Length|Print|Read|For|Int|Add|Sum|Max|Or)?(?!\\w)",
-      "captures": {
-        "1": {
-          "name": "storage.modifier.global.nl"
-        },
-        "2": {
-          "name": "storage.type.container.nl"
-        },
-        "3": {
-          "name": "storage.type.primitive.nl"
-        },
-        "4": {
-          "name": "variable.other.nl"
-        },
-        "5": {
-          "name": "entity.name.function.action.nl"
-        }
-      }
-    },
-    {
-      "match": "\\b()(string|int)()([A-Z]\\w*?)(ForUpdate|HasValue|KeepOver|Equals|Length|Print|Read|For|Int|Add|Sum|Max|Or)?(?!\\w)",
-      "captures": {
-        "1": {
-          "name": "storage.modifier.global.nl"
-        },
-        "2": {
-          "name": "storage.type.primitive.nl"
-        },
-        "3": {
-          "name": "keyword.operator.nullable.nl"
-        },
-        "4": {
-          "name": "variable.other.nl"
-        },
-        "5": {
-          "name": "entity.name.function.action.nl"
-        }
-      }
-    },
-    {
-      "name": "keyword.control.window.nl",
-      "match": "\\b(?:window|winui|dropdown|numberbox|headline|text|bar|button|onClick|onChange|reset)\\b"
     },
     {
       "name": "keyword.control.nl",
-      "match": "\\b(?:untilMax|function|return|handler|model|enum|interface|implements|target|using|from|as|else)\\b"
+      "match": "\\bloop\\b(?=\\s*\\()"
     },
     {
-      "name": "variable.language.this.nl",
-      "match": "\\bthis\\b"
+      "name": "keyword.control.nl",
+      "match": "\\b(?:untilMax|return|else|function|handler|model|enum|interface|implements|target|using|from|as)\\b"
+    },
+    {
+      "name": "keyword.control.window.nl",
+      "match": "\\b(?:onClick|onChange|reset)\\b(?=\\s*\\()"
+    },
+    {
+      "name": "keyword.control.window.nl",
+      "match": "\\b(?:dropdown|numberbox|headline|text|bar)\\b(?=\\s+[a-z])"
+    },
+    {
+      "name": "variable.other.python.nl",
+      "match": "\\bpy[A-Z]\\w*"
+    },
+    {
+      "name": "entity.name.function.nl",
+      "match": "\\bon[A-Z]\\w*"
+    },
+    {
+      "match": "\\b(if|elseIf)(This)([A-Z]\\w*)?(?!\\w)",
+      "captures": {
+        "1": {
+          "name": "keyword.control.nl"
+        },
+        "2": {
+          "name": "variable.language.this.nl"
+        },
+        "3": {
+          "name": "entity.name.function.action.nl"
+        }
+      }
+    },
+    {
+      "match": "\\b(this)([A-Z]\\w*)?(?!\\w)",
+      "captures": {
+        "1": {
+          "name": "variable.language.this.nl"
+        },
+        "2": {
+          "name": "entity.name.function.action.nl"
+        }
+      }
+    },
+    {
+      "match": "(?<=\\.)([A-Z]\\w*)(?=\\s*\\()",
+      "captures": {
+        "1": {
+          "name": "entity.name.function.action.nl"
+        }
+      }
+    },
+    {
+      "match": "\\b([a-z]+)\\.([A-Z]\\w*)(?!\\w|\\s*\\()",
+      "captures": {
+        "1": {
+          "name": "storage.type.user.nl"
+        },
+        "2": {
+          "name": "constant.other.enum.nl"
+        }
+      }
+    },
+    {
+      "match": "\\b(if|elseIf)(List)(Int)([A-Z]\\w*?)(ForUpdate|HasValue|Equals|Length|Print|Read|Each|For|Int|Add|Sum|Max|Or)?(?!\\w)",
+      "captures": {
+        "1": {
+          "name": "keyword.control.nl"
+        },
+        "2": {
+          "name": "storage.type.container.nl"
+        },
+        "3": {
+          "name": "storage.type.primitive.nl"
+        },
+        "4": {
+          "name": "variable.other.nl"
+        },
+        "5": {
+          "name": "entity.name.function.action.nl"
+        }
+      }
+    },
+    {
+      "match": "\\b(if|elseIf)(Int)(\\?)([A-Z]\\w*?)(ForUpdate|HasValue|Equals|Length|Print|Under|Read|Over|Each|For|Int|Add|Sum|Max|Or|String(?=\\())?(?!\\w)",
+      "captures": {
+        "1": {
+          "name": "keyword.control.nl"
+        },
+        "2": {
+          "name": "storage.type.primitive.nl"
+        },
+        "3": {
+          "name": "keyword.operator.nullable.nl"
+        },
+        "4": {
+          "name": "variable.other.nullable.nl"
+        },
+        "5": {
+          "name": "entity.name.function.action.nl"
+        }
+      }
+    },
+    {
+      "match": "\\b(if|elseIf)(String)(\\?)([A-Z]\\w*?)(ForUpdate|HasValue|Equals|Length|Print|Read|Each|For|Int|Add|Sum|Max|Or)?(?!\\w)",
+      "captures": {
+        "1": {
+          "name": "keyword.control.nl"
+        },
+        "2": {
+          "name": "storage.type.primitive.nl"
+        },
+        "3": {
+          "name": "keyword.operator.nullable.nl"
+        },
+        "4": {
+          "name": "variable.other.nullable.nl"
+        },
+        "5": {
+          "name": "entity.name.function.action.nl"
+        }
+      }
+    },
+    {
+      "match": "\\b(if|elseIf)(Int)([A-Z]\\w*?)(ForUpdate|HasValue|Equals|Length|Print|Under|Read|Over|Each|For|Int|Add|Sum|Max|Or|String(?=\\())?(?!\\w)",
+      "captures": {
+        "1": {
+          "name": "keyword.control.nl"
+        },
+        "2": {
+          "name": "storage.type.primitive.nl"
+        },
+        "3": {
+          "name": "variable.other.nl"
+        },
+        "4": {
+          "name": "entity.name.function.action.nl"
+        }
+      }
+    },
+    {
+      "match": "\\b(if|elseIf)(String)([A-Z]\\w*?)(ForUpdate|HasValue|Equals|Length|Print|Read|Each|For|Int|Add|Sum|Max|Or)?(?!\\w)",
+      "captures": {
+        "1": {
+          "name": "keyword.control.nl"
+        },
+        "2": {
+          "name": "storage.type.primitive.nl"
+        },
+        "3": {
+          "name": "variable.other.nl"
+        },
+        "4": {
+          "name": "entity.name.function.action.nl"
+        }
+      }
+    },
+    {
+      "match": "\\b(if|elseIf)([A-Z][a-z]*)([A-Z]\\w*?)(ForUpdate|HasValue|Equals|Length|Print|Read|Each|For|Int|Add|Sum|Max|Or|String(?=\\())?(?!\\w)",
+      "captures": {
+        "1": {
+          "name": "keyword.control.nl"
+        },
+        "2": {
+          "name": "storage.type.user.nl"
+        },
+        "3": {
+          "name": "variable.other.nl"
+        },
+        "4": {
+          "name": "entity.name.function.action.nl"
+        }
+      }
+    },
+    {
+      "match": "\\b(global)(List)(Int)([A-Z]\\w*?)(ForUpdate|HasValue|Equals|Length|Print|Read|Each|For|Int|Add|Sum|Max|Or)?(?!\\w)",
+      "captures": {
+        "1": {
+          "name": "storage.modifier.global.nl"
+        },
+        "2": {
+          "name": "storage.type.container.nl"
+        },
+        "3": {
+          "name": "storage.type.primitive.nl"
+        },
+        "4": {
+          "name": "variable.other.nl"
+        },
+        "5": {
+          "name": "entity.name.function.action.nl"
+        }
+      }
+    },
+    {
+      "match": "\\b(global)(Int)(\\?)([A-Z]\\w*?)(ForUpdate|HasValue|Equals|Length|Print|Under|Read|Over|Each|For|Int|Add|Sum|Max|Or|String(?=\\())?(?!\\w)",
+      "captures": {
+        "1": {
+          "name": "storage.modifier.global.nl"
+        },
+        "2": {
+          "name": "storage.type.primitive.nl"
+        },
+        "3": {
+          "name": "keyword.operator.nullable.nl"
+        },
+        "4": {
+          "name": "variable.other.nullable.nl"
+        },
+        "5": {
+          "name": "entity.name.function.action.nl"
+        }
+      }
+    },
+    {
+      "match": "\\b(global)(String)(\\?)([A-Z]\\w*?)(ForUpdate|HasValue|Equals|Length|Print|Read|Each|For|Int|Add|Sum|Max|Or)?(?!\\w)",
+      "captures": {
+        "1": {
+          "name": "storage.modifier.global.nl"
+        },
+        "2": {
+          "name": "storage.type.primitive.nl"
+        },
+        "3": {
+          "name": "keyword.operator.nullable.nl"
+        },
+        "4": {
+          "name": "variable.other.nullable.nl"
+        },
+        "5": {
+          "name": "entity.name.function.action.nl"
+        }
+      }
+    },
+    {
+      "match": "\\b(global)(Int)([A-Z]\\w*?)(ForUpdate|HasValue|Equals|Length|Print|Under|Read|Over|Each|For|Int|Add|Sum|Max|Or|String(?=\\())?(?!\\w)",
+      "captures": {
+        "1": {
+          "name": "storage.modifier.global.nl"
+        },
+        "2": {
+          "name": "storage.type.primitive.nl"
+        },
+        "3": {
+          "name": "variable.other.nl"
+        },
+        "4": {
+          "name": "entity.name.function.action.nl"
+        }
+      }
+    },
+    {
+      "match": "\\b(global)(String)([A-Z]\\w*?)(ForUpdate|HasValue|Equals|Length|Print|Read|Each|For|Int|Add|Sum|Max|Or)?(?!\\w)",
+      "captures": {
+        "1": {
+          "name": "storage.modifier.global.nl"
+        },
+        "2": {
+          "name": "storage.type.primitive.nl"
+        },
+        "3": {
+          "name": "variable.other.nl"
+        },
+        "4": {
+          "name": "entity.name.function.action.nl"
+        }
+      }
+    },
+    {
+      "match": "\\b(global)([A-Z][a-z]*)([A-Z]\\w*?)(ForUpdate|HasValue|Equals|Length|Print|Read|Each|For|Int|Add|Sum|Max|Or|String(?=\\())?(?!\\w)",
+      "captures": {
+        "1": {
+          "name": "storage.modifier.global.nl"
+        },
+        "2": {
+          "name": "storage.type.user.nl"
+        },
+        "3": {
+          "name": "variable.other.nl"
+        },
+        "4": {
+          "name": "entity.name.function.action.nl"
+        }
+      }
+    },
+    {
+      "match": "\\b()(list)(Int)([A-Z]\\w*?)(ForUpdate|HasValue|Equals|Length|Print|Read|Each|For|Int|Add|Sum|Max|Or)?(?!\\w)",
+      "captures": {
+        "2": {
+          "name": "storage.type.container.nl"
+        },
+        "3": {
+          "name": "storage.type.primitive.nl"
+        },
+        "4": {
+          "name": "variable.other.nl"
+        },
+        "5": {
+          "name": "entity.name.function.action.nl"
+        }
+      }
+    },
+    {
+      "match": "\\b()(int)(\\?)([A-Z]\\w*?)(ForUpdate|HasValue|Equals|Length|Print|Under|Read|Over|Each|For|Int|Add|Sum|Max|Or|String(?=\\())?(?!\\w)",
+      "captures": {
+        "2": {
+          "name": "storage.type.primitive.nl"
+        },
+        "3": {
+          "name": "keyword.operator.nullable.nl"
+        },
+        "4": {
+          "name": "variable.other.nullable.nl"
+        },
+        "5": {
+          "name": "entity.name.function.action.nl"
+        }
+      }
+    },
+    {
+      "match": "\\b()(string)(\\?)([A-Z]\\w*?)(ForUpdate|HasValue|Equals|Length|Print|Read|Each|For|Int|Add|Sum|Max|Or)?(?!\\w)",
+      "captures": {
+        "2": {
+          "name": "storage.type.primitive.nl"
+        },
+        "3": {
+          "name": "keyword.operator.nullable.nl"
+        },
+        "4": {
+          "name": "variable.other.nullable.nl"
+        },
+        "5": {
+          "name": "entity.name.function.action.nl"
+        }
+      }
+    },
+    {
+      "match": "\\b()(int)([A-Z]\\w*?)(ForUpdate|HasValue|Equals|Length|Print|Under|Read|Over|Each|For|Int|Add|Sum|Max|Or|String(?=\\())?(?!\\w)",
+      "captures": {
+        "2": {
+          "name": "storage.type.primitive.nl"
+        },
+        "3": {
+          "name": "variable.other.nl"
+        },
+        "4": {
+          "name": "entity.name.function.action.nl"
+        }
+      }
+    },
+    {
+      "match": "\\b()(string)([A-Z]\\w*?)(ForUpdate|HasValue|Equals|Length|Print|Read|Each|For|Int|Add|Sum|Max|Or)?(?!\\w)",
+      "captures": {
+        "2": {
+          "name": "storage.type.primitive.nl"
+        },
+        "3": {
+          "name": "variable.other.nl"
+        },
+        "4": {
+          "name": "entity.name.function.action.nl"
+        }
+      }
+    },
+    {
+      "match": "\\b()([a-z]+)([A-Z]\\w*?)(ForUpdate|HasValue|Equals|Length|Print|Read|Each|For|Int|Add|Sum|Max|Or|String(?=\\())?(?!\\w)",
+      "captures": {
+        "2": {
+          "name": "storage.type.user.nl"
+        },
+        "3": {
+          "name": "variable.other.nl"
+        },
+        "4": {
+          "name": "entity.name.function.action.nl"
+        }
+      }
     },
     {
       "name": "constant.language.end.nl",
@@ -164,7 +564,7 @@
     },
     {
       "name": "keyword.operator.nl",
-      "match": "=>|<=|>=|==|!=|\\?{1,3}|[-+*=:<>]"
+      "match": "=>|<=|>=|==|!=|\\?{1,3}|[-+*%=:<>]"
     }
   ]
 }

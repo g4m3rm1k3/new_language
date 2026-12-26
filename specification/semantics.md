@@ -16,10 +16,10 @@ capitalized name belongs to the word. In `int?Age` it denotes nullability.
 After a requirement, `?`, `??` and `???` introduce defaults.
 
 Keywords are contextual. Declaration heads are `target using from as enum
-interface implements model function`. Control and expression words include
-`if elseIf else untilMax return this thisPrint end global`. Python additionally
+interface implements model function example`. Control and expression words include
+`if elseIf else loop untilMax return this thisPrint end global`. Python additionally
 uses `handler` and the `py` prefix. Type names use lowercase ASCII letters.
-The built-in types and `this end global if else function return enum interface
+The built-in types and `this end global if else loop function return enum interface
 implements model` are unavailable as user type names. Avoid contextual keywords
 as identifiers. Use ASCII identifiers for cross-target source.
 
@@ -49,7 +49,7 @@ Resolve a reference in this order.
    recognized action cannot declare a variable. Rename it or change the import.
 
 For example, with a visible `priceAdd`, `intUnitPriceAdd` is ambiguous.
-`intUnitPrice.Add(intAmount);` adds to the price. `intUnit.PriceAdd(intAmount);`
+`intUnitPrice(+intAmount);` adds to the price. `intUnit.PriceAdd(intAmount);`
 calls the user function on the unit. Import aliases can avoid a collision.
 
 ## 2. Values and precedence
@@ -58,13 +58,17 @@ calls the user function on the unit. Import aliases can avoid a collision.
 | --- | --- |
 | Parentheses and resolved references | Group a value or select a field |
 | Unary minus | Right associative |
-| `*` | Left associative |
+| `*`, `%` | Left associative. `%` is defined below |
 | `+`, `-` | Left associative. Two strings permit only concatenation with `+` |
 | `=`, `=>` | Statement assignment, item update or lambda syntax only |
 
 Comparisons in signatures are independent constraints on the same parameter.
 They do not produce general boolean expressions. An action invocation is a
 statement or an allowed effect argument. Calls cannot nest as ordinary values.
+
+`a % b` is the remainder. A nonzero remainder takes the sign of `b`, so
+`x % 3` is always 0, 1 or 2 and `-7 % 3` is 2, on every target. A remainder
+by 0 is an error, reported by the checker when the 0 is literal.
 
 Integers are signed 32-bit. Overflow is an error. Strings have Unicode
 code-point length. Plain defaults are 0, empty text and an empty integer list.
@@ -75,7 +79,7 @@ Enums are nominal, have distinct capitalized members, default to their first
 member and print its name. There is no implicit conversion to an integer.
 Different enum types cannot be compared even when member names match.
 
-There is no built-in bool, floating point, division, remainder, generic list,
+There is no built-in bool, floating point, division, generic list,
 list of models, or nested model field. Use integer flags by convention.
 This subset is suitable for the tutorial's integer estimates. It cannot yet
 represent general continuous geometry.
@@ -127,13 +131,30 @@ or method name. Thus `estimate` becomes `Estimate` and `minutes` becomes
 Each implementation enforces the matching requirements, including when called
 through the generated C# record. The C# boundary rejects undefined enum values.
 
+### Examples
+
+`example price(200, 3) = 600;` states what a function must give.
+`example pay(100, 500) fails;` states that a contract must reject the call.
+Write them at the top level, usually below the function. The values are the
+inputs in order, starting with the receiver, and trailing optional inputs may be
+omitted. Values are integer, string or enum literals. Lists, models and methods
+are not supported in examples.
+
+Every check, compilation and interpreter run executes the examples first, in
+imported files too. A mismatch is error `NL105`. Only a contract failure
+satisfies `fails`. Overflow and other errors do not. Examples produce no target
+code. `python compiler.py --examples file.nl` prints every example in that file
+and exits with 1 if any failed.
+
 ## 4. Scope, control and state
 
 Assignment updates the nearest visible matching variable or creates one in
 the current block. `global` declares a program-scope slot. Functions cannot
 access it. `owner::` reserves a distinct binding throughout a named loop
 iteration or function call. Each invocation starts absent. The first write
-supplies its value. First `Add` starts from zero or an empty list. After a
+supplies its value. A first change such as
+`owner::intTotal(+5);` starts from zero or empty text, and a first `Add` from an
+empty list. After a
 conditional write, use `HasValue` or `Or` before reading. A stored zero exists.
 
 Use either block or inline form throughout a conditional chain. First true
@@ -144,6 +165,27 @@ does not itself start a coverage obligation. Independent `if` statements
 are separate chains. An isolated literal test can use `else {}` to explicitly
 ignore other members. Duplicate literal cases for the same subject fail
 even with an `else`. These rules apply before execution, including in imports.
+
+A condition can apply steps to its value first: `ifIntAge(+2, *3, %5)Equals(0)`.
+Steps run left to right, each on the result so far, so there is no operator
+precedence between them: 1 becomes 3, then 9, then 4. A step is `+`, `-`, `*` or
+`%` followed by a literal, a variable or a calculation in parentheses. The
+variable itself does not change. `Equals`, `Over` or `Under` follows and takes
+one value. These conditions take a block, not the one-line form, and can share a
+chain with other block conditions. Without steps, write `ifIntAgeEquals(5)`.
+
+As a statement, the same steps change a number or text: `intTotal(+5, *2);` and
+`stringWord(+"Buzz");`. The variable must already exist, so `intAge = -5;` sets a
+value and `intAge(-5);` always subtracts 5. Only an `owner::` value may start
+from nothing. Numbers and text cannot be set with parentheses. Parentheses give
+the contents of lists and models. `Add` appends to a list and does not work on
+numbers.
+
+`loop(first, last) { ... }` counts upward and includes both ends. Both values
+are read once, before the first pass. When `first` is greater than `last` there
+are no passes. `this` is the current number. Name it with a third value,
+`loop(1, 3, intRow)`, when a nested loop needs it or it owns `intRow::` values.
+Assigning to the item does not change the count.
 
 `HasValue` proves a path usable in the true branch. A possible
 null write, including replacement of a containing record, invalidates that proof.
@@ -178,6 +220,7 @@ indicates failure. Invalid command syntax is a separate usage error.
 | NL102 | Missing enum cases without an explicit fallback |
 | NL103 | Repeated literal enum case |
 | NL104 | Missing or mismatched interface implementation |
+| NL105 | An example did not give the stated result |
 | NL201 | Window declaration or control binding error |
 
 Token-backed diagnostics report a one-based line and column and token length

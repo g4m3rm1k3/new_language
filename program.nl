@@ -30,7 +30,7 @@ listIntPricesPrint();                     // [5, 12, 20]
 stringAgeRead("How old are you? ");
 stringAgeInt(int?Age);
 ifInt?AgeHasValue() {
-    int?AgeAdd(1);
+    int?Age(+1);
     int?AgePrint();
 }
 int?AgeOr(0, intShown);
@@ -53,7 +53,7 @@ model user {
     // Methods are pure: userSelf is a copy, and the last value is the result.
     function birthday(userResult) {
         userResult = userSelf;
-        userResult.intAgeAdd(1);
+        userResult.intAge(+1);
     }
 }
 

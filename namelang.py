@@ -26,7 +26,7 @@ def name_pattern(models=()):
 TOKEN = re.compile(r"""
     (?P<skip>[ \t\r]+|//[^\n]*) | (?P<nl>\n) | (?P<num>\d+) |
     (?P<str>"[^"\n]*") | (?P<word>(?:[A-Za-z_]\w*::)?[A-Za-z_]\w*(?:\?[A-Z]\w*)?(?:\.[A-Za-z_]\w*(?:\?[A-Z]\w*)?)*) |
-    (?P<sym>=>|<=|>=|==|!=|\?{1,3}|[-+*(){},;=:<>]) | (?P<bad>.)""", re.X)
+    (?P<sym>=>|<=|>=|==|!=|\?{1,3}|[-+*%(){},;=:<>]) | (?P<bad>.)""", re.X)
 
 
 class LangError(Exception):
@@ -51,6 +51,35 @@ class SourceLine(int):
         value.column, value.length = column, length
         value.file = file
         return value
+
+
+@dataclass(frozen=True)
+class Calculation:
+    """The test in ifIntA(+1, %3)Equals(0): both values are in the arguments."""
+    action: str
+    line: int
+
+
+class ContractError(LangError):
+    """A requirement rejected a value and there was no fallback."""
+
+
+@dataclass(frozen=True)
+class Example:
+    """example price(200, 3) = 600;   or   example pay(100, 500) fails;"""
+    name: str
+    values: tuple
+    expected: object    # None means the contract must reject the call
+    line: int
+
+    def __str__(self):
+        return f"{self.name}({', '.join(map(shown, self.values))})"
+
+
+def shown(value):
+    if isinstance(value, EnumValue):
+        return f"{value.type}.{value.name}"
+    return f'"{value}"' if isinstance(value, str) else str(value)
 
 
 class FunctionReturn(Exception):
@@ -168,7 +197,8 @@ class Ref:
             if self.type != "int" and len(candidates) > 1:
                 candidates = [a for a in candidates if a not in ("Over", "Under")]
             if len(candidates) > 1:
-                choices = " or ".join(f"{word[:-len(a)]}.{a}" for a in sorted(candidates))
+                choices = " or ".join(f"{word[:-len(a)]}(+...)" if a == "Add" and self.type != "listInt"
+                                      else f"{word[:-len(a)]}.{a}" for a in sorted(candidates))
                 raise LangError(f"line {line}: NL101 ambiguous name '{word}': {choices}",
                                 code="NL101", token=line)
             if candidates:
@@ -233,6 +263,8 @@ class Parser:
         self.origin = {}     # imported definition -> the file it came from
         self.globals = []
         self.targets = []
+        self.examples = []
+        self.check_examples = True      # off when a caller reports them itself
         self.functions = {}          # Word -> (parameters, body)
         self.owners = []
         self.each_items = []
@@ -285,13 +317,100 @@ class Parser:
                 out.append(self.handler())
             elif self.peek() == "function":
                 self.function()
+            elif self.peek() == "example" and self.t[self.i + 1][0] == "word":
+                self.example()
             elif self.peek() == "model":
                 self.model()
             elif self.peek() in ("enum", "interface"):
                 self.named_type()
             else:
                 out.append(self.statement())
+        if self.check_examples:
+            for example in self.examples:
+                problem = self.run_example(example)
+                if problem:
+                    raise LangError(f"line {example.line}: example {example} {problem}",
+                                    code="NL105", token=example.line)
         return out
+
+    def example_value(self):
+        kind, text, line = self.t[self.i]
+        if kind == "num" or text == "-":
+            return self.parameter_value([])
+        self.next()
+        if kind == "str":
+            return text[1:-1]
+        name, _, member = text.partition(".")
+        definition = self.models.get(name)
+        if isinstance(definition, EnumDef) and member in definition.members:
+            return EnumValue(name, member)
+        raise LangError(f"line {line}: an example takes numbers, text and enum members, "
+                        f"not '{text}'", token=line)
+
+    def example(self):
+        line = self.next()[2]
+        name = self.next()[1]
+        self.expect("(")
+        values = []
+        while self.peek() != ")":
+            values.append(self.example_value())
+            if self.peek() != ")":
+                self.expect(",")
+        self.next()
+        expected = None
+        if self.peek() == "fails":
+            self.next()
+        else:
+            self.expect("=")
+            expected = self.example_value()
+        self.expect(";")
+        self.examples.append(Example(name, tuple(values), expected, line))
+
+    def run_example(self, example):
+        """Call the function for real. Return what went wrong, or None."""
+        def wrong(message):
+            raise LangError(f"line {example.line}: {message}", token=example.line)
+
+        def fits(param, value):
+            kind = value.type if isinstance(value, EnumValue) else \
+                "string" if isinstance(value, str) else "int"
+            if param.type != kind:
+                wrong(f"{param.key if param.key[0] != '_' else 'the result'} in example "
+                      f"{example.name} is a {param.type}, not {shown(value)}")
+
+        word = example.name[:1].upper() + example.name[1:]
+        if "." in word or word not in self.functions:
+            wrong(f"there is no function '{example.name}' for this example")
+        *inputs, result = self.functions[word][0]
+        needed = max((i + 1 for i, p in enumerate(inputs) if p.argument_default is None), default=0)
+        if not needed <= len(example.values) <= len(inputs):
+            wrong(f"example {example.name} takes {', '.join(p.key for p in inputs)}")
+        for p, value in zip(inputs, example.values):
+            fits(p, value)
+        if example.expected is not None:
+            fits(result, example.expected)
+
+        receiver, answer = copy.copy(inputs[0]), copy.copy(result)
+        receiver.line, receiver.nullable = example.line, not example.values
+        answer.key = "_exampleResult"
+        scope = Interpreter([], self.functions)
+        scope.put(receiver, example.values[0] if example.values else None)
+        receiver.action = word
+        nodes = [("lit", v) for v in example.values[1:]]
+        try:
+            scope.user_call(receiver, [*nodes, ("ref", answer)], None)
+        except ContractError as e:
+            if example.expected is None:
+                return None
+            return "was rejected: " + re.sub(r"^line \d+: contract failed: ", "", str(e))
+        except LangError as e:
+            return "could not run: " + re.sub(r"^line \d+: ", "", str(e))
+        actual = scope.get(answer)
+        if example.expected is None:
+            return f"gave {shown(actual)}, but should fail"
+        if actual != example.expected:
+            return f"gave {shown(actual)}, expected {shown(example.expected)}"
+        return None
 
     def using(self):
         """using x [as y];   or   from x using y [as z];"""
@@ -441,7 +560,7 @@ class Parser:
         line = self.next()[2]
         _, name, _ = self.next()
         if (not re.fullmatch(r"[a-z]+", name) or name in self.models
-                or name in (*BUILTIN_TYPES, "this", "end", "global", "if", "else",
+                or name in (*BUILTIN_TYPES, "this", "end", "global", "if", "else", "loop",
                             "function", "return", "enum", "interface", "implements", "model")):
             raise LangError(f"line {line}: a type name must be one new lowercase word")
         return name, line
@@ -700,10 +819,16 @@ class Parser:
             node = self.expr()
             self.expect(";")
             return node
+        if word == "loop" and self.peek(1) == "(":
+            return self.count()
         self.next()
         if kind != "word":
             raise LangError(f"line {line}: a statement must start with a name, not '{word}'")
         ref = self.ref(word, line)
+        if self.changes(ref):
+            node = self.change(ref, word)
+            self.expect(";")
+            return node
         args = self.args() if self.peek() == "(" else None
         if not ref.action and isinstance(ref.fields, Interface):
             raise LangError(f"line {line}: interfaces are input parameters only")
@@ -721,8 +846,8 @@ class Parser:
                 raise LangError(f"line {line}: untilMax takes one number")
             limit = limit[0]
         if self.peek() == "{":
-            self.next()
-            block = []
+            if ref.action not in BLOCK_ACTIONS:
+                raise LangError(f"line {line}: '{word}' does not take a block")
             if ref.action == "Each":
                 if args == []:
                     hidden = Ref("intItem", line)
@@ -730,22 +855,9 @@ class Parser:
                     args = [("ref", hidden)]
                 if not args or len(args) != 1 or args[0][0] != "ref":
                     raise LangError(f"line {line}: use Each() or Each(intItem)")
-                item = args[0][1]
-                if item.type != "int" or item.nullable or item.action or item.glob or item.field or item.owner:
-                    raise LangError(f"line {line}: the item must be a plain int")
-                item.loop_item = True
-                self.each_items.append(item.key)
-                self.start_owner(item.key, {item.key})
-            while self.peek() != "}":
-                if self.t[self.i][0] == "eof":
-                    raise LangError(f"line {line}: missing '}}'")
-                block.append(self.statement())
-            self.next()
-            if ref.action == "Each":
-                self.finish_owner(block)
-                self.each_items.pop()
-            if ref.action not in BLOCK_ACTIONS:
-                raise LangError(f"line {line}: '{word}' does not take a block")
+                block = self.item_block(args[0][1], line)
+            else:
+                block = self.braces(line)
         else:
             self.expect(";")
         if ref.action and args is None:
@@ -760,6 +872,76 @@ class Parser:
             raise LangError(f"line {line}: this line does nothing with {ref.path}")
         return ("stmt", ref, args, value, limit, block)
 
+    def item_block(self, item, line):
+        """The body of a loop; its current item is 'this' and owns scoped values."""
+        if item.type != "int" or item.nullable or item.action or item.glob or item.field or item.owner:
+            raise LangError(f"line {line}: the item must be a plain int")
+        item.loop_item = True
+        self.each_items.append(item.key)
+        self.start_owner(item.key, {item.key})
+        block = self.braces(line)
+        self.finish_owner(block)
+        self.each_items.pop()
+        return block
+
+    def count(self):
+        """loop(first, last) { } or loop(first, last, intName) { }"""
+        line = self.next()[2]
+        args = self.args()
+        if len(args) == 2:
+            hidden = Ref("intItem", line)
+            hidden.key = f"_each{self.serial + 1}"
+            args.append(("ref", hidden))
+        if len(args) != 3 or args[2][0] != "ref":
+            raise LangError(f"line {line}: use loop(1, 15) or loop(1, 15, intRow)", token=line)
+        first, last, (_, item) = args
+        return ("count", item, first, last, self.item_block(item, line))
+
+    def changes(self, ref):
+        """Numbers and text take steps in parentheses. Lists and models take contents."""
+        return not ref.action and ref.type in ("int", "string") and self.peek() == "("
+
+    def change(self, ref, word):
+        """intTotal(+5, *2): apply each step to a variable that already exists."""
+        if self.peek(1) not in ("+", "-", "*", "%"):
+            raise LangError(f"line {ref.line}: write {word} = ...; to set a value, "
+                            f"or start with a step, as in {word}(+...)", token=ref.line)
+        return ("change", ref, self.steps(("ref", ref), word))
+
+    def steps(self, left, word):
+        """(+2, *3, %5) after a value: each step applies to the result so far."""
+        self.expect("(")
+        while self.peek() != ")":
+            _, op, at = self.next()
+            if op not in ("+", "-", "*", "%"):
+                raise LangError(f"line {at}: a step starts with +, -, * or %, as in {word}(+...)",
+                                token=at)
+            right = self.atom()
+            if op == "%" and right == ("lit", 0):
+                raise LangError(f"line {at}: cannot take a remainder by 0", token=at)
+            left = ("math", op, left, right)
+            if self.peek() != ")":
+                self.expect(",")
+        self.next()
+        return left
+
+    def test_steps(self, word, name, line):
+        """ifIntA(+2, *3, %5)Equals(0): the variable itself does not change."""
+        left = self.steps(("this",) if name == "this" else ("ref", self.ref(name, line)), word)
+        action = self.next()[1]
+        if action not in ("Equals", "Over", "Under"):
+            raise LangError(f"line {line}: follow the steps with Equals, Over or Under, "
+                            f"as in {word}(%3)Equals(0)", token=line)
+        if left[0] != "math":
+            raise LangError(f"line {line}: there are no steps, so write {word}{action}(...)", token=line)
+        args = self.args()
+        if len(args) != 1:
+            raise LangError(f"line {line}: {action} takes one value after steps, then a {{ }} block",
+                            token=line)
+        if self.peek() != "{":
+            raise LangError(f"line {line}: a test with steps needs a {{ }} block", token=line)
+        return Calculation(action, line), [left, *args], self.braces(line)
+
     def chain(self):
         """if... / elseIf... / else, either all blocks or all one-liners."""
         branches, otherwise, style = [], None, None
@@ -767,7 +949,18 @@ class Parser:
             _, word, line = self.next()
             if word != "else":
                 name = word[2:] if word.startswith("if") else word[6:]
-                ref = self.ref(name[:1].lower() + name[1:], line)
+                name = name[:1].lower() + name[1:]
+                if self.peek() == "(" and self.peek(1) in ("+", "-", "*", "%", ")") and (
+                        name == "this" or not self.ref(name, line).action):
+                    if style:
+                        raise LangError(f"line {line}: do not mix one-line and {{ }} forms in a chain")
+                    style = False
+                    branches.append(self.test_steps(word, name, line))
+                    if not (self.peek() == "else" or self.peek().startswith("elseIf")):
+                        self.check_enum_cases(branches, otherwise)
+                        return ("if", branches, otherwise)
+                    continue
+                ref = self.ref(name, line)
                 if ref.action not in CONDITIONS:
                     raise LangError(f"line {line}: '{word}' needs to end in "
                                     "Over, Under, Equals or HasValue")
@@ -787,6 +980,8 @@ class Parser:
                 branches.append((ref, args, body))
             else:
                 one_line = self.peek() == "("
+                if one_line and style is False:
+                    raise LangError(f"line {line}: do not mix one-line and {{ }} forms in a chain")
                 if one_line:
                     args = self.args(allow_return=True)
                     if len(args) != 1:
@@ -814,7 +1009,7 @@ class Parser:
         """Only literal comparisons prove coverage. An explicit else covers the rest."""
         groups = {}
         for ref, args, _ in branches:
-            if not isinstance(ref.fields, EnumDef) or ref.action != "Equals" or args[0][0] != "enum":
+            if isinstance(ref, Calculation) or not isinstance(ref.fields, EnumDef) or ref.action != "Equals" or args[0][0] != "enum":
                 continue
             value = args[0][1]
             if value.type != ref.type:
@@ -869,7 +1064,7 @@ class Parser:
             shown = copy.copy(subject)
             shown.action = "Print"
             return ("stmt", shown, [], None, None, None)
-        if node[0] == "return":
+        if node[0] in ("return", "change"):
             return node
         if node[0] == "call":
             return ("stmt", node[1], node[2], None, None, None)
@@ -903,6 +1098,9 @@ class Parser:
                 and ref.action not in ACTIONS:
             raise LangError(f"line {line}: put {ref.action} inside model {ref.type} "
                             "and call it with '.'")
+        if ref.action == "Add" and ref.type != "listInt":
+            raise LangError(f"line {line}: write {re.sub(r'[.]?Add$', '', word)}(+...); "
+                            "Add is for lists", token=line)
         if ref.glob:
             self.globals.append(ref)
         return ref
@@ -945,9 +1143,12 @@ class Parser:
 
     def term(self):
         left = self.atom()
-        while self.peek() == "*":
-            self.next()
-            left = ("math", "*", left, self.atom())
+        while self.peek() in ("*", "%"):
+            _, op, line = self.next()
+            right = self.atom()
+            if op == "%" and right == ("lit", 0):
+                raise LangError(f"line {line}: cannot take a remainder by 0", token=line)
+            left = ("math", op, left, right)
         return left
 
     def atom(self):
@@ -981,6 +1182,8 @@ class Parser:
             if node:
                 return node
             ref = self.ref(text, line)
+            if self.changes(ref):
+                return self.change(ref, text)
             args = self.args() if self.peek() == "(" else None
             if ref.action and args is not None:
                 return ("call", ref, args)
@@ -1116,6 +1319,10 @@ class Interpreter:
             a, b = self.eval(a, this), self.eval(b, this)
             if type(a) is not type(b) or not isinstance(a, (int, str)) or (isinstance(a, str) and op != "+"):
                 raise LangError(f"cannot do {a!r} {op} {b!r}")
+            if op == "%":       # takes the sign of b, so % 3 is always 0, 1 or 2
+                if b == 0:
+                    raise LangError("cannot take a remainder by 0")
+                return a % b
             return checked(a + b if op == "+" else a - b if op == "-" else a * b)
         raise LangError(f"'{kind}' cannot be used as a value")
 
@@ -1168,6 +1375,10 @@ class Interpreter:
                 self.statement(s, this)
             elif s[0] == "if":
                 self.conditional(s, this)
+            elif s[0] == "count":
+                self.count(s, this)
+            elif s[0] == "change":
+                self.change(s, this)
             elif s[0] == "handler":
                 self.make_handler(s[1], s[2])
             elif s[0] == "pycall":
@@ -1199,11 +1410,9 @@ class Interpreter:
             values = [self.eval(a, this) for a in args]
             if ref.fields is not None and not ref.field:
                 return self.put(ref, self.create(ref, values))
-            if ref.type != "listInt" and len(values) != 1:
-                raise LangError(f"line {ref.line}: {ref.key} takes one value")
-            if ref.type == "listInt" and not all(isinstance(v, int) for v in values):
+            if not all(isinstance(v, int) for v in values):
                 raise LangError(f"line {ref.line}: {ref.key} only holds ints")
-            self.put(ref, values if ref.type == "listInt" else values[0])
+            self.put(ref, values)
         elif ref.lazy and self.get(ref, allow_null=True) is None:
             self.put(ref, ref.default())
         elif self.find(ref.key) is None:
@@ -1221,7 +1430,31 @@ class Interpreter:
             record[key] = value
         return record
 
+    def change(self, node, this):
+        _, ref, value = node
+        if ref.lazy and self.get(ref, allow_null=True) is None:
+            self.put(ref, ref.default())        # an owned value starts from nothing
+        elif self.find(ref.key) is None:
+            raise LangError(f"line {ref.line}: {ref.path} does not exist yet; set it first with =")
+        self.put(ref, self.eval(value, this))
+
+    def count(self, node, this):
+        _, item, first, last, body = node
+        first, last = self.number(first, this), self.number(last, this)
+        for i in range(first, last + 1):
+            self.scopes.append({item.key: i})
+            try:
+                self.run(body, item)
+            finally:
+                self.scopes.pop()
+
     def test(self, ref, args, this):
+        if isinstance(ref, Calculation):
+            left, right = (self.eval(a, this) for a in args)
+            if type(left) is not type(right) or ref.action != "Equals" and not isinstance(left, int):
+                raise LangError(f"line {ref.line}: cannot compare {left!r} with {right!r}")
+            return left == right if ref.action == "Equals" else \
+                left > right if ref.action == "Over" else left < right
         if ref.action == "HasValue":
             return self.get(ref, allow_null=True) is not None
         if len(args) != 1:
@@ -1319,7 +1552,7 @@ class Interpreter:
                 if COMPARISONS[check.op](value, bound):
                     continue
                 if p.invalid_default is None:
-                    raise LangError(check.message(p))
+                    raise ContractError(check.message(p))
                 inner.put(p, p.invalid_default)
                 return  # The fallback is final, even when it fails another comparison.
 
@@ -1340,7 +1573,7 @@ class Interpreter:
         if a in self.functions:
             return self.user_call(ref, args, this)
         allowed = {"Read": ["string"], "Int": ["string"], "Length": ["string", "listInt"],
-                   "Add": ["int", "listInt"], "Sum": ["listInt"], "Max": ["listInt"],
+                   "Add": ["listInt"], "Sum": ["listInt"], "Max": ["listInt"],
                    "For": ["listInt"], "ForUpdate": ["listInt"]}
         if a in allowed and ref.type not in allowed[a]:
             raise LangError(f"line {line}: {a} does not work on {ref.type}")
@@ -1383,12 +1616,9 @@ class Interpreter:
             amount = self.number(args[0], this)
             if ref.lazy and self.get(ref, allow_null=True) is None:
                 self.put(ref, ref.default())
-            if ref.type == "int":
-                self.put(ref, self.get(ref) + amount)
-            else:
-                if self.find(ref.key) is None:
-                    self.put(ref, [])
-                self.get(ref).append(checked(amount))
+            if self.find(ref.key) is None:
+                self.put(ref, [])
+            self.get(ref).append(checked(amount))
         elif a in ("Sum", "Max"):
             items = self.get(ref)
             if a == "Max" and not items:
@@ -1438,6 +1668,8 @@ class Interpreter:
                 current[0] = checked(self.number(body[1], current))
             elif body[0] == "call":
                 self.call(body[1], body[2], current)
+            elif body[0] == "change":
+                self.change(body, current)
             elif body[0] == "ref" and body[1].action == "Print":
                 print(current[0])
             else:

@@ -9,7 +9,7 @@ model user {
     // Methods are pure: userSelf is a copy, and the last value is the result.
     function birthday(userResult) {
         userResult = userSelf;
-        userResult.intAgeAdd(1);
+        userResult.intAge(+1);
     }
 }
 

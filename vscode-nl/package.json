@@ -2,7 +2,7 @@
   "name": "nl-syntax",
   "displayName": "NL Syntax Highlighting",
   "description": "Colours the type, name and action inside each .nl name.",
-  "version": "0.1.6",
+  "version": "0.5.0",
   "publisher": "local",
   "private": true,
   "engines": {
@@ -44,6 +44,12 @@
             "scope": "storage.type.primitive.nl",
             "settings": {
               "foreground": "#4EC9B0"
+            }
+          },
+          {
+            "scope": "storage.type.user.nl",
+            "settings": {
+              "foreground": "#A5D66F"
             }
           },
           {
@@ -89,6 +95,12 @@
               }
             },
             {
+              "scope": "storage.type.user.nl",
+              "settings": {
+                "foreground": "#4B7A0B"
+              }
+            },
+            {
               "scope": "variable.other.nl",
               "settings": {
                 "foreground": "#0B4F9E"
@@ -117,7 +129,38 @@
             }
           ]
         }
+      },
+      "[nl]": {
+        "editor.semanticHighlighting.enabled": true
       }
+    },
+    "semanticTokenTypes": [
+      {
+        "id": "nlAction",
+        "description": "A user function used as an action."
+      }
+    ],
+    "semanticTokenScopes": [
+      {
+        "language": "nl",
+        "scopes": {
+          "nlAction": [
+            "entity.name.function.action.nl"
+          ]
+        }
+      }
+    ]
+  },
+  "main": "./extension.js",
+  "files": [
+    "extension.js",
+    "language-configuration.json",
+    "syntaxes",
+    "README.md"
+  ],
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": true
     }
   }
 }

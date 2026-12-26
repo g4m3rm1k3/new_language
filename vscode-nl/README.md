@@ -1,20 +1,29 @@
 # NL syntax highlighting
 
-Colours each part of a name separately: container (`list`), primitive (`int`, `string`), variable, action.
-Nullable variables (`int?Age`) are orange and italic, including the `?`.
+Colours each part of a name separately, in `.nl` files:
 
-Version 0.1.2 highlights inline comparisons and the `?`, `??` and `???` fallback operators.
+| Part | Example |
+| --- | --- |
+| Container | `list` in `listIntPrices` |
+| Primitive | `int`, `string` |
+| Your own type | `counter` in `counterDesk`, `priority` in `priority.Rush` |
+| Variable | `Prices` |
+| Nullable variable | `?Age` in `int?Age` (orange, italic) |
+| Action | `Print`, `Each`, or your own function: `Estimate` in `intPartsEstimate(...)` |
 
-Version 0.1.3 highlights scope owners and `::` in expressions like `intOrder::intTotalAdd(this)`.
+Conditions are split too: `ifIntPriceOver` is `if`, `Int`, `Price`, `Over`.
 
-Version 0.1.4 highlights `return` statements.
+From this directory, run `code --install-extension nl-syntax-0.5.0.vsix`, then
+reload VS Code.
 
-Version 0.1.5 highlights `enum`, `interface` and `implements`.
+## How it works
 
-Version 0.1.6 highlights WinUI window declarations, controls and events.
+`syntaxes/nl.tmLanguage.json` colours what can be recognized by shape.
+`extension.js` finds your functions, including those from imported `.nl` files,
+and colours them where they are used as actions. Imported files are read from
+disk, so save them to see new names.
 
-From this directory, run `code --install-extension nl-syntax-0.1.6.vsix`, then reload VS Code.
-
-The action list in `syntaxes/nl.tmLanguage.json` must match `ACTIONS` in
-`namelang.py`. Update both when adding an action, then rebuild with
+The actions in the grammar must match `ACTIONS` in `namelang.py`. Lists, strings
+and user types leave out `Over` and `Under`, which need an int. After a change,
+raise the version in `package.json` and rebuild with
 `npx @vscode/vsce package --allow-missing-repository --skip-license`.

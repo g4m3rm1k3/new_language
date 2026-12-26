@@ -184,7 +184,10 @@ int?AgeOr(0, intShown);
 `int`, `string` and `listInt` start at zero, empty text and an empty list.
 `int?` and `string?` start at null. The question mark inside a name describes
 its type. A question mark after a requirement describes a fallback.
-Arithmetic supports `+`, `-`, `*` and parentheses. Use `+` to join strings.
+Arithmetic supports `+`, `-`, `*`, `%` (remainder) and parentheses. Use `+` to join strings.
+Set a value with `=`. Change it with steps, which run left to right:
+`intTotal(+5, *2);` or `stringWord(+"Buzz");`. Changing a variable that does not
+exist is an error, so a misspelled name is caught.
 New variables belong to the current block. Use `globalIntCount` to declare
 a shared value and `intCount` to access it.
 
@@ -200,7 +203,7 @@ listIntPrices(10, 15, 30);
 listIntOrdersEach(intOrder) {
     listIntPricesEach() {
         ifThisUnder(intOrder) {
-            intOrder::intTotalAdd(this);
+            intOrder::intTotal(+this);
         }
     }
     ifIntTotalHasValue() {
@@ -218,7 +221,7 @@ outer loop an explicit item name to use it as an owner.
 function calculate(listIntPrices, intResult) {
     listIntPricesEach() {
         ifThisOver(10) {
-            calculate::intTotalAdd(this);
+            calculate::intTotal(+this);
         }
     }
     intTotalOr(0, intResult);
@@ -229,7 +232,7 @@ function calculate(listIntPrices, intResult) {
   references use the nearest binding, leaving an outer variable of the same
   name untouched. The binding expires when the iteration or call ends.
 - A slot starts empty. Assignment stores the supplied value. The first
-  `Add` starts an integer at zero or creates an empty list before appending.
+  A step such as `(+5)` starts from zero, and `Add` creates an empty list before appending.
   If that path never runs, no list is created. Tracking absence still has a
   storage cost.
 - After conditional writes, use `HasValue()` before reading or `Or` to supply
@@ -239,7 +242,7 @@ function calculate(listIntPrices, intResult) {
   Use a plain type for owned values. The empty state is automatic.
 
 **Ambiguous names fail with NL101.** With a visible function named
-`priceAdd`, write `intUnitPrice.Add(intAmount);` to add to the price or
+`priceAdd`, write `intUnitPrice(+intAmount);` to add to the price or
 `intUnit.PriceAdd(intAmount);` to call the function. Run
 `python compiler.py --check tutorial/example.nl --json` to check without
 writing files. See [resolution rules](specification/semantics.md).
@@ -251,7 +254,7 @@ writing files. See [resolution rules](specification/semantics.md).
 | `Read`, `Print` | Read text with an optional prompt or print a value |
 | `Int`, `HasValue`, `Or` | Parse text, test for a value or choose a fallback |
 | `Equals`, `Over`, `Under` | Compare for equality, greater than or less than |
-| `Add` | Increase an integer or append an integer to a list |
+| `Add` | Append an integer to a list |
 | `Length`, `Sum`, `Max` | Measure text or a list, total a list or find its maximum |
 | `Each`, `For`, `ForUpdate` | Iterate, select a range, copy or update items |
 
@@ -266,6 +269,19 @@ listIntPricesFor(0, end, 1);       // inclusive start, stop and step
 listIntPricesFor(intP => intP * 2, listIntCopy);
 listIntPricesForUpdate(intP => intP + 1);
 ```
+
+Use `loop` to count. Both ends are included, and `this` is the current number:
+
+```nl
+loop(1, 15) {
+    ifThis(%5)Equals(0) { thisPrint(); }      // 5, 10, 15
+}
+```
+
+Put steps in parentheses to test a calculation. They run left to right, so
+`ifIntAge(+2, *3, %5)Equals(0)` adds 2, multiplies by 3, takes the remainder by 5
+and then compares. `intAge` itself does not change. Without steps, write
+`ifIntAgeEquals(5)`. See [FizzBuzz](examples/fizzbuzz.nl).
 
 A range stays active until changed. Use `For(end, 0, -1)` for reverse order.
 In a one-line condition, `this` is the tested value. In `For`, it is the
@@ -309,6 +325,18 @@ Use `operationKind = operation.Pocket;` to select a member. A parameter named
 [walkthrough](tutorial/README.md) for two interchangeable implementations,
 the C# library generator and the WinUI window.
 
+## Examples that are checked
+
+Write what a function should give next to the function:
+
+```nl
+example bulkPrice(200, 3) = 600;
+example pay(100, 500) fails;        // the contract must reject this
+```
+
+A wrong example stops the program from compiling or running. To see every
+result, run `python compiler.py --examples examples/bakery.nl`.
+
 ## Development
 
 Run `python test.py` with a .NET SDK that can build and run .NET 8 projects.
@@ -323,3 +351,5 @@ Python and C#, and checks invalid programs and expected contract failures.
 | [python_target.py](python_target.py), [csharp.py](csharp.py) | Target syntax and runtime helpers |
 | [test.py](test.py) | Cross-target and diagnostic tests |
 | [vscode-nl](vscode-nl/README.md) | VS Code syntax highlighting |
+| [examples](examples) | Small runnable programs |
+| [specification/proposals.md](specification/proposals.md) | Ideas that are not implemented yet |

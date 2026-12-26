@@ -134,6 +134,12 @@ static class Rt
         }
         return result;
     }
+    public static int Remainder(int a, int b)
+    {
+        if (b == 0) throw new DivideByZeroException("cannot take a remainder by 0");
+        long r = (long)a % b;
+        return (int)(r != 0 && r < 0 != b < 0 ? r + b : r);
+    }
     public static int? ToInt(string text) =>
         System.Text.RegularExpressions.Regex.IsMatch(text.Trim(), @"^[+-]?[0-9]+\z")
         && int.TryParse(text.Trim(), out var n) ? n : null;

@@ -21,6 +21,12 @@ static class Rt
         }
         return result;
     }
+    public static int Remainder(int a, int b)
+    {
+        if (b == 0) throw new DivideByZeroException("cannot take a remainder by 0");
+        long r = (long)a % b;
+        return (int)(r != 0 && r < 0 != b < 0 ? r + b : r);
+    }
     public static int? ToInt(string text) =>
         System.Text.RegularExpressions.Regex.IsMatch(text.Trim(), @"^[+-]?[0-9]+\z")
         && int.TryParse(text.Trim(), out var n) ? n : null;
@@ -116,10 +122,13 @@ def until_header(n, count, test):
     return f"for (int tries{n} = 0, max{n} = {count}; tries{n} < max{n} && !({test}); tries{n}++)"
 def until_check(test): return []
 def loop(i, items): return f"foreach (var {i} in Rt.Indexes({items}.Count, {items}_range))"
+def count(n, first, last):
+    return f"for (long i{n} = {first}, last{n} = {last}; i{n} <= last{n}; i{n}++)"
+def count_item(n): return f"(int)i{n}"
 def value(name, kind): return name + (".Value" if kind == "int" else "!")
 def copy(code, kind): return f"new List<int>({code})" if kind == "listInt" else f"({code} with {{ }})"
 def list_of(items): return "new List<int> { " + ", ".join(items) + " }"
-def math(op, a, b, kind): return f"({a} {op} {b})"
+def math(op, a, b, kind): return f"Rt.Remainder({a}, {b})" if op == "%" else f"({a} {op} {b})"
 def has_value(name): return f"{name} != null"
 def equals(a, b, kind): return f"{a}.SequenceEqual({b})" if kind == "listInt" else f"{a} == {b}"
 def show(code, kind): return f"Console.WriteLine({f'Rt.Show({code})' if kind == 'listInt' else code});"
