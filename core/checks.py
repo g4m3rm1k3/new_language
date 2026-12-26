@@ -31,6 +31,7 @@ ACTION_RULES = {
     "Max": ActionRule((1,), ("listInt", "listDouble")),
     "DivMod": ActionRule((3,)),
     "ToDouble": ActionRule((1,)),
+    "FromJson": ActionRule((1,), ("string",)),
     **dict.fromkeys(("AtLeast", "AtMost", "Atan2"), ActionRule((2,))),
     **dict.fromkeys(("Abs", "Sqrt", "Sin", "Cos", "Tan", "Floor", "Ceiling", "Round"), ActionRule((1,))),
     "Or": ActionRule((2,)),
@@ -378,7 +379,7 @@ def check_failures(functions: Functions, code: object) -> None:
     def fails(node: object) -> bool:
         """Whether a failure can leave this code."""
         if isinstance(node, Ref):
-            return node.action in functions and function_fails(node.action)
+            return node.action == "FromJson" or node.action in functions and function_fails(node.action)
         if not isinstance(node, (list, tuple)):
             return False
         if node[:1] in (("fail",), ("ext",), ("net",), ("netset",)):

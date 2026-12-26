@@ -12,6 +12,7 @@ from core import dotnet
 from core.checks import answer_type, check_answer, check_reachable, constant, has_library, type_of, uses
 from core.names import ACTIONS, AFTER_CALL, ANSWERS, BLOCK_ACTIONS, CONDITIONS, ITEM_TESTS, Ref, works_on
 from core.nodes import BY_ZERO, Calculation, Example, Joined, LOW_FIRST, refs_in, STEPS
+from core.reading import json_models
 from core.source import LangError
 from core.values import checked, display, element, EnumDef, EnumValue, Fields, Interface, is_list, shown
 from core.types import Block, Functions, Models, Node, Token
@@ -539,7 +540,7 @@ class StatementParser:
             raise LangError(f"line {line}: {'an' if kind[0] in 'aeiou' else 'a'} {kind} has no {name}", token=line)
         if not method and word not in ACTIONS and word not in self.functions:
             raise LangError(f"line {line}: define {word} above this line before using it here", token=line)
-        effect = last and word in ("DivMod", "Int", "ToDouble")
+        effect = last and word in ("DivMod", "Int", "ToDouble", "FromJson")
         if not effect and word not in ANSWERS and word not in self.functions and not method:
             raise LangError(f"line {line}: {word} does not work on an answer; name the answer first", token=line)
         return self.hidden_ref(kind, line, small if method else word)
@@ -657,7 +658,7 @@ class StatementParser:
         args = list(args)
         gives = ref.action in ANSWERS or ref.action not in ACTIONS
         places = range(1, len(args)) if ref.action == "DivMod" else \
-            range(len(args))[-1:] if gives or ref.action in ("Int", "ToDouble") else ()
+            range(len(args))[-1:] if gives or ref.action in ("Int", "ToDouble", "FromJson") else ()
         for i in places:
             if args[i] == ("this",):
                 item = self.each_items[-1].key if self.each_items else self.receiver.key if self.receiver else None
@@ -681,6 +682,9 @@ class StatementParser:
                 raise LangError(f"line {ref.line}: after => put something to run, such as "
                                 f"printLine {param.key}", token=ref.line)
             return ("bind", hidden, ("answer", ref, args[:-1], start), effect)
+        if ref.action == "FromJson" and args and args[-1][0] == "ref" and not args[-1][1].action:
+            ref.models = self.models
+            json_models(args[-1][1].type, self.models, ref.line)
         call: Node = ("stmt", ref, args, None, None, None)
         if start is None:
             return call

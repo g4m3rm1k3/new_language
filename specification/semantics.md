@@ -13,7 +13,8 @@ It checks the listed targets, or Python when there is no target line.
 Source is UTF-8. Names are case-sensitive. Skip spaces, tabs, CR, LF and
 `//` comments outside strings. `/* ... */` is a comment that may span lines or sit
 between two tokens. It ends at the first `*/`, so it does not nest, and leaving it
-open is an error. A backslash in a string is literal. Scan
+open is an error. A backslash in a string is literal. A string with
+a `"` inside stands between single quotes, and only such a string may. Scan
 multi-character symbols before their prefixes. An attached `?` before a
 capitalized name belongs to the word. In `int?Age` it denotes nullability.
 After a requirement, `?`, `??` and `???` introduce defaults.
@@ -39,7 +40,7 @@ Resolve a reference in this order.
 3. For an undelimited stem, collect every visible action that is a suffix
    leaving at least one character. Actions comprise `HasValue Equals
    Length Under Read Over Each Int Add Sum Max Or DivMod AtLeast AtMost Abs Sqrt
-   Sin Cos Tan Atan2 Floor Ceiling Round Near Within ToDouble Where Every Any` and top-level
+   Sin Cos Tan Atan2 Floor Ceiling Round Near Within ToDouble FromJson Where Every Any` and top-level
    function names with uppercase initials, including imported names. File-local
    function names are collected before parsing statements. Methods are separate.
    The actions from `DivMod` on count only for the types in the table in section 2,
@@ -106,15 +107,27 @@ is rejected as a second way to write the same thing. `pi` is a double literal.
 | `Every(test, out)` | list | A bool: whether every item passes. An empty list gives true |
 | `Any(test, out)` | list | A bool: whether at least one item passes. An empty list gives false |
 | `ToDouble(out)` | string | A `double?`, null when the text is not a number |
+| `FromJson(out)` | string | A model or a list, filled as described under [JSON](#json) |
 
 Integers are signed 32-bit. Overflow is an error. Strings have Unicode
 code-point length. Plain defaults are 0, false, empty text and an empty list.
-Only int, double, bool and string allow null. Lists compare by element sequence. Models
+Only int, double, bool, string and enums allow null. Lists compare by element sequence. Models
 have value semantics and scalar int, double, bool or string fields with optional nullability
 and literal defaults. A model without an interface needs at least one field.
 Enums are nominal, have distinct capitalized members, default to their first
 member and print its name. There is no implicit conversion to an integer.
 Different enum types cannot be compared even when member names match.
+
+### JSON
+
+`stringXFromJson(out)` fills a model or a list and [fails](#failures) when the text does not fit it.
+An object fills a model. Its keys are the field names without their type, ignoring case and `_`. An
+unknown or repeated key fails. So does a missing key, unless the field has a default, a `?` or a list.
+`null` only fits a field with `?`. An int is written without `.` or exponent, a double may be any
+finite number, and an enum is its member as text, ignoring case and spaces around it. Nothing is
+converted between text, numbers and bools. Two fields of one model with the same name apart from
+their type are rejected before the program runs. The reason starts with the place, such as
+`"items[1].count"`, and is the same in every target.
 
 `list` followed by any built-in, enum or model type is a list of that type:
 `listInt`, `listDouble`, `listCustomer`. Every item must have exactly that type.
@@ -222,7 +235,7 @@ lambda's name exists only inside the lambda, and hides an outer one with that na
 
 These actions give one answer: `Length At Lines Sum Max Or AtLeast AtMost Abs Sqrt Sin Cos Tan
 Atan2 Floor Ceiling Round Where Every Any`. After a call, `Or` gives the value to use when it
-[fails](#failures), because an answer is never null. `DivMod` gives two answers, and `Int` and `ToDouble` may give null, so they need
+[fails](#failures), because an answer is never null. `DivMod` gives two answers, `Int` and `ToDouble` may give null, and `FromJson` needs to know what to fill, so they need
 named destinations. They may end a chain, and so may `Each`:
 `listIntAWhere(Over(1))Each(Twice, listIntB);`. There, `this` as the destination is the list the line starts with.
 
@@ -432,7 +445,7 @@ of line at the very end starts no new line.
 `python nl.py build folder` builds a folder with a `project.nl` that holds one line,
 `target python;`. Each `.nl` file of definitions becomes a module beside the copied files.
 Functions, fields and methods get lowercase names with `_`, models and enums a capital, and enum
-members capitals with their NL name as value. A name Python or the file already uses gets a `_`
+members capitals with their NL name as value. A member is also a Python string. A name Python or the file already uses gets a `_`
 at its end. A `.py` file or folder beside a `.nl` file is found before an installed library.
 
 `python compiler.py --library file.nl Out.g.cs --namespace Shop.Logic` writes C# for other

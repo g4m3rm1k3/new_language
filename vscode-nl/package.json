@@ -2,7 +2,7 @@
   "name": "nl-syntax",
   "displayName": "NL Language",
   "description": "Highlights, completes, checks and runs .nl files.",
-  "version": "0.28.0",
+  "version": "0.29.0",
   "publisher": "local",
   "private": true,
   "engines": {
@@ -225,6 +225,7 @@
     "completion.js",
     "dotnet.js",
     "problems.js",
+    "where.js",
     "language-configuration.json",
     "syntaxes",
     "README.md"

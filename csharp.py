@@ -2,9 +2,10 @@
 
 import re
 from typing import Any
+from core import reading
 from core.helpers import only_used
-from core.values import element, EnumValue, Fields, is_list, label
-from core.types import Functions
+from core.values import element, EnumDef, EnumValue, Fields, is_list, label
+from core.types import Functions, Models
 
 CS_TYPE = {"int": "int", "string": "string", "double": "double", "bool": "bool"}
 null = "null"
@@ -55,6 +56,47 @@ HELPERS = r'''    public static List<int> Indexes(int count, (int Start, int End
         if (found[^1] == "") found.RemoveAt(found.Count - 1);
         return found;
     }
+    public static JsonElement Json(string text)
+    {
+        try { return JsonDocument.Parse(text).RootElement; } catch (JsonException) { throw new Failure("this is not JSON"); }
+    }
+    static Failure JsonWrong(string at, string wanted) => new Failure((at == "" ? "this JSON" : $"\"{at}\"") + $" must be {wanted}");
+    static string JsonWord(Func<string?> read)
+    {
+        try { return read() ?? ""; } catch (InvalidOperationException) { throw new Failure("this is not JSON"); }
+    }
+    public static string JsonText(JsonElement value, string at) =>
+        value.ValueKind == JsonValueKind.String ? JsonWord(value.GetString) : throw JsonWrong(at, "text");
+    public static bool JsonBool(JsonElement value, string at) =>
+        value.ValueKind is JsonValueKind.True or JsonValueKind.False ? value.GetBoolean() : throw JsonWrong(at, "true or false");
+    public static int JsonInt(JsonElement value, string at) =>
+        value.ValueKind == JsonValueKind.Number && value.GetRawText().IndexOfAny(['.', 'e', 'E']) < 0 && value.TryGetInt32(out var n) ? n : throw JsonWrong(at, "a whole number");
+    public static double JsonDouble(JsonElement value, string at) =>
+        value.ValueKind == JsonValueKind.Number && value.TryGetDouble(out var n) && double.IsFinite(n) ? n : throw JsonWrong(at, "a number");
+    public static T JsonEnum<T>(JsonElement value, string at) where T : struct, Enum
+    {
+        string text = value.ValueKind == JsonValueKind.String ? JsonWord(value.GetString).Trim() : "";
+        foreach (var member in Enum.GetValues<T>())
+            if (string.Equals(member.ToString(), text, StringComparison.OrdinalIgnoreCase)) return member;
+        throw JsonWrong(at, "one of " + string.Join(", ", Enum.GetNames<T>()));
+    }
+    public static List<T> JsonList<T>(Func<JsonElement, string, T> read, JsonElement value, string at) =>
+        value.ValueKind == JsonValueKind.Array ? value.EnumerateArray().Select((item, i) => read(item, $"{at}[{i}]")).ToList() : throw JsonWrong(at, "a list");
+    public static Dictionary<string, (JsonElement Value, string At)> JsonFields(JsonElement value, string at, string model, string[] names, string[] required)
+    {
+        if (value.ValueKind != JsonValueKind.Object) throw JsonWrong(at, "an object");
+        var found = new Dictionary<string, (JsonElement Value, string At)>();
+        foreach (var part in value.EnumerateObject())
+        {
+            string key = JsonWord(() => part.Name), path = at == "" ? key : $"{at}.{key}";
+            var name = names.FirstOrDefault(n => string.Equals(n.Replace("_", ""), key.Replace("_", ""), StringComparison.OrdinalIgnoreCase));
+            if (name == null) throw new Failure($"there is no \"{path}\" in {model}; it has {string.Join(", ", names)}");
+            if (!found.TryAdd(name, (part.Value, path))) throw new Failure($"\"{path}\" is given twice");
+        }
+        foreach (var name in required)
+            if (!found.ContainsKey(name)) throw new Failure($"\"{(at == "" ? "" : at + ".")}{name}\" is missing");
+        return found;
+    }
     public static int? ToInt(string text) =>
         System.Text.RegularExpressions.Regex.IsMatch(text.Trim(), @"^[+-]?[0-9]+\z")
         && int.TryParse(text.Trim(), out var n) ? n : null;
@@ -100,7 +142,7 @@ HELPERS = r'''    public static List<int> Indexes(int count, (int Start, int End
     }
     public static int Length(string s) => s.EnumerateRunes().Count();
 '''
-HELPER = re.compile(r"(?:    //[^\n]*\n)?    (?:public )?static [^(\n]*?(\w+)(?:<T>)?\((?:[^\n]*\n)(?:(?!    (?:public |static |//))[^\n]*\n)*")
+HELPER = re.compile(r"(?:    //[^\n]*\n)?    (?:public )?static [^\n]*?(\w+)(?:<T>)?\((?:[^\n]*\n)(?:(?!    (?:public |static |//))[^\n]*\n)*")
 METHODS = {m[1]: m[0] for m in HELPER.finditer(HELPERS)}
 
 
@@ -242,6 +284,30 @@ def maths(action: str, values: list[str], kind: str) -> str:
     return f"Math.{ {'AtLeast': 'Max', 'AtMost': 'Min'}.get(action, action)}({inside})"
 def item_at(items: str, at: str) -> str: return f"Rt.At({items}, {at})"
 def text_lines(code: str) -> str: return f"Rt.Lines({code})"
+def json_read(kind: str, models: Models, value: str) -> str:
+    """The call that reads one JSON value. value is the JSON and where it stands."""
+    if is_list(kind):
+        return f"Rt.JsonList({json_function(element(kind), models)}, {value})"
+    return f"{json_function(kind, models)}({value})"
+def json_function(kind: str, models: Models) -> str:
+    if is_list(kind):
+        return f"(value, at) => {json_read(kind, models, 'value, at')}"
+    if isinstance(models.get(kind), EnumDef):
+        return f"Rt.JsonEnum<{cs_type(kind)}>"
+    return f"JsonReader.{cs_type(kind)}" if kind in models else f"Rt.Json{reading.PLAIN[kind].capitalize()}"
+def from_json(code: str, kind: str, models: Models) -> str: return json_read(kind, models, f'Rt.Json({code}), ""')
+def json_reader(name: str, fields: Fields, models: Models) -> list[str]:
+    names = ", ".join(string(label(k)) for k in fields)
+    required = ", ".join(string(label(k)) for k, (_, optional) in fields.items() if not optional)
+    lines = [f"    public static {cs_type(name)} {cs_type(name)}(JsonElement value, string at)", "    {",
+             f"        var found = Rt.JsonFields(value, at, {string(name)}, [{names}], [{required}]);", f"        var made = new {cs_type(name)}();"]
+    for key in fields:
+        own = f"json{label(key)}"
+        read = json_read(fields.types[key], models, f"{own}.Value, {own}.At")
+        if "?" in key:
+            read = f"{own}.Value.ValueKind == JsonValueKind.Null ? null : {read}"
+        lines.append(f"        if (found.TryGetValue({string(label(key))}, out var {own})) made.{fields.names[key]} = {read};")
+    return ["static partial class JsonReader", "{", *lines, "        return made;", "    }", "}"]
 def to_double(code: str) -> str: return f"Rt.ToDouble({code})"
 def text(code: str, kind: str) -> str:
     return f"Rt.Text({code})" if kind in ("double", "bool") else f"({code}).ToString()"
@@ -295,15 +361,17 @@ def wrap(lines: list[str], functions: Functions, types: list[str], library: bool
         *entry,
         *[line for f in functions for line in f],
         "}", *[line for t in types for line in t], ""])
-    helpers = only_used(METHODS, code + beside, r"\bRt\.NAME\(")
+    helpers = only_used(METHODS, code + beside, r"\bRt\.NAME\b")
     if helpers:
         code += f"\nstatic class Rt\n{{\n{helpers}}}\n"
-    if "new Failure(" in code or "catch (Failure" in code + beside:
+    if "new Failure(" in code + helpers or "catch (Failure" in code + beside:
         code += f"\n// What a .nl program can handle with Failed or Or.\n{'public ' if library else ''}class Failure(string why) : ArgumentException(why);\n"
     usings = ["using System;"]
-    if "List<" in code:
+    if "JsonElement" in code:
+        usings.append("using System.Text.Json;")
+    if "List<" in code or "Dictionary<" in code:
         usings.append("using System.Collections.Generic;")
-    if re.search(r"(?<!Math)\.(Select|SelectMany|Where|All|Any|Sum|Max|Aggregate|SequenceEqual|Count|ToList|ToArray)\(", code):
+    if re.search(r"(?<!Math)\.(Select|SelectMany|Where|All|Any|Sum|Max|Aggregate|SequenceEqual|Count|FirstOrDefault|ToList|ToArray)\(", code):
         usings.append("using System.Linq;")
     usings += [line for line in names or [] if line not in usings]
     return "\n".join(["// Generated from a .nl file. Edit that instead.", "#nullable enable", *usings, "", code])

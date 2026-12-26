@@ -11,6 +11,7 @@ from typing import Any
 from core.checks import answer_place, bind_arguments, bind_inputs, check_action, check_answer, has_library, made_by, needs_rounding, picked_type
 from core.names import ANSWERS, BLOCK_ACTIONS, ITEM_TESTS, ONLY_ON, Ref
 from core.nodes import BY_ZERO, Calculation, COMPARISONS, FAIL_TEXT, FunctionReturn, Joined, located, LOW_FIRST, NUMBER_IN_TEXT
+from core.reading import read_json
 from core.source import ContractError, LangError
 from core.values import no_item, text_lines, checked, display, element, EnumDef, EnumValue, Fields, holds, Interface, is_list, KINDS, NUMBERS, own, Record, widened
 from core.types import Block, Functions, Node, Value
@@ -66,7 +67,7 @@ class Interpreter:
         wanted = list if is_list(ref.type) else KINDS.get(ref.type, Record)
         value = widened(value, ref.type)
         if isinstance(ref.fields, EnumDef):
-            if not isinstance(value, EnumValue) or value.type != ref.type:
+            if not (value is None and ref.nullable) and (not isinstance(value, EnumValue) or value.type != ref.type):
                 raise LangError(f"line {ref.line}: {ref.path} needs a {ref.type}")
             wanted = EnumValue
         if isinstance(ref.fields, Interface):
@@ -596,6 +597,9 @@ class Interpreter:
             text = self.get(ref).strip()
             found = float(text) if re.fullmatch(DOUBLE_TEXT, text) else None
             self.put(out, found if found is not None and math.isfinite(found) else None)
+        elif a == "FromJson":
+            out = self.target(args[0], line)
+            self.put(out, read_json(self.get(ref), out.type, ref.models))
         elif a == "DivMod":
             outs = [self.target(node, line) for node in args[1:]]
             if outs[0].path == outs[1].path:

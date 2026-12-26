@@ -21,6 +21,7 @@ Read [the portable semantics](specification/semantics.md) and
   A guide program that uses .NET starts with ```` ```nl csharp ````.
 - `project.py` builds a folder with a `project.nl`, and `python_module.py` gives its Python
   normal Python names.
+- `core/reading.py` reads JSON. The interpreter uses it, and generated Python gets a copy of its functions.
 - When changing semantics, update the interpreter and both targets. Add expected
   output and rejection cases to `test.py`. Run `python test.py`. Preserve tests
   for invalid versus missing defaults, aliases, scoped values and ambiguous names.

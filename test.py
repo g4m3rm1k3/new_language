@@ -40,6 +40,7 @@ EXPECTED = {
     "each, where, any and every": (here/"tests/each.txt").read_text(),
     "forty loops": "40\n",
     "failures": (here/"tests/failures.txt").read_text(),
+    "json": (here/"tests/json.txt").read_text(encoding="utf-8"),
     "failures example": "Could not withdraw: Not enough money\n100\n0\n70\n50\n[Not enough money]\nIt does not split in two\n",
     "reasons": "none\nlots\n4\nfull\nlots\n4\n",
     "nested": (here/"tests/nested.txt").read_text(),
@@ -84,6 +85,7 @@ CASES = {
  "each, where, any and every": ((here/"tests/each.nl").read_text(), ""),
  "forty loops": ("intT = 0; " + "loop(1, 1) { intT(+1); } " * 40 + "printLine intT;", ""),
  "failures": ((here/"tests/failures.nl").read_text(), ""),
+ "json": ((here/"tests/json.nl").read_text(encoding="utf-8"), ""),
  "failures example": ((here/"examples/failures.nl").read_text(), ""),
  "reasons": ('''
     interface bag { function take(intN : > 0 <= 5 ? fail "ignored", intOut : >= 0); }
@@ -901,6 +903,13 @@ json.loads("x")Failed() { printLine "no"; }""", "[1]\n3\n4\n5\nno\n")
         (d/"t.py").write_text(compile_source(source, "python", d))
         y = sh([sys.executable, str(d/"t.py")])
         check("no item " + label, "there is no item" in x.stderr and "there is no item" in y.stderr and x.returncode and y.returncode, (x, y))
+    rejects("single quotes without a double one", "printLine 'a';")
+    rejects("an enum that may be empty", "enum size { Small } size?A; printLine size?A;")
+    rejects("JSON into a number", 'stringA = "1"; stringAFromJson(intB); printLine intB;')
+    rejects("JSON for two fields with one name", 'model pet { intAge; stringAge; } stringA = "{}"; stringAFromJson(petB); printLine petB;')
+    rejects("JSON for a model inside a model", 'model pet { intAge; stringAge; } model home { listPetAll; } stringA = "{}"; stringAFromJson(homeB); printLine homeB;')
+    rejects("JSON as a value", 'model pet { intAge; } stringA = "{}"; printLine stringAFromJson();')
+    rejects("a model without a value when JSON is wrong", 'model pet { intAge; } stringA = "{}"; stringAFromJson(petB)Failed(stringWhy) { printLine stringWhy; } printLine petB;')
     rejects("text as a place", 'listIntA(1); printLine listIntAAt("a");')
     try:
         compile_source("function gone(intA, intB) { intB = intA; } listIntA(1); listIntAAt(0, intIfGone);", "python", d)
@@ -909,6 +918,10 @@ json.loads("x")Failed() { printLine "no"; }""", "[1]\n3\n4\n5\nno\n")
         check("a name that ends in a function", "Gone is a function; give the answer another name" in str(e), e)
     (d/"mine.py").write_text("def double(n):\n    return n * 2\n")
     both("your own Python", "using mine; intA = mine.double(4); printLine intA;", "8\n")
+
+    code = compile_source("enum size { Small } model pet { size?Coat; listStringToys; } "
+                          "function readPet(stringRaw, petOut) { stringRawFromJson(petOut); }", "csharp", d, library=True)
+    check("JSON in a library", "JsonReader.Pet(" in code and "Rt.JsonEnum<Size>" in code and "class Failure" in code, code)
 
     # A folder with a project.nl becomes a Python project.
     import project

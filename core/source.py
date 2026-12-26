@@ -7,7 +7,7 @@ from core.types import Token
 TOKEN = re.compile(r"""
     (?P<skip>[ \t\r]+|//[^\n]*) | (?P<comment>/\*(?s:.*?)\*/) | (?P<unclosed>/\*) |
     (?P<nl>\n) | (?P<num>\d+(?:\.\d+)?(?:[eE][+-]?\d+)?) |
-    (?P<str>"[^"\n]*") | (?P<word>(?:[A-Za-z_]\w*::)?[A-Za-z_]\w*(?:\?[A-Z]\w*)?(?:\.[A-Za-z_]\w*(?:\?[A-Z]\w*)?)*|\.[A-Za-z_]\w*) |
+    (?P<str>"[^"\n]*"|'[^'\n]*') | (?P<word>(?:[A-Za-z_]\w*::)?[A-Za-z_]\w*(?:\?[A-Z]\w*)?(?:\.[A-Za-z_]\w*(?:\?[A-Z]\w*)?)*|\.[A-Za-z_]\w*) |
     (?P<sym>=>|<=|>=|==|!=|\?{1,3}|\|\||[-+*/%(){},;=:<>|]) | (?P<bad>.)""", re.X)
 
 
@@ -69,6 +69,12 @@ def tokenize(src: str, file: Any = None) -> list[Token]:
             raise LangError(f"line {line}: unexpected character {text!r}",
                             token=SourceLine(line, m.start() - start + 1, len(text), file))
         elif kind != "skip":
+            if text[0] == "'":          # only for text that holds a "
+                if '"' not in text:
+                    raise LangError(f'line {line}: write "{text[1:-1]}"; single quotes are only for text with a " in it',
+                                    token=SourceLine(line, m.start() - start + 1, len(text), file))
+                tokens.append((kind, f'"{text[1:-1]}"', SourceLine(line, m.start() - start + 1, len(text), file)))
+                continue
             tokens.append((kind, text, SourceLine(line, m.start() - start + 1, len(text), file)))
     tokens.append(("eof", "", line))
     return tokens

@@ -1,0 +1,54 @@
+Pet(Name=Rex, Age=1, Weight=null, Coat=null, Bed=Large, Tame=true, ShortNote=null, All=[], Toys=[], Seen=[])
+Pet(Name=Rex, Age=3, Weight=4, Coat=Small, Bed=Small, Tame=false, ShortNote=a "b" \ !, All=[Tag(Word=x, Count=null), Tag(Word=y, Count=2)], Toys=[ball, ], Seen=[Large, Small])
+Small
+short hair
+Large
+Pet(Name=Rex, Age=1, Weight=null, Coat=null, Bed=Large, Tame=true, ShortNote=null, All=[], Toys=[], Seen=[])
+Home(First=Pet(Name=Rex, Age=1, Weight=null, Coat=null, Bed=Large, Tame=true, ShortNote=null, All=[], Toys=[], Seen=[]), Street=High St)
+[Pet(Name=A, Age=1, Weight=null, Coat=null, Bed=Large, Tame=true, ShortNote=null, All=[], Toys=[], Seen=[]), Pet(Name=B, Age=-2, Weight=null, Coat=null, Bed=Large, Tame=true, ShortNote=null, All=[], Toys=[], Seen=[])]
+[1, 2, -3]
+0
+Small
+Large
+this is not JSON
+this is not JSON
+this is not JSON
+this JSON must be an object
+this JSON must be an object
+this JSON must be an object
+this is not JSON
+"name" must be text
+"name" must be text
+"Name" is missing
+there is no "nope" in pet; it has Name, Age, Weight, Coat, Bed, Tame, ShortNote, All, Toys, Seen
+"NAME" is given twice
+"age" must be a whole number
+"age" must be a whole number
+"age" must be a whole number
+"age" must be a whole number
+"age" must be a whole number
+"age" must be a whole number
+"age" must be a whole number
+"weight" must be a number
+"weight" must be a number
+this is not JSON
+"tame" must be true or false
+"coat" must be one of Small, Large
+"coat" must be one of Small, Large
+"seen[1]" must be one of Small, Large
+"toys" must be a list
+"toys[1]" must be text
+"all[1].Word" is missing
+"all[0].count" must be a whole number
+there is no "all[0].x" in tag; it has Word, Count
+this is not JSON
+this is not JSON
+this is not JSON
+this is not JSON
+fine
+this is not JSON
+fine
+"first.toys[0]" must be text
+"first.Name" is missing
+2
+the same letter

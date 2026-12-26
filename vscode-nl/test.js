@@ -109,9 +109,16 @@ const PLACES = [
   [PAY + "printLine intWalletPay(1)Or(2)|;", ["Withdraw"], ["Failed", "Or"]],
   [PAY + "intWalletPay(1, this)Failed(stringWhy) { printLine Why|; }", ["stringWhy"]],
   [PAY + "intWalletPay(1, this)Failed(stringWhy) { printLine 1; } printLine Why|;", [], ["stringWhy"]],
+  ["intWalletWithdraw(1)AtMost(9, intLow); printLine Low|;", ["intLow"]],
   ["intWalletWithdraw(1, this)|", []],
   ["intWalletWithdraw(1)|", ["Withdraw"], ["Failed"]],
   ["function half(intPart, intOut) { fa|", ["fail"]],
+  ["stringFriendFromJson(petRex)|", ["Failed"]],
+  ["stringFriendFromJ|", ["stringFriendFromJson"]],
+  ["printLine stringFriendFromJ|;", [], ["stringFriendFromJson"]],
+  ["stringFriendFromJson(New|);", ["petNew"], ["intNew", "sizeNew"]],
+  ["function take(stringRaw, petOut) { stringRawFromJson(petOut); } stringFriendTake(this)|", ["Failed"]],
+  ["printLine 'a \" Nam|';", []],
   ["fai|", [], ["fail"]],
   ["PricesWh|", ["listIntPricesWhere"]],
   ["if(PricesA|) { printLine 1; }", ["listIntPricesAny"]],
@@ -230,6 +237,51 @@ const PROBLEMS = [
   ["printLine 1;", undefined],
   ["target csharp;\nusing winui;\nwindow half {\n", null, ""]
 ];
+// Hover and Ctrl+click. [the line, with | in the name; what is shown; the file and line it was made on]
+const { find, lineOf } = require("./where");
+const OTHER = { "users.nl": "enum role { Guest }\n// Doubles a number\nfunction twice(intN, intOut) { intOut = intN * 2; }",
+  "shop.py": "import os\n\ndef with_tax(price):\n    return price", "tools/more.py": "def go():\n    pass" };
+const HERE = 15; // the line after START
+const LOOKUPS = [
+  ["intWalletWith|draw(1, this);", "function withdraw(intBalance, intAmount, intResult)", 1],
+  ["intWa|lletWithdraw(1, this);", "intWallet = 100;", 9],
+  ["listStringNamesA|t(0, stringOne);", "printLine listStringNamesAt(0);", null],
+  ["listStringNamesAt(0, string|One);", "listStringNamesAt(0, stringOne);", HERE],
+  ["listStringNamesEach(Sho|ut);", "function shout(stringText, stringOut)", 2],
+  ["printLine intWallet / 2 ¦ Rou|nd;", "printLine doubleSizeRound();", null],
+  ["petRex.old|er(1, this);", "function older(intYears, petOut)", 5],
+  ["printLine petRex.older(1).old|er(2);", "function older(intYears, petOut)", 5],
+  ["printLine petRex.int|Age;", "intAge", 5],
+  ["printLine pet|Rex;", "petRex(\"Rex\");", 12],
+  ["printLine pe|tRex;", "model pet {", 5],
+  ["sizeShirt = size.La|rge;", "enum size { Small, Large }", 4],
+  ["sizeShirt = si|ze.Large;", "enum size { Small, Large }", 4],
+  ["function half(intPart, intOut) { intOut = intPa|rt; }", "function half(intPart, intOut) {", HERE],
+  ["loop(1, 3, intRow) { printLine intR|ow; }", "loop(1, 3, intRow) {", HERE],
+  ["intWalletWithdraw(1)AtMost(9, intLow);\nprintLine intL|ow;", "intWalletWithdraw(1)AtMost(9, intLow);", HERE],
+  ["function ha|lf(intPart, intOut) { }", "function half(intPart, intOut)", HERE],
+  ["function gone(intN, intOut) { intOut = 1; }\nintIfGo|ne(this);", "function gone(intN, intOut)", HERE],
+  ["using users;\nintWalletTwi|ce(this);", "function twice(intN, intOut)", ["users.nl", 3], "Doubles a number"],
+  ["from users using twice as again;\nintWalletAga|in(this);", "function twice(intN, intOut)", ["users.nl", 3]],
+  ["using shop;\nprintLine shop.with|_tax(1);", "def with_tax(price)", ["shop.py", 3]],
+  ["using tools.more as more;\nprintLine more.g|o();", "def go()", ["tools/more.py", 1]],
+  ["// intWalletWith|draw", undefined], ["printLine \"intWal|let\";", undefined], ["print|Line 1;", undefined], ["intWallet(+|5);", undefined],
+];
+for (const [text, show, made, doc = ""] of LOOKUPS) {
+  const marked = START + text, at = marked.indexOf("|"), whole = (marked.slice(0, at) + marked.slice(at + 1)).replace("¦", "|");
+  const place = find(whole, at, "here", name => OTHER[name] ?? "")?.places[0];
+  const [from, line] = Array.isArray(made) ? made : ["here.nl", made];
+  const got = place?.file && [place.file, lineOf(place.file === "here.nl" ? whole : OTHER[place.file], place.at)];
+  if (show === undefined ? place : !place?.show.startsWith(show) || !place.doc.includes(doc) || (made === null ? got : got?.[0] !== from || got[1] !== line))
+    fail(`looking up ${text}: ${JSON.stringify(place)} ${got}`);
+}
+
+// Every file the extension loads must be in the package.
+const packed = require("./package.json").files;
+for (const name of fs.readdirSync(__dirname).filter(n => n.endsWith(".js") && packed.includes(n)))
+  for (const [, needed] of fs.readFileSync(path.join(__dirname, name), "utf8").matchAll(/require\("\.\/(\w+)"\)/g))
+    if (!packed.includes(needed + ".js")) fail(`${name} needs ${needed}.js, which is not in the package`);
+
 const file = path.join(root, "unsaved.nl"); // never written: the checker reads the text it is given
 Promise.all(PROBLEMS.map(async ([source, under, part]) => {
   const problem = await check(process.env.PYTHON || "python", root, file, source).done;
@@ -242,6 +294,6 @@ Promise.all(PROBLEMS.map(async ([source, under, part]) => {
 })).then(() => {
   const imported = place({ file: path.join(root, "lists.nl"), line: 3, message: "line 3: wrong" }, "intA = 1;\nusing lists;", file);
   if (imported.line !== 1 || imported.message !== "lists.nl, line 3: wrong") fail(`imported file: ${JSON.stringify(imported)}`);
-  console.log(`${PLACES.length + NET_PLACES.length} places, ${programs.length + sharp.length} offers compiled, ${PROBLEMS.length + 1} underlines, ${failed} failed`);
+  console.log(`${PLACES.length + NET_PLACES.length} places, ${programs.length + sharp.length} offers compiled, ${PROBLEMS.length + 1} underlines, ${LOOKUPS.length} lookups, ${failed} failed`);
   process.exit(failed ? 1 : 0);
 });

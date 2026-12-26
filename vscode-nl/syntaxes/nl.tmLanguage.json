@@ -16,6 +16,10 @@
       "match": "\"[^\"]*\""
     },
     {
+      "name": "string.quoted.single.nl",
+      "match": "'[^'\\n]*'"
+    },
+    {
       "begin": "\\b(enum)\\s+([a-z]+)\\s*(?=\\{)",
       "beginCaptures": {
         "1": {
@@ -375,7 +379,7 @@
       }
     },
     {
-      "match": "\\b(global)(String)(\\?)([A-Z]\\w*?)(HasValue|Equals|Length|Read|Each|Int|Add|Sum|Max|Or|ToDouble|Lines)?(?!\\w)",
+      "match": "\\b(global)(String)(\\?)([A-Z]\\w*?)(HasValue|Equals|Length|Read|Each|Int|Add|Sum|Max|Or|ToDouble|FromJson|Lines)?(?!\\w)",
       "captures": {
         "1": {
           "name": "storage.modifier.global.nl"
@@ -446,7 +450,7 @@
       }
     },
     {
-      "match": "\\b(global)(String)([A-Z]\\w*?)(HasValue|Equals|Length|Read|Each|Int|Add|Sum|Max|Or|ToDouble|Lines)?(?!\\w)",
+      "match": "\\b(global)(String)([A-Z]\\w*?)(HasValue|Equals|Length|Read|Each|Int|Add|Sum|Max|Or|ToDouble|FromJson|Lines)?(?!\\w)",
       "captures": {
         "1": {
           "name": "storage.modifier.global.nl"
@@ -458,6 +462,26 @@
           "name": "variable.other.nl"
         },
         "4": {
+          "name": "entity.name.function.action.nl"
+        }
+      }
+    },
+    {
+      "match": "\\b(global)([A-Z][a-z]*)(\\?)([A-Z]\\w*?)(HasValue|Equals|Length|Read|Each|Int|Add|Sum|Max|Or)?(?!\\w)",
+      "captures": {
+        "1": {
+          "name": "storage.modifier.global.nl"
+        },
+        "2": {
+          "name": "storage.type.user.nl"
+        },
+        "3": {
+          "name": "keyword.operator.nullable.nl"
+        },
+        "4": {
+          "name": "variable.other.nullable.nl"
+        },
+        "5": {
           "name": "entity.name.function.action.nl"
         }
       }
@@ -565,7 +589,7 @@
       }
     },
     {
-      "match": "\\b()(string)(\\?)([A-Z]\\w*?)(HasValue|Equals|Length|Read|Each|Int|Add|Sum|Max|Or|ToDouble|Lines)?(?!\\w)",
+      "match": "\\b()(string)(\\?)([A-Z]\\w*?)(HasValue|Equals|Length|Read|Each|Int|Add|Sum|Max|Or|ToDouble|FromJson|Lines)?(?!\\w)",
       "captures": {
         "2": {
           "name": "storage.type.primitive.nl"
@@ -624,7 +648,7 @@
       }
     },
     {
-      "match": "\\b()(string)([A-Z]\\w*?)(HasValue|Equals|Length|Read|Each|Int|Add|Sum|Max|Or|ToDouble|Lines)?(?!\\w)",
+      "match": "\\b()(string)([A-Z]\\w*?)(HasValue|Equals|Length|Read|Each|Int|Add|Sum|Max|Or|ToDouble|FromJson|Lines)?(?!\\w)",
       "captures": {
         "2": {
           "name": "storage.type.primitive.nl"
@@ -633,6 +657,23 @@
           "name": "variable.other.nl"
         },
         "4": {
+          "name": "entity.name.function.action.nl"
+        }
+      }
+    },
+    {
+      "match": "\\b()([a-z]+)(\\?)([A-Z]\\w*?)(HasValue|Equals|Length|Read|Each|Int|Add|Sum|Max|Or)?(?!\\w)",
+      "captures": {
+        "2": {
+          "name": "storage.type.user.nl"
+        },
+        "3": {
+          "name": "keyword.operator.nullable.nl"
+        },
+        "4": {
+          "name": "variable.other.nullable.nl"
+        },
+        "5": {
           "name": "entity.name.function.action.nl"
         }
       }

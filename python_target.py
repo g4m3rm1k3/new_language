@@ -3,9 +3,10 @@
 import inspect
 import re
 from typing import Any
+from core import reading
 from core.helpers import only_used
-from core.values import element, EnumValue, Fields, is_list, KINDS, label, number_text, Record
-from core.types import Functions, Value
+from core.values import element, EnumDef, EnumValue, Fields, is_list, KINDS, label, number_text, Record
+from core.types import Functions, Models, Value
 
 DEFAULT = {"int": "0", "string": '""', "double": "0.0", "bool": "False"}
 null = "None"
@@ -148,6 +149,7 @@ def indexes(count, bounds):
 '''
 
 HELPERS = HELPERS.replace("NUMBER_TEXT", inspect.getsource(number_text).strip())
+HELPERS += "\n\n".join("\n" + inspect.getsource(helper) for helper in reading.FUNCTIONS)
 FUNCTIONS = {part[4:part.index("(")]: part.strip() + "\n\n\n" for part in re.split(r"\n+(?=def )", HELPERS)}
 
 depth, pass_line = 1, ["pass"]
@@ -176,7 +178,7 @@ def enum_value(name: str, member: str) -> str:
 
 
 def enum_type(name: str, members: tuple[str, ...], library: bool = False) -> list[str]:
-    return ["from enum import Enum", f"class {cls(name)}(Enum):",
+    return ["from enum import Enum", f"class {cls(name)}({'str, ' if library else ''}Enum):",
             *[f"    {m} = {string(m) if library else i}" for i, m in enumerate(members)],
             f"    def __str__(self): return self.{'value' if library else 'name'}", ""]
 
@@ -198,7 +200,7 @@ def model(name: str, fields: Fields, api: Any, library: bool, methods: dict[str,
         elif isinstance(default, EnumValue):
             lines.append(f"    {own}: {cls(kind)} = {enum_value(kind, default.name)}")
         else:
-            lines.append(f"    {own}: {KINDS[kind].__name__}{' | None' if default is None else ''} = {default!r}")
+            lines.append(f"    {own}: {hint(kind)}{' | None' if default is None else ''} = {default!r}")
         if is_list(kind) or isinstance(default, Record):
             copies.append(f", {own}={copy('self.' + own, kind)}")
         shown.append(f"{label(key)}={{{'show_list' if is_list(kind) else 'text'}(self.{own})}}")
@@ -265,6 +267,25 @@ def maths(action: str, values: list[str], kind: str) -> str:
     return f"{ {'Sqrt': 'square_root', 'Round': 'round_half_up'}.get(action, 'math.' + action.lower())}({inside})"
 def item_at(items: str, at: str) -> str: return f"item_at({items}, {at})"
 def text_lines(code: str) -> str: return f"text_lines({code})"
+def json_read(kind: str, models: Models, value: str) -> str:
+    """The call that reads one JSON value. value is the JSON and where it stands."""
+    if is_list(kind):
+        return f"json_list({json_function(element(kind), models)}, {value})"
+    return f"json_enum({cls(kind)}, {value})" if isinstance(models.get(kind), EnumDef) else f"{json_function(kind, models)}({value})"
+def json_function(kind: str, models: Models) -> str:
+    if is_list(kind) or isinstance(models.get(kind), EnumDef):
+        return f"lambda value, at: {json_read(kind, models, 'value, at')}"
+    return f"read_{cls(kind)}" if kind in models else f"json_{reading.PLAIN[kind]}"
+def from_json(code: str, kind: str, models: Models) -> str: return json_read(kind, models, f'json_value({code}), ""')
+def json_reader(name: str, fields: Fields, models: Models) -> list[str]:
+    lines = [f"def read_{cls(name)}(value, at):",
+             f"    found = json_fields(value, at, {string(name)}, {[label(k) for k in fields]}, "
+             f"{[label(k) for k, (_, optional) in fields.items() if not optional]})", f"    made = {cls(name)}()"]
+    for key in fields:
+        value, kind = f"*found[{string(label(key))}]", fields.types[key]
+        read = f"json_or_null({json_function(kind, models)}, {value})" if "?" in key else json_read(kind, models, value)
+        lines += [f"    if {string(label(key))} in found:", f"        made.{fields.names[key]} = {read}"]
+    return [*lines, "    return made", "", ""]
 def to_double(code: str) -> str: return f"to_double({code})"
 def text(code: str, kind: str) -> str:
     return f"text({code})" if kind in ("double", "bool") else f"str({code})"
@@ -315,10 +336,10 @@ def wrap(lines: list[str], functions: Functions, types: list[str], libs: dict[st
                       *[line for f in functions for line in f],
                       *([] if library else ["def main():", *(lines or ["    pass"]), "", "",
                                             'if __name__ == "__main__":', "    main()", ""])])
-    helpers = only_used(FUNCTIONS, code, r"(?<![\w.])NAME\(")
+    helpers = only_used(FUNCTIONS, code, r"(?<![\w.])NAME\(|(?<=json_list\()NAME\b|(?<=json_or_null\()NAME\b")
     if re.search(r"\b(raise|except) Failure\b", helpers + code):
         helpers = f'class Failure(ValueError):\n    """What a .nl program can handle with Failed or Or."""\n\n\n{helpers}'
-    needed = [f"import {name}" for name in ("math", "re") if re.search(rf"(?<![\w.]){name}\.", helpers + code)]
+    needed = [f"import {name}" for name in ("json", "math", "re") if re.search(rf"(?<![\w.]){name}\.", helpers + code)]
     if "@dataclass" in code:
         used = [name for name in ("dataclass", "field", "replace") if re.search(rf"(?<![\w.]){name}\b", code)]
         needed.append(f"from dataclasses import {', '.join(used)}")

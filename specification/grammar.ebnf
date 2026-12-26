@@ -92,6 +92,7 @@ integer      = digit, { digit } ;
 double       = integer, ( ".", integer, [ exponent ] | exponent ) ;
 exponent     = ( "e" | "E" ), [ "+" | "-" ], integer ;
 digit        = ? decimal digit ? ;
-string       = '"', { ? any character except double quote and LF ? }, '"' ;
+string       = '"', { ? any character except double quote and LF ? }, '"'
+             | "'", { ? any character except single quote and LF ? }, "'" ;      (* with at least one double quote *)
 comment      = "//", { ? any character except LF ? }
              | "/*", ? any characters up to the first "*/", including LF ?, "*/" ;

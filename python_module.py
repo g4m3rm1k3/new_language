@@ -17,7 +17,7 @@ from core.source import LangError
 from core.values import EnumDef, Fields, label
 
 IN_FIELDS = {"field", "copy", "str", "int", "float", "bool", "list"}
-IN_MODULE = {*dir(builtins), *python_target.FUNCTIONS, "math", "re", "field", "dataclass", "replace", "Enum", "Protocol", "Failure"}
+IN_MODULE = {*dir(builtins), *python_target.FUNCTIONS, "json", "math", "re", "field", "dataclass", "replace", "Enum", "Protocol", "Failure"}
 
 
 def snake(name: str) -> str:
@@ -36,6 +36,7 @@ def new_names(parser: Parser) -> tuple[dict[str, str], dict[str, dict[str, str]]
     fields: dict[str, tuple[str, str]] = {}
     for kind, definition in parser.models.items():
         names[f"M_{kind}"] = free(kind[0].upper() + kind[1:], IN_MODULE)
+        names[f"read_M_{kind}"] = f"_read_{kind}"
         if isinstance(definition, EnumDef):
             members[f"M_{kind}"] = {m: free(snake(m).upper(), {"NAME", "VALUE"}) for m in definition.members}
         elif isinstance(definition, Fields):
@@ -91,11 +92,11 @@ def write_module(parser: Parser, name: str) -> str:
     code: Any = compile_program(parser, [], "python", library=True)
     names, members = new_names(parser)
     for kind, own in members.items():       # where the members are defined
-        head, _, rest = code.partition(f"class {kind}(Enum):\n")
+        head, _, rest = code.partition(f"class {kind}(str, Enum):\n")
         body, end, rest = rest.partition("    def __str__")
         for member, new in own.items():
             body = re.sub(rf"(?m)^    {member} = ", f"    {new} = ", body)
-        code = f"{head}class {kind}(Enum):\n{body}{end}{rest}"
+        code = f"{head}class {kind}(str, Enum):\n{body}{end}{rest}"
     code = renamed(code, names, members)
     lines = code.split("\n")
     code = "\n".join(line for above, line in zip(["", *lines], lines)       # only an empty block needs pass

@@ -51,18 +51,19 @@ const ACTIONS = {
   DivMod: { on: t => t === "int", use: "line", in: ["1", "intTimes", "intLeft"], doc: "Divide: how many times, and what is left.", example: "intSecondsDivMod(60, intMinutes, intLeft);" },
   Int: { on: text, use: "line", in: ["int?Number"], doc: "Turn text into a whole number. Empty when it is not one.", example: "stringAgeInt(int?Age);" },
   ToDouble: { on: text, use: "line", in: ["double?Number"], doc: "Turn text into a number. Empty when it is not one.", example: "stringSizeToDouble(double?Size);" },
+  FromJson: { on: text, use: "line", in: ["Answer"], doc: "Fill a model or a list from JSON. It fails when anything in the JSON is wrong.", example: "stringBodyFromJson(orderNew)Failed(stringWhy) { }" },
   Read: { on: text, use: "line", in: ['"Name? "'], doc: "Wait for someone to type.", example: 'stringNameRead("Name? ");' }
 };
 
 /** Blank out comments and strings, keeping every offset. */
 const mask = source =>
-  source.replace(/\/\/[^\n]*|\/\*[^]*?(?:\*\/|$)|"[^"\n]*"/g, found => found.replace(/[^\n]/g, " "));
+  source.replace(/\/\/[^\n]*|\/\*[^]*?(?:\*\/|$)|"[^"\n]*"|'[^'\n]*'/g, found => found.replace(/[^\n]/g, " "));
 
 /** Whether an offset is inside a comment or a string. */
 function insideText(source, offset) {
-  for (const m of source.matchAll(/\/\/[^\n]*|\/\*[^]*?(?:\*\/|$)|"[^"\n]*(?:"|$|(?=\n))/g)) {
+  for (const m of source.matchAll(/\/\/[^\n]*|\/\*[^]*?(?:\*\/|$)|"[^"\n]*(?:"|$|(?=\n))|'[^'\n]*(?:'|$|(?=\n))/g)) {
     const end = m.index + m[0].length;
-    const closed = m[0][0] === '"' ? m[0].length > 1 && m[0].endsWith('"') : m[0].startsWith("/*") && m[0].endsWith("*/");
+    const closed = `"'`.includes(m[0][0]) ? m[0].length > 1 && m[0].endsWith(m[0][0]) : m[0].startsWith("/*") && m[0].endsWith("*/");
     if (m.index < offset && (offset < end || offset === end && !closed)) return true;
   }
   return false;
@@ -142,7 +143,7 @@ function definitions(source, read, loading = []) {
     const close = closing(from, open), block = from.indexOf("{", close), stop = from.indexOf(";", close);
     if (parts(from.slice(open + 1, close)).some(p => /:/.test(p) && (/\?\s*fail\b/.test(p) || !/\?\?\?|[^?]\?(?!\?)/.test(p.slice(p.indexOf(":")))))) return true;
     const inside = block >= 0 && (stop < 0 || block < stop) ? from.slice(block, closing(from, block)) : "";
-    return /\bfail\b/.test(inside) || !/\bFailed\b|\)\s*Or\s*\(/.test(inside)
+    return /\bfail\b/.test(inside) || !/\bFailed\b/.test(inside) && /FromJson\s*\(/.test(inside) || !/\bFailed\b|\)\s*Or\s*\(/.test(inside)
       && (Object.entries(found.functions).some(([name, f]) => f.fails && new RegExp(`${name}\\s*\\(`).test(inside))
         || Object.entries(methods).some(([name, f]) => f.fails && inside.includes(`.${name}(`)));
   };
@@ -205,8 +206,9 @@ function variables(code, offset, types, actions) {
     const region = inside(at, "function");
     const visible = variable.global ? !home : region === home && (!scope || scope[0] < offset && offset <= scope[1]);
     if (!visible || at >= offset) return;
+    const first = found.get(variable.name)?.at ?? at; // where it was made
     found.delete(variable.name);
-    found.set(variable.name, variable);
+    found.set(variable.name, { ...variable, at: first });
   };
 
   for (const m of code.matchAll(/\bfunction\s+(\w+)\s*\(/g)) {
@@ -218,7 +220,7 @@ function variables(code, offset, types, actions) {
     if (model) found.set("self", { name: "self", type: model[1], empty: false, rest: "Self" });
     for (const p of parts(code.slice(open + 1, end))) {
       const variable = split(/^[\w?]+/.exec(p)?.[0] ?? "", types);
-      if (variable) found.set(variable.name, variable);
+      if (variable) found.set(variable.name, { ...variable, at: open + code.slice(open).search(new RegExp(`(?<![\\w?])${variable.name.replace("?", "\\?")}`)) });
     }
   }
 
@@ -246,8 +248,9 @@ function variables(code, offset, types, actions) {
       const close = code.indexOf(")", end), open = opening(code, close);
       const next = code.slice(close + 1).trimStart()[0];
       const head = /([\w?.]+)\s*$/.exec(code.slice(0, open))?.[1] ?? "";
+      const chained = !/^Or$/.test(head) && actions.includes(head) && /\)\s*$/.test(code.slice(0, open).trimEnd().slice(0, -head.length));
       if (next === "{" && /(^loop|Each|^Failed)$/.test(head)) declare(variable, at, blocks.find(([a]) => a > close));
-      else if ((next === ";" || /^\s*Failed\b/.test(code.slice(close + 1))) && /[A-Z]/.test(head) && !/(Add|Equals|Each)$/.test(head) && split(head.split(".")[0], types)
+      else if ((next === ";" || /^\s*Failed\b/.test(code.slice(close + 1))) && /[A-Z]/.test(head) && !/(Add|Equals|Each)$/.test(head) && (chained || split(head.split(".")[0], types))
           && actions.some(a => head.endsWith(a)) || next === ";" && /Each$/.test(head) && before.endsWith(",")) declare(variable, at, block);
     } else if (/,$/.test(before) && /^,\s*[\w?]+\s*\)\s*;/.test(after) && /DivMod\s*\([^()]*,$/.test(before)) declare(variable, at, block);
   }
@@ -433,7 +436,8 @@ function suggest(source, offset, read = () => "", auto = "") {
         offer(`${label} { }`, `${lead}Each(${one ? `\${1:${one}}` : ""}) {\n\t$0\n}`, "a block for every item", rank + order + 0.5, more);
         return;
       }
-      const inputs = (how.in ?? []).map(p => (p === "test" ? testFor(element(on.type)) : p === "item" ? sample(element(on.type)) : p === "value" ? (on.type === "bool" ? "false" : sample(same(on.type))) : p));
+      const jsonType = Object.keys(defs.models).at(-1) ?? "listString"; // what JSON fills: the nearest model, or a list
+      const inputs = (how.in ?? []).map(p => (p === "Answer" ? jsonType + "New" : p === "test" ? testFor(element(on.type)) : p === "item" ? sample(element(on.type)) : p === "value" ? (on.type === "bool" ? "false" : sample(same(on.type))) : p));
       if (at.statement && how.use === "answer")
         inputs.push(/^[a-z]/.test(how.out) ? how.out : how.type(on.type) + how.out);
       const filled = inputs.map((p, i) => `\${${i + 1}:${p.replace(/[$}\\]/g, "\\$&")}}`).join(", ");
@@ -528,6 +532,7 @@ function suggest(source, offset, read = () => "", auto = "") {
       if (!from.action) { on = /^\s*[-+*\/%]/.test(args) ? { ...from, steps: true } : null; if (!on) return none; continue; }
       const type = defs.functions[from.action]?.type ?? defs.models[from.type]?.methods[from.action]?.type
         ?? (ACTIONS[from.action]?.use === "answer" ? ACTIONS[from.action].type(from.type) : null);
+      if (from.action === "FromJson" && args.trim()) { fails = placed = true; on = { type: "string", rest: "Result" }; continue; }
       if (!type) return none;
       const yours = defs.functions[from.action] ?? defs.models[from.type]?.methods[from.action];
       fails ||= !!yours?.fails;
@@ -664,6 +669,7 @@ function suggest(source, offset, read = () => "", auto = "") {
     if (item) return ["list" + capital(defs.functions[item]?.type ?? ACTIONS[item]?.type?.(element(on.type)) ?? "int")];
     if (on.action === "Each") return [...PLAIN, ...types].map(t => "list" + capital(t));
     const how = ACTIONS[on.action];
+    if (on.action === "FromJson") return [...Object.keys(defs.models), ...[...PLAIN, ...types].map(t => "list" + capital(t))];
     if (how?.use === "line") return how.in.at(-1).startsWith("int") ? [on.action === "Int" ? "int?" : "int"] : ["double?"];
     return [defs.functions[on.action]?.type ?? how?.type?.(on.type)].filter(Boolean);
   }
@@ -715,4 +721,4 @@ function say({ type, empty }) {
   return (isList(type) ? `list of ${element(type)}` : type) + (empty ? ", may be empty" : "");
 }
 
-module.exports = { suggest, definitions, ACTIONS };
+module.exports = { suggest, definitions, variables, mask, insideText, closing, bodyEnd, split, say, ACTIONS };

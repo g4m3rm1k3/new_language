@@ -6,10 +6,11 @@ const fs = require("fs");
 const path = require("path");
 const { suggest, definitions } = require("./completion");
 const problems = require("./problems");
+const where = require("./where");
 
 // Blank out comments and strings, keeping every offset.
 const mask = text =>
-  text.replace(/\/\/[^\n]*|\/\*[^]*?(?:\*\/|$)|"[^"\n]*"/g, found => found.replace(/[^\n]/g, " "));
+  text.replace(/\/\/[^\n]*|\/\*[^]*?(?:\*\/|$)|"[^"\n]*"|'[^'\n]*'/g, found => found.replace(/[^\n]/g, " "));
 const capital = name => name[0].toUpperCase() + name.slice(1);
 
 /** Action names of the free functions a file defines or imports. */
@@ -35,9 +36,11 @@ function functionNames(source, folder, loading = [], read = readModule) {
   return names;
 }
 
-function readModule(folder, name) {
+const readModule = (folder, name) => readFile(path.join(folder, name + ".nl"));
+
+function readFile(file) {
   try {
-    return fs.readFileSync(path.join(folder, name + ".nl"), "utf8");
+    return fs.readFileSync(file, "utf8");
   } catch {
     return ""; // a library, or a file that does not exist yet
   }
@@ -148,6 +151,43 @@ function completions(vscode) {
   };
 }
 
+/** What the name under the mouse is, and a jump to where it was made. */
+function lookups(vscode) {
+  const look = (document, position) => {
+    const file = document.uri.fsPath, folder = path.dirname(file);
+    const read = name => vscode.workspace.textDocuments.find(d => d.uri.fsPath === path.join(folder, name))?.getText()
+      ?? readFile(path.join(folder, name));
+    const found = where.find(document.getText(), document.offsetAt(position), path.basename(file, ".nl"), read);
+    const range = found && new vscode.Range(document.positionAt(found.from), document.positionAt(found.to));
+    const text = place => (place.file === path.basename(file) ? document.getText() : read(place.file));
+    return found && { ...found, range, folder, text };
+  };
+  return {
+    provideHover(document, position) {
+      const found = look(document, position);
+      if (!found) return null;
+      const texts = found.places.map(place => {
+        const text = new vscode.MarkdownString();
+        if (place.doc) text.appendText(place.doc);
+        text.appendCodeblock(place.show, place.language ?? "nl");
+        if (place.file) text.appendText(`${place.file}, line ${where.lineOf(found.text(place), place.at)}`);
+        return text;
+      });
+      return new vscode.Hover(texts, found.range);
+    },
+    provideDefinition(document, position) {
+      const found = look(document, position);
+      return (found?.places ?? []).filter(place => place.file).map(place => {
+        const text = found.text(place), line = where.lineOf(text, place.at) - 1;
+        const column = place.at - (text.lastIndexOf("\n", place.at - 1) + 1);
+        const target = new vscode.Range(line, column, line, column + place.length);
+        return { originSelectionRange: found.range, targetUri: vscode.Uri.file(path.join(found.folder, place.file)),
+          targetRange: target, targetSelectionRange: target };
+      });
+    }
+  };
+}
+
 /** Underline the first problem of each open NL file, a moment after typing stops. */
 function underlines(vscode, context) {
   const shown = vscode.languages.createDiagnosticCollection("nl");
@@ -213,12 +253,15 @@ function activate(context) {
     }
   };
   underlines(vscode, context);
+  const names = lookups(vscode);
   context.subscriptions.push(
     vscode.commands.registerCommand("nl.run", () => run(vscode, false)),
     vscode.commands.registerCommand("nl.examples", () => run(vscode, true)),
     vscode.tasks.onDidEndTask(e => { if (e.execution === running) running = undefined; }),
     vscode.languages.registerCompletionItemProvider({ language: "nl" }, completions(vscode), ".", "(", "|"),
+    vscode.languages.registerHoverProvider({ language: "nl" }, names),
+    vscode.languages.registerDefinitionProvider({ language: "nl" }, names),
     vscode.languages.registerDocumentSemanticTokensProvider({ language: "nl" }, provider, legend));
 }
 
-module.exports = { activate, completions, underlines, functionNames, methodNames, userActions, toolFolder, runArguments };
+module.exports = { activate, completions, lookups, underlines, functionNames, methodNames, userActions, toolFolder, runArguments };

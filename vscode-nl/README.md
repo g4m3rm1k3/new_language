@@ -14,7 +14,7 @@ Colours each part of a name separately, in `.nl` files:
 
 Tests are split the same way: `intPriceOver` is `int`, `Price`, `Over`.
 
-From this directory, run `code --install-extension nl-syntax-0.28.0.vsix`, then
+From this directory, run `code --install-extension nl-syntax-0.29.0.vsix`, then
 reload VS Code.
 
 ## Choosing names instead of typing them
@@ -44,6 +44,19 @@ A new name ending in `s` offers lists first. The list only shows what fits the t
 the place: `Sum` needs a list of numbers, and tests only show where a test can go.
 Each action comes with an explanation. Window words such as `dropdown`, and Python libraries,
 are not completed yet.
+
+## What is this name?
+
+Hold the mouse over any part of a name:
+
+| Over | You see |
+| --- | --- |
+| Your function, such as `Same` in `intOldSame(...)` | Its first line, the comment above it, and its file and line |
+| A built-in action, such as `At` | "Built in", what it does and an example |
+| A variable | Its type, and the line that made it |
+| Your own type | The whole model or enum |
+
+`Ctrl+click` (or `F12`) jumps there, also when it is in another `.nl` file or in your own `.py` file.
 
 ## Mistakes are underlined while you type
 
@@ -76,8 +89,8 @@ The extension uses the nearest `namelang.py` in the file's folder or above it. S
 and colours them where they are used as actions. Imported files are read from
 disk, so save them to see new names.
 
-`completion.js` decides what to offer, and `problems.js` asks
-`compiler.py --check --json --stdin` what to underline. `node vscode-nl/test.js` checks both, and
+`completion.js` decides what to offer, `where.js` finds what a name is, and `problems.js` asks
+`compiler.py --check --json --stdin` what to underline. `node vscode-nl/test.js` checks them, and
 compiles every offer to make sure the language accepts it.
 
 The actions in the grammar and in `completion.js` must match `ACTIONS` in `core/names.py`. Lists, strings

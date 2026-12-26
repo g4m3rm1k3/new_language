@@ -21,6 +21,7 @@ from core.dotnet import Net
 from core.examples import run_example
 from core.nodes import Calculation, FAIL_TEXT, Joined, line_of, located, NUMBER_IN_TEXT
 from core.parser import Parser
+from core.reading import json_models
 from core.source import LangError, tokenize
 from core.values import element, EnumDef, Fields, Interface, is_list, shown, KINDS, NUMBERS
 from core.types import Block, Functions, Models, Node
@@ -46,6 +47,7 @@ class Compiler:
         self.lines: list[str] = []
         self.depth: int = to.depth
         self.temp = 0
+        self.json: dict[str, None] = {}             # the models read from JSON
         self.scopes: list[dict[str, str]] = [{}]    # NL key -> generated name
         self.used: set[str] = set()
         self.checked_keys: list[str] = []           # nullables proven by HasValue
@@ -104,7 +106,7 @@ class Compiler:
             self.fail(ref, "interfaces are input parameters only")
         if first is not None:
             code = self.to.start(name, ref.base_type, ref.base_nullable, first)
-        elif isinstance(definition, EnumDef) and not ref.lazy:
+        elif isinstance(definition, EnumDef) and not (ref.lazy or ref.base_nullable):
             code = self.to.local(name, self.to.enum_value(ref.type, definition.members[0]))
         else:
             code = self.to.declare(name, ref.base_type, ref.base_nullable or ref.lazy)
@@ -579,7 +581,7 @@ class Compiler:
                     found.add(ref.path)
                 if ref.action and args and args[-1][0] == "ref":
                     out = args[-1][1]
-                    if ref.action in ("Int", "ToDouble") or isinstance(out.fields, Fields):
+                    if ref.action in ("Int", "ToDouble", "FromJson") or isinstance(out.fields, Fields):
                         found.add(out.path)
             for item in node[1:]:
                 if isinstance(item, (list, tuple)):
@@ -817,6 +819,10 @@ class Compiler:
             if out.type != "double" or not out.nullable:
                 self.fail(ref, "text may not be a number, so use double?")
             self.store(out, self.to.to_double(self.read(ref)), "double", maybe_null=True)
+        elif a == "FromJson":
+            out = self.target(args[0], ref.line)
+            self.json |= dict.fromkeys(json_models(out.type, self.models, ref.line))
+            self.store(out, self.to.from_json(self.read(ref), out.type, self.models), out.type)
         elif a == "DivMod":
             outs = [self.target(node, ref.line) for node in args[1:]]
             if outs[0].path == outs[1].path:
@@ -919,6 +925,7 @@ def compile_program(parser: Parser, program: Block, target: str, *, library: boo
             inner = Compiler([], to, parser.functions, parser.models)
             inner.library, inner.trace = library, trace
             functions.append(inner.function(word))
+            compiler.json |= inner.json
     audit(parser.functions, program)        # last, so type errors are reported first
     types = []
     for name, definition in parser.models.items():
@@ -931,6 +938,7 @@ def compile_program(parser: Parser, program: Block, target: str, *, library: boo
             methods = {word.split(".")[1]: params for word, (params, body) in parser.functions.items()
                        if word.startswith(name + ".")}
             types.append(to.model(name, definition, api, library, methods))
+    types += [to.json_reader(name, parser.models[name], parser.models) for name in compiler.json]
     if target == "python":
         return to.wrap(compiler.lines, functions, types, parser.libs, library)
     return to.wrap(compiler.lines, functions, types, library, space, beside() if beside else "", dotnet_names)

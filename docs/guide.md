@@ -655,6 +655,24 @@ Ann Lee!
 8
 ```
 
+Text with a `"` in it goes between single quotes. That is the only use for them:
+
+```nl
+printLine 'She said "hi"';
+```
+
+```text
+She said "hi"
+```
+
+```nl
+printLine 'hi';
+```
+
+```text
+error: line 1: write "hi"; single quotes are only for text with a " in it
+```
+
 To put a number in text, add it as a step. The first piece starts the text.
 
 ```nl
@@ -2821,6 +2839,21 @@ printLine sizeShirt;
 error: line 2: unknown member 'size.Huge' of enum size
 ```
 
+A choice may also be empty, with the same `?` as numbers and text:
+
+```nl
+enum size { Small, Medium, Large }
+size?Shirt;
+printLine size?ShirtOr(size.Medium);
+size?Shirt = size.Large;
+if(size?ShirtHasValue()) { printLine size?Shirt; }
+```
+
+```text
+Medium
+Large
+```
+
 ## 19. Models
 
 A model groups values. Fields with a default can be left out.
@@ -3034,6 +3067,110 @@ if(pointAEquals(pointB)) { printLine "same"; }
 
 ```text
 error: line 4: a double is rarely exact, so use Near(value, 0.001), Over or Under
+```
+
+### A model from JSON
+
+JSON is the text that web pages and other programs send. `FromJson` fills a model from it:
+
+```nl
+enum size { Small, Large }
+model order { stringName; intCount = 1; size?Box; boolGift = false; }
+stringBody = '{"name": "Ann", "count": 3, "box": "large"}';
+stringBodyFromJson(orderNew);
+printLine orderNew;
+```
+
+```text
+Order(Name=Ann, Count=3, Box=Large, Gift=false)
+```
+
+The model says what is allowed, so there is nothing else to check:
+
+| In the model | In the JSON |
+| --- | --- |
+| `stringName;` | must be there |
+| `intCount = 1;` | may be left out, and is then 1 |
+| `size?Box;` | may be left out or `null`, and is then empty |
+| `ToolId` in a name | `tool_id`, `toolId` or `ToolId`: capitals and `_` don't matter |
+
+Anything else fails, and says what is wrong. Handle it like any other call that can
+[fail](#16-when-something-fails):
+
+```nl
+enum size { Small, Large }
+model order { stringName; intCount = 1; size?Box; }
+function check(stringBody, stringOut) {
+    stringOut = "fine";
+    stringBodyFromJson(orderNew)Failed(stringWhy) { return stringWhy; }
+    if(orderNew.intCountOver(100)) { stringOut = "too many"; }
+}
+listStringBodies("hello", "[]", "{}", '{"name": 5}', '{"name": "Ann", "count": 1.5}',
+    '{"name": "Ann", "box": "huge"}', '{"name": "Ann", "color": "red"}', '{"name": "Ann", "count": 200}');
+listStringBodiesEach(Check, printLine);
+```
+
+```text
+this is not JSON
+this JSON must be an object
+"Name" is missing
+"name" must be text
+"count" must be a whole number
+"box" must be one of Small, Large
+there is no "color" in order; it has Name, Count, Box
+too many
+```
+
+Without `Failed` the program stops:
+
+```nl
+model order { stringName; }
+stringBody = "{}";
+stringBodyFromJson(orderNew);
+printLine orderNew;
+```
+
+```text
+stops: line 3: "Name" is missing
+```
+
+A list works too, and so do models inside models. The message then says which one is wrong:
+
+```nl
+model item { stringName; intCount = 1; }
+stringBody = '[{"name": "nut"}, {"name": "bolt", "count": 8}]';
+stringBodyFromJson(listItemAll);
+printLine listItemAll;
+stringBad = '[{"name": "nut"}, {"count": 8}]';
+stringBadFromJson(listItemAll)Failed(stringWhy) { printLine stringWhy; }
+```
+
+```text
+[Item(Name=nut, Count=1), Item(Name=bolt, Count=8)]
+"[1].Name" is missing
+```
+
+It only fills models and lists, because only they say what to expect:
+
+```nl
+stringBody = "5";
+stringBodyFromJson(intCount);
+printLine intCount;
+```
+
+```text
+error: line 2: FromJson fills a model or a list, not an int
+```
+
+```nl
+model cat { stringName; intName; }
+stringBody = "{}";
+stringBodyFromJson(catNew);
+printLine catNew;
+```
+
+```text
+error: line 3: two fields of cat are called Name, so JSON cannot tell them apart; rename one
 ```
 
 ## 20. Interfaces
@@ -3673,7 +3810,7 @@ has become `pricing.py`, with the names Python people use:
 | --- | --- |
 | `function withDiscount(intPrice, intOut)` | `def with_discount(intPrice: int) -> int` |
 | `model orderline { int?OldPrice; }` | `class Orderline`, with `old_price` |
-| `enum status { Open }` | `Status.OPEN`, whose value is `"Open"` |
+| `enum status { Open }` | `Status.OPEN`, which also works as the text `"Open"` |
 | `fail "No price";` | a `Failure`, which is a `ValueError` |
 
 So your Python uses it like any other file: `from pricing import with_discount`. This way an

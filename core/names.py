@@ -12,10 +12,10 @@ from core.types import Models, Value
 ACTIONS = ["HasValue", "Equals", "Length", "Under",
            "Read", "Over", "Each", "Int", "Add", "Sum", "Max", "Or",
            "DivMod", "AtLeast", "AtMost", "Abs", "Sqrt", "Sin", "Cos", "Tan", "Atan2",
-           "Floor", "Ceiling", "Round", "Near", "Within", "ToDouble", "Where", "Every", "Any", "At", "Lines"]
+           "Floor", "Ceiling", "Round", "Near", "Within", "ToDouble", "FromJson", "Where", "Every", "Any", "At", "Lines"]
 # These are only actions on these types, so intFirstRound and stringNear stay ordinary names.
 # "list" stands for every kind of list.
-ONLY_ON = {**dict.fromkeys(("Where", "Every", "Any", "At"), ("list",)), "Lines": ("string",), "DivMod": ("int",), "Within": NUMBERS, "AtLeast": NUMBERS, "AtMost": NUMBERS, "Abs": NUMBERS, "ToDouble": ("string",),
+ONLY_ON = {**dict.fromkeys(("Where", "Every", "Any", "At"), ("list",)), "Lines": ("string",), "DivMod": ("int",), "Within": NUMBERS, "AtLeast": NUMBERS, "AtMost": NUMBERS, "Abs": NUMBERS, **dict.fromkeys(("ToDouble", "FromJson"), ("string",)),
            **dict.fromkeys(("Sqrt", "Sin", "Cos", "Tan", "Atan2", "Floor", "Ceiling", "Round", "Near"), ("double",))}
 # These follow a call, so no function can have their name.
 AFTER_CALL = ("Failed",)
@@ -57,6 +57,7 @@ class Ref:
     loop_item = False
     piped = False                   # follows a |, so its answer may be set with =
     owner: str | None = None
+    models: Any = None              # what FromJson may fill
 
     def __init__(self, word: str, line: int, actions: Sequence[str] = ACTIONS,
                  models: Models | None = None, functions: Container[str] = ()) -> None:
@@ -98,7 +99,7 @@ class Ref:
         self.field = None
         self.base_type, self.base_nullable = self.type, self.nullable
         self.fields = self.base_fields = models.get(self.type)
-        if self.fields is not None and self.nullable:
+        if self.fields is not None and self.nullable and not isinstance(self.fields, EnumDef):
             raise LangError(f"line {line}: a model cannot be nullable")
         if dot:
             self.member(member, every, models, functions)
@@ -133,14 +134,14 @@ class Ref:
         self.fields = models.get(self.type)
 
     def base_default(self) -> Value:
+        if self.base_nullable:
+            return None
         if isinstance(self.base_fields, EnumDef):
             return EnumValue(self.base_type, self.base_fields.members[0])
         if isinstance(self.base_fields, Interface):
             raise LangError(f"line {self.line}: interfaces are input parameters only")
         if self.base_fields is not None:
             return Record(self.base_type, {k: own(f[0]) for k, f in self.base_fields.items()})
-        if self.base_nullable:
-            return None
         return [] if is_list(self.base_type) else {"int": 0, "string": "", "double": 0.0, "bool": False}[self.base_type]
 
     def default(self) -> Value:
