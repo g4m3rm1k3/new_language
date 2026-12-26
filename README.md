@@ -449,6 +449,6 @@ Python and C#, and checks invalid programs and expected contract failures.
 | [nl.py](nl.py), [winui.py](winui.py) | Window CLI, bindings, events and WinUI project generation |
 | [python_target.py](python_target.py), [csharp.py](csharp.py) | Target syntax and runtime helpers |
 | [test.py](test.py) | Cross-target and diagnostic tests |
-| [vscode-nl](vscode-nl/README.md) | VS Code syntax highlighting |
+| [vscode-nl](vscode-nl/README.md) | VS Code colours, autocomplete and running programs |
 | [examples](examples) | Small runnable programs |
 | [specification/proposals.md](specification/proposals.md) | Ideas that are not implemented yet |

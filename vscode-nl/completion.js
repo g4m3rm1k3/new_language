@@ -1,0 +1,573 @@
+"use strict";
+// Autocomplete. You type the part of a name that means something (Names) and choose
+// the whole name (listStringNames), or an action on it (listStringNamesEach).
+// Nothing here needs VS Code, so test.js can check every offer with the compiler.
+
+const PLAIN = ["string", "int", "double", "bool"];
+const NUMBERS = ["int", "double"];
+const capital = name => name[0].toUpperCase() + name.slice(1);
+const small = name => name[0].toLowerCase() + name.slice(1);
+const isList = type => /^list[A-Z]/.test(type);
+const element = type => small(type.slice(4));
+
+// Every built-in action. `use` says where it can stand: an answer has a value, a test is
+// true or false, a line stands alone. `in` lists its inputs and `out` its answers.
+const text = t => t === "string";
+const number = t => NUMBERS.includes(t);
+const real = t => t === "double";
+const numbers = t => t === "listInt" || t === "listDouble";
+const sized = t => text(t) || isList(t);
+const same = t => (isList(t) ? element(t) : t);
+const ACTIONS = {
+  Each: { on: isList, use: "line", doc: "Do something with every item.", example: "listStringNamesEach(printLine);" },
+  Add: { on: isList, use: "line", in: ["item"], doc: "Add an item at the end.", example: "listIntPricesAdd(20);" },
+  Length: { on: sized, use: "answer", type: () => "int", out: "intCount", doc: "How many items, or how many letters.", example: "printLine listStringNamesLength();" },
+  Sum: { on: numbers, use: "answer", type: same, out: "Total", doc: "All the items added up.", example: "printLine listIntPricesSum();" },
+  Max: { on: numbers, use: "answer", type: same, out: "Highest", doc: "The highest item.", example: "printLine listIntPricesMax();" },
+  Over: { on: number, use: "test", in: ["0"], doc: "Is it more than this?", example: "if(intAgeOver(17)) { }" },
+  Under: { on: number, use: "test", in: ["0"], doc: "Is it less than this?", example: "if(intAgeUnder(18)) { }" },
+  Equals: { on: t => !real(t) && t !== "listDouble", use: "test", in: ["value"], doc: "Is it exactly this?", example: "if(intAgeEquals(18)) { }" },
+  Near: { on: real, use: "test", in: ["value", "0.001"], doc: "Is it this, give or take a little?", example: "if(doubleSizeNear(4.5, 0.01)) { }" },
+  HasValue: { on: (t, empty) => empty, use: "test", doc: "Is there a value?", example: "if(int?AgeHasValue()) { }" },
+  Or: { on: (t, empty) => empty, use: "answer", type: same, in: ["value"], out: "Value", doc: "The value, or this one when it is empty.", example: 'printLine string?NameOr("Guest");' },
+  AtLeast: { on: number, use: "answer", type: same, in: ["0"], out: "Result", doc: "The number, but never lower than this.", example: "printLine intSpeedAtLeast(10);" },
+  AtMost: { on: number, use: "answer", type: same, in: ["100"], out: "Result", doc: "The number, but never higher than this.", example: "printLine intSpeedAtMost(100);" },
+  Abs: { on: number, use: "answer", type: same, out: "Result", doc: "The number without its minus sign.", example: "printLine intChangeAbs();" },
+  Round: { on: real, use: "answer", type: () => "int", out: "intResult", doc: "The nearest whole number.", example: "printLine doubleSizeRound();" },
+  Floor: { on: real, use: "answer", type: () => "int", out: "intResult", doc: "Rounded down.", example: "printLine doubleSizeFloor();" },
+  Ceiling: { on: real, use: "answer", type: () => "int", out: "intResult", doc: "Rounded up.", example: "printLine doubleSizeCeiling();" },
+  Sqrt: { on: real, use: "answer", type: same, out: "Result", doc: "The square root.", example: "printLine doubleAreaSqrt();" },
+  Sin: { on: real, use: "answer", type: same, out: "Result", doc: "The sine. The angle is in radians.", example: "printLine doubleAngleSin();" },
+  Cos: { on: real, use: "answer", type: same, out: "Result", doc: "The cosine. The angle is in radians.", example: "printLine doubleAngleCos();" },
+  Tan: { on: real, use: "answer", type: same, out: "Result", doc: "The tangent. The angle is in radians.", example: "printLine doubleAngleTan();" },
+  Atan2: { on: real, use: "answer", type: same, in: ["1.0"], out: "Angle", doc: "The angle of a point: up, then across.", example: "printLine doubleUpAtan2(doubleAcross);" },
+  DivMod: { on: t => t === "int", use: "line", in: ["1", "intTimes", "intLeft"], doc: "Divide: how many times, and what is left.", example: "intSecondsDivMod(60, intMinutes, intLeft);" },
+  Int: { on: text, use: "line", in: ["int?Number"], doc: "Turn text into a whole number. Empty when it is not one.", example: "stringAgeInt(int?Age);" },
+  ToDouble: { on: text, use: "line", in: ["double?Number"], doc: "Turn text into a number. Empty when it is not one.", example: "stringSizeToDouble(double?Size);" },
+  Read: { on: text, use: "line", in: ['"Name? "'], doc: "Wait for someone to type.", example: 'stringNameRead("Name? ");' }
+};
+
+/** Blank out comments and strings, keeping every offset. */
+const mask = source =>
+  source.replace(/\/\/[^\n]*|\/\*[^]*?(?:\*\/|$)|"[^"\n]*"/g, found => found.replace(/[^\n]/g, " "));
+
+/** Whether an offset is inside a comment or a string. */
+function insideText(source, offset) {
+  for (const m of source.matchAll(/\/\/[^\n]*|\/\*[^]*?(?:\*\/|$)|"[^"\n]*(?:"|$|(?=\n))/g)) {
+    const end = m.index + m[0].length;
+    const closed = m[0][0] === '"' ? m[0].length > 1 && m[0].endsWith('"') : m[0].startsWith("/*") && m[0].endsWith("*/");
+    if (m.index < offset && (offset < end || offset === end && !closed)) return true;
+  }
+  return false;
+}
+
+/** The bracket that closes the one at `open`, or the end of the text. */
+function closing(code, open) {
+  let depth = 0;
+  for (let i = open; i < code.length; i++) {
+    if ("({".includes(code[i])) depth++;
+    else if (")}".includes(code[i]) && --depth === 0) return i;
+  }
+  return code.length;
+}
+
+/** The bracket that opens the one closed at `close`, or -1. */
+function opening(code, close) {
+  let depth = 0;
+  for (let i = close; i >= 0; i--) {
+    if (")}".includes(code[i])) depth++;
+    else if ("({".includes(code[i]) && --depth === 0) return i;
+  }
+  return -1;
+}
+
+/** Split "a, b(c, d)" at its own commas. */
+function parts(code) {
+  const found = [];
+  let depth = 0, from = 0;
+  for (let i = 0; i <= code.length; i++) {
+    if (i === code.length || code[i] === "," && depth === 0) { found.push(code.slice(from, i).trim()); from = i + 1; }
+    else if (code[i] === "(") depth++;
+    else if (code[i] === ")") depth--;
+  }
+  return found.filter(Boolean);
+}
+
+/** Split a whole name: listStringNames is a list of string called Names. */
+function split(word, types) {
+  const plain = [...PLAIN, ...types].sort((a, b) => b.length - a.length);
+  const isGlobal = /^global[A-Z]/.test(word);
+  const m = new RegExp(`^(list(?:${plain.map(capital).join("|")})|${plain.join("|")})(\\??)([A-Z]\\w*)$`)
+    .exec(isGlobal ? small(word.slice(6)) : word);
+  return m && { name: m[1] + m[2] + m[3], type: m[1], empty: !!m[2], rest: m[3], global: isGlobal };
+}
+
+/** The functions, models, enums and interfaces a file defines or imports. */
+function definitions(source, read, loading = []) {
+  const code = mask(source);
+  const found = { functions: {}, models: {}, enums: {} };
+  const load = name => (loading.includes(name) ? null : definitions(read(name), read, [...loading, name]));
+
+  for (const m of code.matchAll(/^[ \t]*using\s+(\w+)\s*;/gm)) {
+    const other = load(m[1]);
+    if (other) for (const kind of Object.keys(found)) Object.assign(found[kind], other[kind]);
+    for (const f of Object.values(other?.functions ?? {})) f.at = -1;
+  }
+  for (const m of code.matchAll(/\bfrom\s+(\w+)\s+using\s+(\w+)(?:\s+as\s+(\w+))?\s*;/g)) {
+    const other = load(m[1]);
+    for (const kind of other ? Object.keys(found) : []) {
+      const key = kind === "functions" ? capital(m[2]) : m[2];
+      const as = m[3] ? (kind === "functions" ? capital(m[3]) : m[3]) : key;
+      if (other[kind][key]) found[kind][as] = kind === "functions" ? { ...other[kind][key], at: -1 } : other[kind][key];
+    }
+  }
+
+  const heads = [...code.matchAll(/\b(enum|model|interface)\s+([a-z]+)\b[^{;]*\{/g)];
+  for (const m of heads) if (m[1] !== "enum") found.models[m[2]] = { fields: [], methods: {} };
+  for (const m of heads) if (m[1] === "enum") found.enums[m[2]] = [];
+  const types = [...Object.keys(found.models), ...Object.keys(found.enums)];
+  const readFunction = (m, base) => {
+    const open = m.index + m[0].length - 1 + base;
+    const params = parts(code.slice(open + 1, closing(code, open)))
+      .map(p => split(/^[\w?]+/.exec(p)?.[0] ?? "", types)).filter(Boolean);
+    return { params, open };
+  };
+  const bodies = [];
+  for (const m of heads) {
+    const open = m.index + m[0].length - 1, end = closing(code, open), body = code.slice(open + 1, end);
+    bodies.push([m.index, end]);
+    if (m[1] === "enum") { found.enums[m[2]] = body.match(/[A-Z]\w*/g) ?? []; continue; }
+    const model = found.models[m[2]];
+    let flat = body; // fields are what is left without the methods
+    for (const f of body.matchAll(/\bfunction\s+(\w+)\s*\(/g)) {
+      const { params } = readFunction(f, open + 1);
+      const result = params.at(-1)?.type ?? "int";
+      model.methods[capital(f[1])] = { inputs: params.slice(0, -1), type: result, out: params.at(-1)?.name };
+      const block = body.indexOf("{", f.index), stop = body.indexOf(";", f.index);
+      const last = block >= 0 && (stop < 0 || block < stop) ? closing(body, block) : stop < 0 ? body.length : stop;
+      flat = flat.slice(0, f.index) + " ".repeat(Math.max(0, last + 1 - f.index)) + flat.slice(last + 1);
+    }
+    for (const f of flat.matchAll(/(?:^|;)\s*([\w?]+)\s*(?==|;)/g)) {
+      const field = split(f[1], types);
+      if (field) model.fields.push(field);
+    }
+  }
+  for (const m of code.matchAll(/\bfunction\s+(\w+)\s*\(/g)) {
+    if (bodies.some(([a, b]) => a < m.index && m.index < b)) continue;
+    const { params } = readFunction(m, 0);
+    if (!params.length) continue;
+    const result = params.length > 1 ? params.at(-1) : null; // one place: the answer is an int
+    found.functions[capital(m[1])] = { on: params[0].type, empty: params[0].empty,
+      inputs: params.slice(1, -1), type: result?.type ?? "int", out: result?.name, at: m.index };
+  }
+  return found;
+}
+
+/** Every variable that can be used at `offset`, nearest first. */
+function variables(code, offset, types, actions) {
+  const blocks = []; // [open, close, kind]
+  for (let i = 0; i < code.length; i++)
+    if (code[i] === "{") {
+      const head = code.slice(Math.max(0, code.lastIndexOf(";", i), code.lastIndexOf("{", i - 1), code.lastIndexOf("}", i)), i);
+      blocks.push([i, closing(code, i), /\bfunction\s+\w+\s*\(/.test(head) ? "function" : /\b(model|interface|enum)\s+[a-z]+/.test(head) ? "type" : ""]);
+    }
+  const inside = (at, kind) => blocks.filter(([a, b, k]) => a < at && at <= b && (kind === undefined || k === kind)).at(-1);
+  const home = inside(offset, "function");
+  const found = new Map();
+  const declare = (variable, at, scope) => {
+    const region = inside(at, "function");
+    const visible = variable.global ? !home : region === home && (!scope || scope[0] < offset && offset <= scope[1]);
+    if (!visible || at >= offset) return;
+    found.delete(variable.name);
+    found.set(variable.name, variable);
+  };
+
+  for (const m of code.matchAll(/\bfunction\s+(\w+)\s*\(/g)) {
+    const open = m.index + m[0].length - 1, end = closing(code, open);
+    const body = blocks.find(([a]) => a > end);
+    if (!home || body !== home) continue;
+    const owner = blocks.filter(([a, b, k]) => k === "type" && a < m.index && m.index < b).at(-1);
+    const model = owner && /\bmodel\s+([a-z]+)[^{}]*$/.exec(code.slice(0, owner[0]));
+    if (model) found.set(model[1] + "Self", { name: model[1] + "Self", type: model[1], empty: false, rest: "Self" });
+    for (const p of parts(code.slice(open + 1, end))) {
+      const variable = split(/^[\w?]+/.exec(p)?.[0] ?? "", types);
+      if (variable) found.set(variable.name, variable);
+    }
+  }
+
+  for (const m of code.matchAll(/(?<![\w?.])(\w+::)?([a-z][A-Za-z]*\??[A-Z][\w]*|[a-z]+\?[A-Z]\w*)(?![\w?])/g)) {
+    const at = m.index, end = at + m[0].length;
+    if (at < offset && offset <= end) continue; // the word being typed
+    const variable = split(m[2], types);
+    if (!variable) continue;
+    const block = inside(at), before = code.slice(0, at).trimEnd(), after = code.slice(end).trimStart();
+    if (block?.[2] === "type" || home && at < home[0]) continue;
+    const called = after[0] === "(" && actions.some(a => variable.rest.endsWith(a) && variable.rest.length > a.length);
+    if (after.startsWith("=>")) {
+      let open = at, depth = 0;
+      for (open = at - 1; open >= 0; open--) {
+        if (code[open] === ")") depth++;
+        else if (code[open] === "(" && depth-- === 0) break;
+      }
+      declare(variable, at, [end, closing(code, open)]);
+    } else if (!before || /[;{}]$/.test(before)) {
+      if (!called && /^(=(?!=)|;|\((?!\s*[+*\/%]))/.test(after)) declare(variable, at, m[1] ? null : block);
+    } else if (/(?:^|[;{}])\s*(?!print\b|printLine\b|return\b|else\b)[a-z]+$/.test(before) && /^[{;(]/.test(after)) {
+      declare(variable, at, block); // a window control: numberbox intParts { }
+    } else if (/[(,]$/.test(before) && after[0] === ")") {
+      const close = code.indexOf(")", end), open = opening(code, close);
+      const next = code.slice(close + 1).trimStart()[0];
+      const head = /([\w?.]+)\s*$/.exec(code.slice(0, open))?.[1] ?? "";
+      if (next === "{" && /(^loop|Each)$/.test(head)) declare(variable, at, blocks.find(([a]) => a > close));
+      else if (next === ";" && /[A-Z]/.test(head) && !/(Add|Equals|Each)$/.test(head) && split(head.split(".")[0], types)
+          && actions.some(a => head.endsWith(a)) || next === ";" && /Each$/.test(head) && before.endsWith(",")) declare(variable, at, block);
+    } else if (/,$/.test(before) && /^,\s*[\w?]+\s*\)\s*;/.test(after) && /DivMod\s*\([^()]*,$/.test(before)) declare(variable, at, block);
+  }
+  return [...found.values()].reverse();
+}
+
+/** Where the cursor is: the word being typed and what surrounds it. */
+function place(code, offset) {
+  const before = code.slice(0, offset);
+  const word = /[\w?]*$/.exec(before)[0];
+  const start = offset - word.length;
+  let lead = before.slice(0, start), path = null, chain = null;
+  const dotted = /(?<![\w?.])([A-Za-z][\w?]*(?:\.[\w?]+)*)\.$/.exec(lead);
+  if (dotted) { path = dotted[1]; lead = lead.slice(0, dotted.index); }
+  else if (/\.$/.test(lead)) return null;
+  else if (/\)$/.test(lead)) {
+    chain = lead.length - 1;
+    // walk back to where the chain starts, so its place in the line is known
+    let at = lead.length;
+    while (at > 0 && lead[at - 1] === ")") {
+      const open = opening(lead, at - 1);
+      if (open < 0) return null;
+      at = open - /[\w?.:]*$/.exec(lead.slice(0, open))[0].length;
+    }
+    lead = lead.slice(0, at);
+  }
+  const opens = [];
+  for (let i = 0; i < lead.length; i++) {
+    if ("({".includes(lead[i])) opens.push(i);
+    else if (")}".includes(lead[i])) opens.pop();
+  }
+  const open = opens.at(-1) ?? -1, bracket = lead[open] === "(";
+  const head = bracket ? /([\w?.]*)\s*$/.exec(lead.slice(0, open))[1] : "";
+  const args = bracket ? lead.slice(open + 1) : "";
+  const trimmed = lead.trimEnd();
+  const statement = !bracket && (!trimmed || /[;{}]$/.test(trimmed));
+  const line = lead.slice(Math.max(lead.lastIndexOf(";"), lead.lastIndexOf("{"), lead.lastIndexOf("}")) + 1);
+  return { word, start, path, chain, lead, open, bracket, head, args, statement, line, opens };
+}
+
+/** What to offer at `offset`: { start, items }. `auto` is the character that opened the list. */
+function suggest(source, offset, read = () => "", auto = "") {
+  const none = { start: offset, items: [] };
+  if (insideText(source, offset)) return none;
+  const code = mask(source), at = place(code, offset);
+  if (!at || /\b(enum|model|interface|function|window|handler|using|from|target|example|as|implements)\s+\w*$/.test(at.lead + at.word)
+      && !at.bracket || /^\d/.test(at.word)) return none;
+
+  const defs = definitions(source, read);
+  const types = [...Object.keys(defs.models), ...Object.keys(defs.enums)];
+  // A function cannot print, and can only use the functions above it.
+  const heads = [...code.slice(0, offset).matchAll(/\bfunction\s+\w+\s*\(/g)];
+  const own = heads.findLast(m => { const open = code.indexOf("{", closing(code, m.index + m[0].length - 1));
+    return open >= 0 && open < offset && offset <= closing(code, open); });
+  if (own) for (const [name, f] of Object.entries(defs.functions)) if (f.at >= own.index) delete defs.functions[name];
+  // A double is never compared exactly, not even inside a model.
+  const exact = type => !["double", "listDouble"].includes(type)
+    && (isList(type) ? exact(element(type)) : (defs.models[type]?.fields ?? []).every(f => !isList(f.type) && (f.type === type || exact(f.type))));
+  const names = [...Object.keys(ACTIONS), ...Object.keys(defs.functions)].sort((a, b) => b.length - a.length);
+  const known = variables(code, offset, types, names);
+  const typed = at.word.toLowerCase();
+  const items = [];
+  const offer = (label, insert, detail, rank, more = {}) => {
+    if (!items.some(i => i.label === label)) items.push({ label, insert, detail, rank, ...more });
+  };
+  const fits = word => word.toLowerCase().startsWith(typed);
+  const alone = /^[\w?]*\s*(\)*;?\s*)?(\n|$)/.test(code.slice(offset));
+  const stop = alone && !/^[\w?]*\s*;/.test(code.slice(offset)) ? ";" : "";
+
+  // What may stand here?
+  const outer = at.opens.map(i => code.slice(0, i)).at(-1) ?? "";
+  const inBlock = at.open < 0 || code[at.open] === "{";
+  const holder = inBlock ? /\b(model|interface|enum)\s+[a-z]+[^{}();]*$/.exec(outer)?.[1] : null;
+  if (holder === "enum") return none;
+  const isHeader = at.bracket && /\bfunction\s+\w+\s*$/.test(code.slice(0, at.open));
+  const isIf = at.bracket && /^(if|elseIf|ElseIf)$/.test(at.head) && !parts(at.args + "x").slice(1).length;
+  const isTest = isIf || !at.bracket && /^\s*bool\??[A-Z]\w*\s*=/.test(at.line);
+  const isSet = !at.bracket && /^\s*[\w?.:]+\s*=\s*$/.test(at.line); // an answer is never set with =
+  const isEach = at.bracket && /Each$/.test(at.head);
+  const eachWhat = isEach && /^\s*(-?\w+\s*,\s*-?\w+\s*,\s*-?\w+\s*,\s*)?$/.test(at.args);
+
+  // The type of a name, a field path or this.
+  const field = (type, name) => defs.models[type]?.fields.find(f => f.name === name);
+  const typeOf = path => {
+    const [first, ...rest] = path.split(".");
+    let found = first === "this" ? thisHere() : known.find(v => v.name === first);
+    for (const name of rest) found = found && field(found.type, name);
+    return found ?? null;
+  };
+  const base = head => { // listStringNamesEach gives listStringNames
+    for (const a of ["", ...names]) {
+      const cut = head.endsWith(a) ? head.slice(0, head.length - a.length) : "";
+      const found = cut && typeOf(cut);
+      if (found) return { ...found, action: a };
+    }
+    return null;
+  };
+  let looking = false;
+  function thisHere() {
+    if (looking) return null;
+    looking = true;
+    try {
+      for (const open of [...at.opens].reverse()) {
+        const isBlock = code[open] === "{";
+        let front = code.slice(0, open).trimEnd();
+        if (isBlock) {
+          if (!front.endsWith(")")) continue;
+          front = front.slice(0, opening(front, front.length - 1));
+        }
+        const head = /([\w?.]*)\s*$/.exec(front)[1];
+        const own = !isBlock || /\(\s*\)$/.test(code.slice(0, open).trimEnd()) || head === "loop";
+        if (head === "loop" && isBlock) return { type: "int", empty: false };
+        const on = /Each$/.test(head) && base(head);
+        if (on && isList(on.type)) return own ? { type: element(on.type), empty: false } : null;
+      }
+      return null;
+    } finally { looking = false; }
+  }
+
+  /** Offer the actions that fit a type, after `owner` (a name, or nothing in a chain). */
+  const act = (owner, on, partial, rank) => {
+    const want = partial.toLowerCase();
+    const lead = owner.replace(/\$/g, "\\$");
+    const add = (name, how, order) => {
+      if (!name.toLowerCase().startsWith(want)) return;
+      const label = owner + name, more = { kind: "action", doc: how.doc, example: how.example };
+      if (how.use === "test" && !isTest) return;
+      if (how.use === "line" && !at.statement || how.use === "answer" && isSet) return;
+      if (/[-+*\/%]\s*$/.test(at.lead) && how.type?.(on.type) === "bool") return;
+      if (name === "Each") {
+        offer(label, `${lead}Each($0)${stop}`, "every item", rank + order, { ...more, again: true });
+        const one = split(small(on.type.slice(4)) + singular(on.rest), types)?.name ?? "";
+        offer(`${label} { }`, `${lead}Each(${one ? `\${1:${one}}` : ""}) {\n\t$0\n}`, "a block for every item", rank + order + 0.5, more);
+        return;
+      }
+      const inputs = (how.in ?? []).map(p => (p === "item" ? sample(element(on.type)) : p === "value" ? (on.type === "bool" ? "false" : sample(same(on.type))) : p));
+      if (at.statement && how.use === "answer")
+        inputs.push(/^[a-z]/.test(how.out) ? how.out : how.type(on.type) + how.out);
+      const filled = inputs.map((p, i) => `\${${i + 1}:${p.replace(/[$}\\]/g, "\\$&")}}`).join(", ");
+      offer(label, `${lead}${name}(${filled})${at.statement ? stop : ""}`, how.use === "test" ? "test" : how.type?.(on.type) ?? "", rank + order,
+        { ...more, again: defs.enums[on.type] && how.in?.includes("value") });
+    };
+    const checked = !on.empty || code.slice(0, offset).includes(`${on.name}HasValue`);
+    const yours = [...Object.entries(defs.functions).filter(([, f]) => f.on === on.type && (f.empty || checked)),
+      ...(at.chain !== null ? Object.entries(defs.models[on.type]?.methods ?? {}) : [])];
+    for (const [name, f] of yours)
+      add(name, { use: "answer", type: () => f.type, in: f.inputs.map(p => p.name), out: f.out ?? "intResult",
+        doc: `Your function ${small(name)}.` }, 1);
+    let order = 2;
+    for (const [name, how] of Object.entries(ACTIONS))
+      if (how.on(on.type, on.empty) && (checked || !how.on(on.type, false)) && (name !== "Equals" || exact(on.type))) add(name, how, order++);
+  };
+  const sample = type => defs.enums[type] ? `${type}.${defs.enums[type][0]}`
+    : { int: "0", double: "0.0", string: '"text"', bool: "true" }[type] ?? known.find(v => v.type === type)?.name ?? `${type}Name`;
+
+  /** Offer variables (or fields) by any part of their name, then what they can do. */
+  const offerNames = (list, prefix, rank) => {
+    const hits = list.map(v => {
+      const name = v.name.toLowerCase(), rest = v.rest.toLowerCase();
+      const exact = typed === name || typed === rest;
+      const humps = [...v.rest.matchAll(/[A-Z]/g)].some(m => m.index && v.rest.slice(m.index).toLowerCase().startsWith(typed));
+      const partial = exact ? "" : typed.startsWith(name) ? at.word.slice(name.length)
+        : rest && typed.startsWith(rest) ? at.word.slice(rest.length) : null;
+      return { v, exact, partial, close: rest.startsWith(typed) ? 0 : name.startsWith(typed) ? 1 : typed && humps ? 2 : 3 };
+    });
+    const matching = hits.filter(h => h.close < 3);
+    matching.sort((a, b) => a.close - b.close);
+    matching.forEach(({ v, exact, close }, i) =>
+      offer(prefix + v.name, (prefix + v.name).replace(/\$/g, "\\$"), say(v), rank + (exact ? 0 : 100 + close * 100) + i / 100, { kind: "variable" }));
+    for (const { v, partial } of hits)
+      if (partial !== null && (typed || prefix)) act(prefix + v.name, v, partial, rank + 10);
+    if (matching.length === 1 && typed && matching[0].partial === null) act(prefix + matching[0].v.name, matching[0].v, "", rank + 500);
+  };
+
+  // After a dot: a model's fields and functions, or an enum's choices.
+  if (at.path) {
+    if (defs.enums[at.path]) {
+      defs.enums[at.path].filter(fits).forEach((c, i) => offer(c, c, at.path, i, { kind: "choice" }));
+      return { start: at.start, items };
+    }
+    const on = typeOf(at.path);
+    if (!on || !defs.models[on.type]) return none;
+    offerNames(defs.models[on.type].fields, "", 0);
+    const methods = Object.entries(defs.models[on.type].methods);
+    for (const [name, f] of methods.filter(([n]) => fits(n))) {
+      const inputs = f.inputs.map(p => p.name).concat(at.statement ? [f.out ?? "intResult"] : []);
+      offer(name, `${name}(${inputs.map((p, i) => `\${${i + 1}:${p}}`).join(", ")})${at.statement ? stop : ""}`, f.type, 400,
+        { kind: "action", doc: `A function of ${on.type}.` });
+    }
+    return { start: at.start, items };
+  }
+
+  // After a closing bracket: what the answer so far can do.
+  if (at.chain !== null) {
+    const calls = [];
+    let end = at.chain + 1;
+    while (end > 0 && code[end - 1] === ")") {
+      const open = opening(code, end - 1), head = /[\w?.]*$/.exec(code.slice(0, open))[0];
+      calls.unshift({ head, args: code.slice(open + 1, end - 1) });
+      end = open - head.length;
+    }
+    if (/^if$/.test(calls[0].head)) {
+      if (parts(calls[0].args).length < 2 || calls.at(-1).head === "Else") return none;
+      if (fits("ElseIf")) offer("ElseIf", "ElseIf(${1:test}, ${2:value})", "another choice", 0, { kind: "word" });
+      if (fits("Else")) offer("Else", "Else(${1:value})", "the value otherwise", 1, { kind: "word" });
+      return { start: at.start, items };
+    }
+    let on = null;
+    for (const { head, args } of calls) {
+      const from = on ? { ...on, action: head } : base(head)
+        ?? (/\./.test(head) && typeOf(head.slice(0, head.lastIndexOf("."))) && { ...typeOf(head.slice(0, head.lastIndexOf("."))), action: head.split(".").at(-1) });
+      if (!from) return none;
+      if (!from.action) { on = /^\s*[-+*\/%]/.test(args) ? { ...from, steps: true } : null; if (!on) return none; continue; }
+      const type = defs.functions[from.action]?.type ?? defs.models[from.type]?.methods[from.action]?.type
+        ?? (ACTIONS[from.action]?.use === "answer" ? ACTIONS[from.action].type(from.type) : null);
+      if (!type) return none;
+      on = { type, empty: false, rest: "Result" };
+    }
+    if (on.steps) { // steps can only be followed by a test
+      for (const test of isTest ? ["Equals", "Over", "Under"] : [])
+        if (fits(test) && ACTIONS[test].on(on.type)) offer(test, `${test}(\${1:0})`, "test", 0, { kind: "action", ...ACTIONS[test], in: undefined });
+    } else act("", on, at.word, 0);
+    return { start: at.start, items };
+  }
+
+  const inModel = holder === "model" || holder === "interface";
+  if (inModel || isHeader) {
+    if (at.statement && fits("function") && typed) offer("function", "function ${1:name}($2) {\n\t$0\n}", "", 5, { kind: "word" });
+    if (isHeader && !/(^|,)\s*$/.test(at.args) || inModel && !at.statement) return none;
+    offerNew(true);
+    return { start: at.start, items };
+  }
+
+  // A choice of an enum, by its own name: Rush gives priority.Rush.
+  const compared = /Equals$/.test(at.head) ? base(at.head)?.type : /^\s*([\w?.]+)\s*=\s*$/.exec(at.line)?.[1] && typeOf(/^\s*([\w?.]+)/.exec(at.line)[1])?.type;
+  if (!at.statement && !isIf && !eachWhat)
+    for (const [type, choices] of Object.entries(defs.enums))
+      choices.forEach((c, i) => {
+        if (type === compared ? fits(c) || fits(`${type}.${c}`) : typed && fits(c) || typed && fits(type))
+          offer(`${type}.${c}`, `${type}.${c}`, type, (type === compared ? -50 : 60) + i / 100, { kind: "choice" });
+      });
+  if (auto === "(" && !eachWhat && !defs.enums[compared]) return none; // no list on every bracket
+
+  if (eachWhat) {
+    const on = base(at.head);
+    const item = on && isList(on.type) ? element(on.type) : null;
+    if (item) {
+      const one = split(item + singular(on.rest), types)?.name ?? `${item}Item`;
+      if (!own && fits("printLine")) offer("printLine", "printLine", "each item on its own line", 0, { kind: "word" });
+      if (!own && fits("print")) offer("print", "print", "all on one line", 1, { kind: "word" });
+      if (fits(one) || singular(on.rest).toLowerCase().startsWith(typed) || on.rest.toLowerCase().startsWith(typed))
+        offer(`${one} => ...`, `${one} => \${1:printLine} ${one}`, "name the item and use it", 2, { kind: "word" });
+      const add = (name, f) => fits(name) && offer(name, `${name}${f.inputs.length ? `(${f.inputs.map((p, i) => `\${${i + 1}:${p.name}}`).join(", ")})` : ""}, \${${f.inputs.length + 1}:printLine}`,
+        `${f.type} from every item`, 3, { kind: "action" });
+      for (const [name, f] of Object.entries(defs.functions)) if (f.on === item) add(name, f);
+      for (const [name, a] of Object.entries(ACTIONS)) if (a.use === "answer" && !a.in && a.on(item, false)) add(name, { inputs: [], type: a.type(item) });
+    }
+    return { start: at.start, items };
+  }
+  if (isEach && /,\s*$/.test(at.args) && !/=>/.test(at.args)) { // where the answers go
+    offerNames(known.filter(v => isList(v.type)), "", 100);
+    for (const word of own ? ["this"] : ["printLine", "print", "this"])
+      if (fits(word)) offer(word, word, word === "this" ? "back into the same list" : "show each answer", 50, { kind: "word" });
+    offerNew(false, answerType());
+    return { start: at.start, items };
+  }
+
+  if (at.statement) offerWords();
+  // Comparing or setting a choice: before you type, only show what has that type.
+  offerNames(defs.enums[compared] && !typed ? known.filter(v => v.type === compared) : known, "", 100);
+  if (typed.length > 1)
+    for (const v of known)
+      for (const f of defs.models[v.type]?.fields ?? [])
+        if (f.rest.toLowerCase().startsWith(typed) || f.name.toLowerCase().startsWith(typed))
+          offer(`${v.name}.${f.name}`, `${v.name}.${f.name}`, say(f), 450, { kind: "variable" });
+  if (typed && ("this".startsWith(typed) || typed.startsWith("this"))) {
+    const on = thisHere();
+    if (on) {
+      offer("this", "this", `the item (${say(on)})`, 90, { kind: "variable" });
+      act("this", { ...on, rest: "Item" }, at.word.slice(4), 91);
+    }
+  }
+  if (!at.statement && !isEach) {
+    if (typed && fits("if") && !isIf) offer("if(test, value)Else(value)", "if(${1:test}, ${2:value})Else(${3:value})", "pick a value", 80, { kind: "word" });
+    for (const word of ["true", "false", "pi"]) if (typed && fits(word)) offer(word, word, "", 85, { kind: "word" });
+  }
+  // A new name can be made at the start of a line, for an item, or for an answer.
+  const lastPlace = at.bracket && /^\s*[a-z][\w?.:]*[A-Z]\w*\s*(\([^()]*\)[A-Z]\w*)*\([^()]*$/.test(at.line)
+    && names.some(a => at.head.endsWith(a)) && !/(Add|Equals)$/.test(at.head);
+  if (at.statement || lastPlace || at.bracket && at.head === "loop" && parts(at.args + "x").length === 3)
+    offerNew(false, at.statement ? null : lastPlace ? answerType() : ["int"]);
+  return { start: at.start, items };
+
+  /** The types an answer can have, from the action that gives it. */
+  function answerType() {
+    const on = base(at.head);
+    if (!on || !on.action) return null;
+    const item = on.action === "Each" && /^\s*([A-Z]\w*)\s*(\([^()]*\))?\s*,\s*$/.exec(at.args)?.[1];
+    if (item) return ["list" + capital(defs.functions[item]?.type ?? ACTIONS[item]?.type?.(element(on.type)) ?? "int")];
+    if (on.action === "Each") return [...PLAIN, ...types].map(t => "list" + capital(t));
+    const how = ACTIONS[on.action];
+    if (how?.use === "line") return how.in.at(-1).startsWith("int") ? [on.action === "Int" ? "int?" : "int"] : ["double?"];
+    return [defs.functions[on.action]?.type ?? how?.type?.(on.type)].filter(Boolean);
+  }
+
+  /** Offer a name that does not exist yet, once for each type it could have. */
+  function offerNew(all, allowed = null) {
+    if (!/^[A-Z]\w*$/.test(at.word)) return;
+    const seen = [...code.matchAll(/(?<![\w?.])[a-z][A-Za-z]*\??[A-Z]\w*/g)]
+      .filter(m => m.index !== at.start).map(m => split(m[0], types)).filter(v => v?.rest === at.word);
+    const plain = [...PLAIN, ...types], lists = plain.map(t => "list" + capital(t));
+    const many = /[^s]s$/.test(at.word);
+    const order = [...seen.map(v => v.type + (v.empty ? "?" : "")), ...(many ? [...lists, ...plain] : [...plain, ...lists]), ...PLAIN.map(t => t + "?")];
+    [...new Set(order)].forEach((type, i) => {
+      const name = type + at.word;
+      if (allowed && !allowed.includes(type)) return;
+      if (!all && known.some(v => v.rest === at.word)) return;
+      offer(name, name, `new ${say({ type: type.replace("?", ""), empty: type.endsWith("?") })}`, 700 + i, { kind: "new" });
+    });
+  }
+
+  function offerWords() {
+    const add = (word, insert, detail, when = true) =>
+      when && typed && fits(word) && offer(word, insert, detail, 50, { kind: "word" });
+    const top = at.open < 0, afterBlock = at.lead.trimEnd().endsWith("}");
+    add("printLine", "printLine $0" + stop, "print and end the line", !own);
+    add("print", "print $0" + stop, "print and stay on the line", !own);
+    add("if", "if(${1:test}) {\n\t$0\n}", "do something when a test is true");
+    add("elseIf", "elseIf(${1:test}) {\n\t$0\n}", "", afterBlock);
+    add("else", "else {\n\t$0\n}", "", afterBlock);
+    add("loop", "loop(${1:1}, ${2:10}) {\n\t$0\n}", "count from one number to another");
+    add("return", "return $0" + stop, "give the answer and leave", own);
+    add("function", "function ${1:name}(${2:intValue}, ${3:intResult}) {\n\t$0\n}", "", top);
+    add("model", "model ${1:name} {\n\t$0\n}", "a group of values", top);
+    add("enum", "enum ${1:name} { ${2:First}, ${3:Second} }", "a fixed set of choices", top);
+  }
+}
+
+/** Names becomes Name, Boxes stays readable, and Data becomes DataItem. */
+function singular(rest = "Item") {
+  if (/ies$/.test(rest)) return rest.slice(0, -3) + "y";
+  if (/(x|ch|sh|ss)es$/.test(rest)) return rest.slice(0, -2);
+  return /[^s]s$/.test(rest) ? rest.slice(0, -1) : rest + "Item";
+}
+
+/** A type in plain words: listString is "list of string". */
+function say({ type, empty }) {
+  return (isList(type) ? `list of ${element(type)}` : type) + (empty ? ", may be empty" : "");
+}
+
+module.exports = { suggest, definitions, ACTIONS };

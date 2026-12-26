@@ -1,8 +1,8 @@
 {
   "name": "nl-syntax",
   "displayName": "NL Language",
-  "description": "Highlights and runs .nl files.",
-  "version": "0.16.0",
+  "description": "Highlights, completes and runs .nl files.",
+  "version": "0.17.0",
   "publisher": "local",
   "private": true,
   "engines": {
@@ -131,7 +131,9 @@
         }
       },
       "[nl]": {
-        "editor.semanticHighlighting.enabled": true
+        "editor.semanticHighlighting.enabled": true,
+        "editor.wordBasedSuggestions": "off",
+        "editor.suggest.snippetsPreventQuickSuggestions": false
       }
     },
     "semanticTokenTypes": [
@@ -220,6 +222,7 @@
   "main": "./extension.js",
   "files": [
     "extension.js",
+    "completion.js",
     "language-configuration.json",
     "syntaxes",
     "README.md"

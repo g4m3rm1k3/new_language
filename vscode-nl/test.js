@@ -1,0 +1,130 @@
+"use strict";
+// Checks autocomplete: node vscode-nl/test.js
+// Each place is a line with | where the cursor is. The first offers must be the ones
+// listed, and every offer must give a program the compiler accepts.
+const { spawnSync } = require("child_process");
+const fs = require("fs");
+const path = require("path");
+const { suggest, ACTIONS } = require("./completion");
+
+const root = path.join(__dirname, "..");
+const START = `function withdraw(intBalance, intAmount, intResult) { intResult = intBalance - intAmount; }
+function shout(stringText, stringOut) { stringOut = stringText + "!"; }
+function isAdult(intYears, boolOut) { boolOut = intYearsOver(17); }
+enum size { Small, Large }
+model pet { stringName; intAge = 1; sizeCoat = size.Small; function older(intYears, petOut) { petOut = petSelf; petOut.intAge(+intYears); } }
+listStringNames("Ann", "Bob");
+listIntPrices(5, 12);
+intWallet = 100;
+doubleLength = 2.5;
+sizeShirt = size.Small;
+petRex("Rex");
+int?Age;
+boolMember = true;
+`;
+const all = `printLine listStringNames; printLine listIntPrices; printLine intWallet; printLine doubleLength;
+printLine sizeShirt; printLine petRex; printLine int?AgeOr(0); printLine boolMember;`;
+
+// [the line, the first offers, labels that must not be there]
+const PLACES = [
+  ["Names|", ["listStringNames", "listStringNamesEach", "listStringNamesEach { }"], ["listStringNamesSum", "stringNames"]],
+  ["nam|", ["listStringNames"]],
+  ["listStr|", ["listStringNames"]],
+  ["Prices|", ["listIntPrices"]],
+  ["NamesE|", ["listStringNamesEach"]],
+  ["Wallet|", ["intWallet", "intWalletWithdraw"], ["intWalletOver", "intWalletSqrt"]],
+  ["Shirt|", ["sizeShirt"]],
+  ["Rex|", ["petRex"]],
+  ["Scores|", ["listStringScores", "listIntScores"]],
+  ["Total|", ["stringTotal", "intTotal"]],
+  ["Withdraw|", ["stringWithdraw"]],
+  ["printLine Wal|;", ["intWallet", "intWalletWithdraw"], ["intWalletOver", "intWalletDivMod"]],
+  ["printLine Prices|;", ["listIntPrices", "listIntPricesLength", "listIntPricesSum"]],
+  ["printLine Length|;", ["doubleLength"]],
+  ["printLine Age|;", ["int?Age", "int?AgeOr"], ["int?AgeAbs"]],
+  ["printLine Coat|;", ["petRex.sizeCoat"]],
+  ["printLine petRex.|;", ["stringName", "intAge"]],
+  ["printLine petRex.Na|;", ["stringName"], ["intAge"]],
+  ["printLine petRex.Old|;", ["Older"]],
+  ["petRex.Old|", ["Older"]],
+  ["printLine intWalletWithdraw(1)|;", ["Withdraw"], ["Over"]],
+  ["if(Wallet|) { printLine 1; }", ["intWallet", "intWalletWithdraw", "intWalletIsAdult"]],
+  ["if(intWalletO|) { printLine 1; }", ["intWalletOver"]],
+  ["if(int?Age|) { printLine 1; }", ["int?Age", "int?AgeHasValue"]],
+  ["if(Rex|) { printLine 1; }", ["petRex"]],
+  ["if(length|) { printLine 1; }", ["doubleLength"], ["doubleLengthEquals"]],
+  ["if(Memb|) { printLine 1; }", ["boolMember"]],
+  ["if(intWalletWithdraw(1)|) { printLine 1; }", ["Withdraw", "IsAdult", "Over"]],
+  ["if(intWallet(%2)|) { printLine 1; }", ["Equals", "Over", "Under"], ["Withdraw"]],
+  ["if(sizeShirtEquals(|)) { printLine 1; } else { printLine 2; }", ["size.Small", "size.Large"], ["intWallet"]],
+  ["sizeShirt = La|;", ["size.Large"]],
+  ["listStringNamesEach(|);", ["printLine", "print", "stringName => ..."]],
+  ["listStringNamesEach(Sh|);", ["Shout"]],
+  ["listIntPricesEach(|);", ["printLine", "print", "intPrice => ..."]],
+  ["listStringNamesEach() { printLine thi|; }", ["this", "thisShout", "thisLength"]],
+  ["loop(1, 3) { printLine this|; }", ["this", "thisWithdraw"], ["thisLength"]],
+  ["listStringNamesEach(stringOne) { printLine One|; }", ["stringOne", "stringOneShout"]],
+  ["listStringNamesEach(stringOne => printLine One|);", ["stringOne"]],
+  ["listStringNamesEach(stringOne) { printLine stringOne; } printLine One|;", [], ["stringOne"]],
+  ["intWalletWithdraw(3, Left|);", ["intLeft"], ["stringLeft"]],
+  ["listStringNamesEach(Length, Sizes|);", ["listIntSizes"], ["intSizes", "listStringSizes"]],
+  ["printLine if(intWalletOver(3), 1)|;", ["ElseIf", "Else"]],
+  ["pri|", ["printLine", "print"]],
+  ["// Nam|", []],
+  ['printLine "Nam|";', []],
+  ['printLine "a"; printLine Nam|;', ["listStringNames"]],
+  ["function half(intPart, intOut) { intOut = Par|; }", ["intPart"], ["intPartWithdraw"]],
+  ["function half(intPart, intOut) { intOut = 2 * Par|; }", ["intPart", "intPartWithdraw"], ["intPartHalf"]],
+  ["function half(intPart, intOut) { intOut = Wall|; }", [], ["intWallet"]],
+  ["function half(Parts|", ["listStringParts"]],
+  ["model cat { Name|", ["stringName"]]
+];
+
+const read = name => { try { return fs.readFileSync(path.join(root, name + ".nl"), "utf8"); } catch { return ""; } };
+const offers = source => {
+  const at = source.indexOf("|"), whole = source.slice(0, at) + source.slice(at + 1);
+  const { start, items } = suggest(whole, at, read, /[(.]/.test(whole[at - 1]) ? whole[at - 1] : "");
+  return items.sort((a, b) => a.rank - b.rank).map(i => ({ ...i, whole, start, at }));
+};
+let failed = 0;
+const fail = message => { failed++; console.log("FAIL " + message); };
+
+const programs = [];
+for (const [line, first, never = []] of PLACES) {
+  const found = offers(START + line + "\n" + all), labels = found.map(i => i.label);
+  if (first.length ? first.some((l, i) => labels[i] !== l) : !never.length && labels.length)
+    fail(`${line}\n     wanted ${first.join(", ")}\n     got    ${labels.slice(0, 8).join(", ")}`);
+  for (const l of never) if (labels.includes(l)) fail(`${line} offers ${l}`);
+  for (const item of found) {
+    const statement = !/printLine .*\||\(.*\||=.*\|/.test(line);
+    // A lone name or keyword still needs the rest of its line, which is for you to write.
+    if (item.kind !== "action" && item.kind !== "choice" && (statement || /^(if|function|model)|Prices\|/.test(line))) continue;
+    if (/^(function half\(Parts|model cat)/.test(line) || item.label.startsWith("ElseIf") || item.label === "int?Age") continue;
+    if (/^if/.test(line) && item.detail !== "test" && item.detail !== "bool" && item.kind !== "choice") continue; // a number needs a test after it
+    const inside = item.insert.replace(/\$\{\d+:((?:[^}\\]|\\.)*)\}/g, (_, p) => p === "test" ? "boolMember" : p === "value" ? "1" : p)
+      .replace("$0", item.insert.includes("{\n") ? "printLine 1;" : "printLine").replace(/\bintAmount\b|\bintYears\b/g, "1").replace(/\\(.)/g, "$1");
+    programs.push({ line, label: item.label, source: item.whole.slice(0, item.start) + inside + item.whole.slice(item.at) });
+  }
+}
+const py = `
+import json, pathlib, sys
+from compiler import compile_source
+from core.source import LangError
+out = []
+for source in json.load(sys.stdin):
+    try:
+        for target in ("csharp", "python"): compile_source(source, target, pathlib.Path("."))
+        out.append("")
+    except LangError as e: out.append(str(e))
+import re
+from core.names import ACTIONS
+print(json.dumps([out, ACTIONS]))`;
+const run = spawnSync(process.env.PYTHON || "python", ["-B", "-c", py],
+  { cwd: root, input: JSON.stringify(programs.map(p => p.source)), encoding: "utf8", env: { ...process.env, PYTHONUTF8: "1" } });
+if (run.status) throw new Error(run.stderr);
+const [errors, builtin] = JSON.parse(run.stdout);
+errors.forEach((e, i) => e && fail(`${programs[i].line} -> ${programs[i].label}: ${e}`));
+for (const name of builtin) if (!ACTIONS[name]) fail(`${name} is an action, but autocomplete does not know it`);
+for (const name of Object.keys(ACTIONS)) if (!builtin.includes(name)) fail(`autocomplete offers ${name}, which is not an action`);
+console.log(`${PLACES.length} places, ${programs.length} offers compiled, ${failed} failed`);
+process.exit(failed ? 1 : 0);

@@ -92,6 +92,9 @@ function sum(intA, intB, intOut) { intOut = intA + intB; }
 error: line 1: 'sum' is already an action
 ```
 
+In VS Code you don't type the type. Type `Names` and choose `listStringNames`. For a new
+name, type `Scores` and choose the type it should have.
+
 ## 2. Printing
 
 `printLine` shows one value and ends the line.

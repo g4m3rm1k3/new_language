@@ -13,8 +13,29 @@ Colours each part of a name separately, in `.nl` files:
 
 Tests are split the same way: `intPriceOver` is `int`, `Price`, `Over`.
 
-From this directory, run `code --install-extension nl-syntax-0.8.0.vsix`, then
+From this directory, run `code --install-extension nl-syntax-0.17.0.vsix`, then
 reload VS Code.
+
+## Choosing names instead of typing them
+
+Leave the type out. Type the part that means something, then choose with the arrow
+keys and `Enter`. `Ctrl+Space` opens the list again.
+
+| You type | You can choose |
+| --- | --- |
+| `Names` | `listStringNames`, then what it can do: `listStringNamesEach`, `listStringNamesAdd` |
+| `NamesE` | `listStringNamesEach` |
+| `Scores` (a new name) | `listStringScores`, `listIntScores`, `stringScores`, and the other types |
+| `if(Wallet` | `intWallet`, and its tests: `intWalletOver`, `intWalletEquals` |
+| `sizeShirt = Lar` | `size.Large` |
+| `petRex.` | its fields and functions |
+| `listStringNamesEach(` | `printLine`, `print`, `stringName => ...`, your functions that take a string |
+| `intWalletWithdraw(3, Left` | `intLeft`, because the answer is an int |
+
+A new name ending in `s` offers lists first. The list only shows what fits the type and
+the place: `Sum` needs a list of numbers, and tests only show where a test can go.
+Each action comes with an explanation. Window words such as `dropdown`, and Python libraries,
+are not completed yet.
 
 ## Running programs
 
@@ -33,7 +54,10 @@ The extension uses the nearest `namelang.py` in the file's folder or above it. S
 and colours them where they are used as actions. Imported files are read from
 disk, so save them to see new names.
 
-The actions in the grammar must match `ACTIONS` in `core/names.py`. Lists, strings
+`completion.js` decides what to offer. `node vscode-nl/test.js` checks it, and
+compiles every offer to make sure the language accepts it.
+
+The actions in the grammar and in `completion.js` must match `ACTIONS` in `core/names.py`. Lists, strings
 and user types leave out `Over` and `Under`, which need an int. After a change,
 raise the version in `package.json` and rebuild with
 `npx @vscode/vsce package --allow-missing-repository --skip-license`.

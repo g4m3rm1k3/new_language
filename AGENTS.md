@@ -19,6 +19,8 @@ Read [the portable semantics](specification/semantics.md) and
 - When changing semantics, update the interpreter and both targets. Add expected
   output and rejection cases to `test.py`. Run `python test.py`. Preserve tests
   for invalid versus missing defaults, aliases, scoped values and ambiguous names.
+- When an action or a rule about where it can stand changes, update `vscode-nl/completion.js`
+  and run `node vscode-nl/test.js`. It compiles every autocomplete offer.
 - For tutorial updates, run `python nl.py build tutorial/window.nl` and verify
   the reference jobs in the walkthrough. Keep example data explicitly fictional.
 - Document unsupported features and proposed syntax separately from working code.

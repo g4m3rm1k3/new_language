@@ -4,6 +4,7 @@
 // intPartsEstimate(...), which are only known from their definitions.
 const fs = require("fs");
 const path = require("path");
+const { suggest } = require("./completion");
 
 // Blank out comments and strings, keeping every offset.
 const mask = text =>
@@ -106,6 +107,37 @@ function userActions(source, names) {
   return found;
 }
 
+/** Turn the offers of completion.js into VS Code's own. */
+function completions(vscode) {
+  const kinds = { action: "Method", variable: "Variable", choice: "EnumMember", word: "Keyword", new: "Field" };
+  return {
+    provideCompletionItems(document, position, _token, { triggerCharacter }) {
+      const source = document.getText(), folder = path.dirname(document.uri.fsPath);
+      const offset = document.offsetAt(position);
+      const read = name => vscode.workspace.textDocuments.find(d => d.uri.fsPath === path.join(folder, name + ".nl"))?.getText()
+        ?? readModule(folder, name);
+      const { start, items } = suggest(source, offset, read, triggerCharacter);
+      const range = new vscode.Range(document.positionAt(start), position);
+      const typed = source.slice(start, offset);
+      const ordered = [...items].sort((a, b) => a.rank - b.rank).map((offer, i) => {
+        const item = new vscode.CompletionItem(offer.label, vscode.CompletionItemKind[kinds[offer.kind]]);
+        item.insertText = new vscode.SnippetString(offer.insert);
+        item.detail = offer.detail;
+        item.range = range;
+        item.filterText = typed || offer.label; // already matched, on any part of the name
+        item.sortText = String(i).padStart(4, "0");
+        if (offer.doc) {
+          item.documentation = new vscode.MarkdownString(offer.doc);
+          if (offer.example) item.documentation.appendCodeblock(offer.example, "nl");
+        }
+        if (offer.again) item.command = { command: "editor.action.triggerSuggest", title: "Show what fits" };
+        return item;
+      });
+      return new vscode.CompletionList(ordered, true); // ask again after every letter
+    }
+  };
+}
+
 function activate(context) {
   const vscode = require("vscode");
   const legend = new vscode.SemanticTokensLegend(["nlAction"]);
@@ -125,7 +157,8 @@ function activate(context) {
     vscode.commands.registerCommand("nl.run", () => run(vscode, false)),
     vscode.commands.registerCommand("nl.examples", () => run(vscode, true)),
     vscode.tasks.onDidEndTask(e => { if (e.execution === running) running = undefined; }),
+    vscode.languages.registerCompletionItemProvider({ language: "nl" }, completions(vscode), ".", "("),
     vscode.languages.registerDocumentSemanticTokensProvider({ language: "nl" }, provider, legend));
 }
 
-module.exports = { activate, functionNames, userActions, toolFolder, runArguments };
+module.exports = { activate, completions, functionNames, userActions, toolFolder, runArguments };
