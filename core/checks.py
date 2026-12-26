@@ -9,7 +9,7 @@ from typing import Any, NoReturn
 from core.names import ACTIONS, ANSWERS, BLOCK_ACTIONS, Ref
 from core.nodes import Calculation, Joined, refs_in
 from core.source import LangError
-from core.values import checked, display, element, EnumDef, Fields, is_list, own
+from core.values import checked, display, element, EnumDef, Fields, is_group, is_list, is_map, own
 from core.types import Block, Functions, Node
 
 
@@ -23,8 +23,10 @@ class ActionRule:
 ACTION_RULES = {
     "Read": ActionRule((0, 1), ("string",)),
     "Int": ActionRule((1,), ("string",)),
-    "Length": ActionRule((1,), ("string", "list")),
-    "At": ActionRule((2,), ("list",)),
+    "Length": ActionRule((1,), ("string", "list", "map")),
+    "At": ActionRule((2,), ("list", "map")),
+    "Has": ActionRule((2,), ("map",)),
+    **dict.fromkeys(("Keys", "Values", "Remove"), ActionRule((1,), ("map",))),
     "Split": ActionRule((2,), ("string", "listString")),
     "Add": ActionRule((1,), ("list",)),
     "Sum": ActionRule((1,), ("listInt", "listDouble")),
@@ -47,7 +49,7 @@ def check_action(ref: Ref, args: list[Node]) -> None:
     rule = ACTION_RULES.get(ref.action)
     if rule is None:
         fail(f"{ref.action} needs a block")
-    if rule.types and ref.type not in rule.types and not ("list" in rule.types and is_list(ref.type)):
+    if rule.types and ref.type not in rule.types and not ("list" in rule.types and is_list(ref.type) or "map" in rule.types and is_map(ref.type)):
         fail(f"{ref.action} does not work on {ref.type}")
     if ref.action in ANSWERS and len(args) == rule.counts[0] - 1:
         fail(f"end {ref.action}(...) with where the answer goes, such as {answer_type(ref, {})}New, or print it")
@@ -64,13 +66,15 @@ def answer_type(ref: Ref, functions: Functions) -> str:
                         token=ref.line)
     if ref.action in ("Or", "Where"):
         return ref.type
-    if ref.action in ("Every", "Any"):
+    if ref.action in ("Every", "Any", "Has"):
         return "bool"
-    if ref.action == "Split":
+    if ref.action == "Values":
+        return "list" + ref.type[3:]
+    if ref.action in ("Split", "Keys"):
         return "listString"
     if ref.action in ("Length", "Floor", "Ceiling", "Round"):
         return "int"
-    return element(ref.type) if is_list(ref.type) else ref.type
+    return element(ref.type) if is_group(ref.type) else ref.type
 
 
 def check_answer(ref: Ref, args: list[Node], functions: Functions) -> None:
@@ -88,7 +92,7 @@ def check_answer(ref: Ref, args: list[Node], functions: Functions) -> None:
 
 def destinations(ref: Ref, args: list[Node]) -> list[Ref]:
     """The variables a call writes its answers to: its last value, or last two for DivMod."""
-    if ref.action in ("Read", "Add", *BLOCK_ACTIONS):
+    if ref.action in ("Read", "Add", "Remove", *BLOCK_ACTIONS):
         return []
     last = args[-2:] if ref.action == "DivMod" else args[-1:]
     return [node[1] for node in last] if all(node[0] == "ref" for node in last) else []
@@ -253,7 +257,7 @@ def uses(node: object, read: set[str], written: list[Ref]) -> None:
         elif kind in ("stmt", "call"):
             ref, args = node[1], node[2]
             if ref.action:
-                if ref.action == "Add":
+                if ref.action in ("Add", "Remove"):
                     written.append(ref)
                 elif ref.action != "Read":
                     read.add(ref.key)
@@ -390,7 +394,7 @@ def check_failures(functions: Functions, code: object) -> None:
     def fails(node: object) -> bool:
         """Whether a failure can leave this code."""
         if isinstance(node, Ref):
-            return node.action == "FromJson" or node.action in functions and function_fails(node.action)
+            return node.action == "FromJson" or node.action == "At" and is_map(node.type) or node.action in functions and function_fails(node.action)
         if not isinstance(node, (list, tuple)):
             return False
         if node[:1] in (("fail",), ("ext",), ("net",), ("netset",)):
@@ -427,7 +431,7 @@ def audit(functions: Functions, program: Block, published: Iterable[str] = ()) -
             if ref.key in read or ref.loop_item:
                 continue
             name = plain(ref.key)
-            label = re.compile(r"^(list[A-Z])?[a-z]+\??")      # compare names, not their types
+            label = re.compile(r"^((list|map)[A-Z])?[a-z]+\??")      # compare names, not their types
             others = {label.sub("", plain(k)): plain(k) for k in sorted(read) if k[0] != "_" or plain(k) != k}
             close = difflib.get_close_matches(label.sub("", name), others, 1, 0.75)
             hint = f"; did you mean {others[close[0]]}?" if close else ""
@@ -439,7 +443,7 @@ def audit(functions: Functions, program: Block, published: Iterable[str] = ()) -
         check_failures(functions, body)
         unused(body, [p.key for p in params])
         result = params[-1]
-        pieces = is_list(result.type) or isinstance(result.fields, Fields)
+        pieces = is_group(result.type) or isinstance(result.fields, Fields)
         # A list or model may be built up piece by piece, and an empty list is a real answer.
         if not (any(ref.key == result.key for ref in refs_in(body)) if pieces
                 else always_sets(body, result.key)):

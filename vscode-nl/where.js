@@ -129,7 +129,7 @@ function find(source, offset, file, readOther) {
   return answer(from, start, { file: file + ".nl", at, length: name.length, show: line, doc: `${capital(say(variable))}. Made here:` });
 }
 const small = name => name[0].toLowerCase() + name.slice(1);
-const isListOf = type => (/^list[A-Z]/.test(type) ? small(type.slice(4)) : type);
+const isListOf = type => (/^(list|map)[A-Z]/.test(type) ? small(type.replace(/^(list|map)/, "")) : type);
 
 /** The line number of an offset, from 1. */
 const lineOf = (source, at) => source.slice(0, at).split("\n").length;

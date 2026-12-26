@@ -4,7 +4,7 @@ import re
 from typing import Any
 from core import reading
 from core.helpers import only_used
-from core.values import element, EnumDef, EnumValue, Fields, is_list, label
+from core.values import element, EnumDef, EnumValue, Fields, is_group, is_list, is_map, label
 from core.types import Functions, Models
 
 CS_TYPE = {"int": "int", "string": "string", "double": "double", "bool": "bool"}
@@ -50,6 +50,17 @@ HELPERS = r'''    public static List<int> Indexes(int count, (int Start, int End
     }
     public static T At<T>(List<T> items, int at) =>
         at < 0 || at >= items.Count ? throw new ArgumentOutOfRangeException(null, $"there is no item {at} in a list of {items.Count}; the first is 0") : items[at];
+    public static T Find<T>(Dictionary<string, T> items, string key) =>
+        items.TryGetValue(key, out var item) ? item : throw new Failure($"there is no \"{key}\" in the map");
+    public static string ShowMap<T>(Dictionary<string, T> items) => "{" + string.Join(", ", items.Select(pair => pair.Key + ": " + Text(pair.Value))) + "}";
+    // Put the rest back, because a Dictionary gives a new key the place of a removed one.
+    public static void Remove<T>(Dictionary<string, T> items, string key)
+    {
+        if (!items.Remove(key)) return;
+        var rest = items.ToList();
+        items.Clear();
+        foreach (var pair in rest) items.Add(pair.Key, pair.Value);
+    }
     public static List<string> Lines(string text)
     {
         var found = new List<string>(System.Text.RegularExpressions.Regex.Split(text, "\r\n|\n|\r"));
@@ -85,6 +96,18 @@ HELPERS = r'''    public static List<int> Indexes(int count, (int Start, int End
     }
     public static List<T> JsonList<T>(Func<JsonElement, string, T> read, JsonElement value, string at) =>
         value.ValueKind == JsonValueKind.Array ? value.EnumerateArray().Select((item, i) => read(item, $"{at}[{i}]")).ToList() : throw JsonWrong(at, "a list");
+    public static Dictionary<string, T> JsonMap<T>(Func<JsonElement, string, T> read, JsonElement value, string at)
+    {
+        if (value.ValueKind != JsonValueKind.Object) throw JsonWrong(at, "an object");
+        var found = new Dictionary<string, T>();
+        foreach (var part in value.EnumerateObject())
+        {
+            string key = JsonWord(() => part.Name), path = at == "" ? key : $"{at}.{key}";
+            if (found.ContainsKey(key)) throw new Failure($"\"{path}\" is given twice");
+            found.Add(key, read(part.Value, path));
+        }
+        return found;
+    }
     public static Dictionary<string, (JsonElement Value, string At)> JsonFields(JsonElement value, string at, string model, string[] names, string[] required)
     {
         if (value.ValueKind != JsonValueKind.Object) throw JsonWrong(at, "an object");
@@ -157,6 +180,8 @@ read_line = 'Console.ReadLine() ?? ""'
 def cs_type(kind: str) -> str:
     if is_list(kind):
         return f"List<{cs_type(element(kind))}>"
+    if is_map(kind):
+        return f"Dictionary<string, {cs_type(element(kind))}>"
     title = kind[0].upper() + kind[1:]
     return CS_TYPE.get(kind, title + "Type" if title in USED else title)
 def property_names(model: str, fields: Fields, methods: list[str]) -> dict[str, str]:
@@ -214,9 +239,9 @@ def model(name: str, fields: Fields, api: Any, library: bool, methods: dict[str,
             truth(default) if isinstance(default, bool) else enum_value(kind, default.name) if isinstance(default, EnumValue) else \
             repr(default) if isinstance(default, (int, float)) and kind in CS_TYPE else f"new {cs_type(kind)}()"
         lines.append(f"    public {cs_type(kind)}{'?' if '?' in key else ''} {own} {{ get; set; }} = {value};")
-        if is_list(kind) or value.startswith("new "):
+        if is_group(kind) or value.startswith("new "):
             copies.append(f"{own} = {copy(own, kind)}")
-        part = f"Rt.Show({own})" if is_list(kind) else own if kind in ("int", "string") and "?" not in key else \
+        part = f"Rt.Show({own})" if is_list(kind) else f"Rt.ShowMap({own})" if is_map(kind) else own if kind in ("int", "string") and "?" not in key else \
             f"Rt.Text({own})"
         shown.append(f'"{label(key)}=" + {part}')
     title = name[0].upper() + name[1:]
@@ -225,7 +250,7 @@ def model(name: str, fields: Fields, api: Any, library: bool, methods: dict[str,
     host = "NameLangApi" if library else "Program"
     for method, params in methods.items():
         if library or api and method in api.methods:
-            args = ", ".join(["Copy()", *[copy(p.key, p.type) if is_list(p.type) or isinstance(p.fields, Fields) else p.key
+            args = ", ".join(["Copy()", *[copy(p.key, p.type) if is_group(p.type) or isinstance(p.fields, Fields) else p.key
                                           for p in params[1:-1]]])     # the caller's values stay its own
             lines.append(f"    public {method_header(method, params[1:])} => {host}.fn_{name}_{method}({args});")
     return [f"{access}record {cs_type(name)}{parent}", "{", *lines,
@@ -263,9 +288,23 @@ def once(code: str) -> str: return code.removesuffix(".ToList()")
 def each_(items: str, name: str, answer: str, many: bool) -> str:
     return f"{items}.Select{'Many' if many else ''}({name} => {answer}).ToList()"
 def copy(code: str, kind: str) -> str:
-    if is_list(kind) and (code.startswith("new List<") or code.endswith(".ToList()")):
+    if is_list(kind) and (code.startswith("new List<") and code.endswith("}") or code.endswith(".ToList()")):
         return code         # already a list of its own
-    return f"new {cs_type(kind)}({code})" if is_list(kind) else f"({code}).Copy()" if " " in code else f"{code}.Copy()"
+    if is_map(kind) and code.startswith("new Dictionary<") and code.endswith("}"):
+        return code
+    return f"new {cs_type(kind)}({code})" if is_group(kind) else f"({code}).Copy()" if " " in code else f"{code}.Copy()"
+def map_of(pairs: list[tuple[str, str]], kind: str) -> str:
+    return f"new {cs_type(kind)} {{ " + ", ".join(f"[{k}] = {v}" for k, v in pairs) + " }"
+def map_put(name: str, key: str, code: str) -> str: return f"{name}[{key}] = {code};"
+def map_at(items: str, key: str) -> str: return f"Rt.Find({items}, {key})"
+def map_or(items: str, key: str, fallback: str) -> str: return f"{items}.GetValueOrDefault({key}, {fallback})"
+def map_has(items: str, key: str) -> str: return f"{items}.ContainsKey({key})"
+def map_keys(items: str) -> str: return f"{items}.Keys.ToList()"
+def map_values(items: str) -> str: return f"{items}.Values.ToList()"
+def map_remove(items: str, key: str) -> str: return f"Rt.Remove({items}, {key});"
+def entries(items: str, key: str, item: str, pair: str) -> tuple[str, str, str]:
+    """The loop over a map, and where its two names get their value."""
+    return f"foreach (var {pair} in {items}.ToList())", f"{pair}.Key", f"{pair}.Value"
 def list_of(items: str, kind: str) -> str: return f"new {cs_type(kind)} {{ " + ", ".join(items) + " }"
 def math(op: str, a: str, b: str, kind: str) -> str:
     if op == "/":
@@ -292,11 +331,13 @@ def text_split(code: str, how: str, by: str, many: bool) -> str:
     return f"{code}.SelectMany(each => {split('each')}).ToList()" if many else split(code)
 def json_read(kind: str, models: Models, value: str) -> str:
     """The call that reads one JSON value. value is the JSON and where it stands."""
+    if is_map(kind):
+        return f"Rt.JsonMap({json_function(element(kind), models)}, {value})"
     if is_list(kind):
         return f"Rt.JsonList({json_function(element(kind), models)}, {value})"
     return f"{json_function(kind, models)}({value})"
 def json_function(kind: str, models: Models) -> str:
-    if is_list(kind):
+    if is_group(kind):
         return f"(value, at) => {json_read(kind, models, 'value, at')}"
     if isinstance(models.get(kind), EnumDef):
         return f"Rt.JsonEnum<{cs_type(kind)}>"
@@ -320,11 +361,11 @@ def text(code: str, kind: str) -> str:
 def has_value(name: str) -> str: return f"{name} != null"
 def equals(a: str, b: str, kind: str) -> str: return f"{a}.SequenceEqual({b})" if is_list(kind) else f"{a} == {b}"
 def show(code: str, kind: str, ends: bool) -> str:
-    code = f"Rt.Show({code})" if is_list(kind) else f"Rt.Text({code})" if kind in ("double", "bool") else code
+    code = f"Rt.Show({code})" if is_list(kind) else f"Rt.ShowMap({code})" if is_map(kind) else f"Rt.Text({code})" if kind in ("double", "bool") else code
     return f"Console.{'WriteLine' if ends else 'Write'}({code});"
 def to_int(code: str) -> str: return f"Rt.ToInt({code})"
 def or_(name: str, fallback: str) -> str: return f"{name} ?? {fallback}"
-def length(code: str, kind: str) -> str: return f"{code}.Count" if is_list(kind) else f"Rt.Length({code})"
+def length(code: str, kind: str) -> str: return f"{code}.Count" if is_group(kind) else f"Rt.Length({code})"
 def total(action: str, code: str, kind: str) -> str:
     return f"Rt.Fin({code}.Aggregate(0.0, (a, b) => a + b))" if (action, kind) == ("Sum", "double") else f"{code}.{action}()"
 def give_back(name: str) -> str: return f"return {name};"

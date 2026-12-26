@@ -13,7 +13,7 @@ from core.names import ANSWERS, BLOCK_ACTIONS, ITEM_TESTS, ONLY_ON, Ref
 from core.nodes import BY_ZERO, Calculation, COMPARISONS, FAIL_TEXT, FunctionReturn, Joined, located, LOW_FIRST, NUMBER_IN_TEXT
 from core.reading import read_json
 from core.source import ContractError, LangError
-from core.values import no_item, text_lines, text_split, checked, display, element, EnumDef, EnumValue, Fields, holds, Interface, is_list, KINDS, NUMBERS, own, Record, widened
+from core.values import is_map, Map, no_item, no_key, text_lines, text_split, checked, display, element, EnumDef, EnumValue, Fields, holds, Interface, is_list, KINDS, NUMBERS, own, Record, widened
 from core.types import Block, Functions, Node, Value
 
 
@@ -64,7 +64,7 @@ class Interpreter:
 
     def put(self, ref: Ref, value: Value) -> None:
         """Set a variable, creating it in this block on first use."""
-        wanted = list if is_list(ref.type) else KINDS.get(ref.type, Record)
+        wanted = list if is_list(ref.type) else Map if is_map(ref.type) else KINDS.get(ref.type, Record)
         value = widened(value, ref.type)
         if isinstance(ref.fields, EnumDef):
             if not (value is None and ref.nullable) and (not isinstance(value, EnumValue) or value.type != ref.type):
@@ -82,7 +82,7 @@ class Interpreter:
             raise LangError(f"line {ref.line}: {ref.key} cannot hold {value!r}")
         if ref.type == "listInt" and any(type(item) is float for item in value):
             raise needs_rounding(ref)
-        if wanted is list and not holds(value, ref.type):
+        if wanted in (list, Map) and not holds(value, ref.type):
             raise LangError(f"line {ref.line}: {ref.key} only holds {element(ref.type)} values")
         scope = self.find(ref.key)
         value = own(checked(value))
@@ -246,6 +246,14 @@ class Interpreter:
             self.change(s, this)
         elif s[0] == "map":
             self.mapped(s, this)
+        elif s[0] == "entries":
+            _, ref, key, item, body, _ = s
+            for name, value in list(self.get(ref).items()):
+                self.scopes.append({key.key: name, item.key: own(value)})
+                try:
+                    self.run(body, item)
+                finally:
+                    self.scopes.pop()
         elif s[0] == "bind":
             _, ref, node, then = s
             self.scopes[-1][ref.key] = self.fit(self.wanted(node, ref.type, this), ref.type)
@@ -296,6 +304,14 @@ class Interpreter:
             if value[0] == "ext":
                 result = from_library(result, ref.type, ref.line)
             self.put(ref, result)
+        elif args is not None and is_map(ref.type):
+            if ref.lazy and self.get(ref, allow_null=True) is None or not args or self.find(ref.key) is None:
+                self.put(ref, Map())
+            for key, value in zip(args[::2], args[1::2]):
+                name, item = self.wanted(key, "string", this), checked(self.wanted(value, element(ref.type), this))
+                if type(item) is float and element(ref.type) == "int":
+                    raise needs_rounding(ref)
+                self.get(ref)[self.fit(name, "string")] = self.fit(item, element(ref.type))
         elif args is not None:
             wanted = "double" if ref.type == "listDouble" else ""
             values = [self.wanted(a, wanted, this) for a in args]
@@ -394,12 +410,15 @@ class Interpreter:
             inside = value if isinstance(value, list) else value.values() if isinstance(value, Record) else ()
             return type(value) is float or any(inexact(v) for v in inside)
 
+        if any(isinstance(value, Map) for value in values):
+            raise LangError(f"line {ref.line}: compare the values of a map one by one")
+
         def lists(value: Value) -> bool:
             inside = value if isinstance(value, list) else value.values() if isinstance(value, Record) else ()
-            return any(isinstance(v, list) or lists(v) for v in inside)
+            return any(isinstance(v, (list, Map)) or lists(v) for v in inside)
 
         if ref.action == "Equals" and any(map(lists, values)):
-            raise LangError(f"line {ref.line}: this holds a list, so compare its fields one by one")
+            raise LangError(f"line {ref.line}: this holds a list or a map, so compare its fields one by one")
         if ref.action == "Equals" and any(map(inexact, values)):
             raise LangError(f"line {ref.line}: a double is rarely exact, so use Near(value, 0.001), Over or Under")
 
@@ -533,6 +552,14 @@ class Interpreter:
             found = self.get(ref)
             return own([v for v in found if passes(v)]) if a == "Where" else \
                 all(map(passes, found)) if a == "Every" else any(map(passes, found))
+        if a in ("Has", "Keys", "Values") or a == "At" and is_map(ref.type):
+            found = self.get(ref)
+            if a in ("Keys", "Values"):
+                return list(found) if a == "Keys" else own(list(found.values()))
+            key = self.fit(self.wanted(args[0], "string", this), "string")
+            if a == "At" and key not in found:
+                raise ContractError(f"line {ref.line}: {no_key(key)}")
+            return own(found[key]) if a == "At" else key in found
         if a == "At":
             found = self.get(ref)
             at = len(found) - 1 if args[0] == ("end",) else self.number(args[0], this)
@@ -618,6 +645,8 @@ class Interpreter:
                 self.put(out, checked(answer))
         elif a in ANSWERS:
             self.put(self.target(args[-1], line), self.answer(ref, args[:-1], this))
+        elif a == "Remove":
+            self.get(ref).pop(self.fit(self.wanted(args[0], "string", this), "string"), None)
         elif a == "Add":
             added = self.fit(checked(self.wanted(args[0], element(ref.type), this)), element(ref.type))
             if ref.lazy and self.get(ref, allow_null=True) is None:

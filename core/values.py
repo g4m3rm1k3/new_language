@@ -13,8 +13,18 @@ def is_list(kind: str) -> bool:
     return re.match(r"list[A-Z]", kind) is not None
 
 
+def is_map(kind: str) -> bool:
+    """mapInt, mapString or a map to a user type: every value has a text to find it by."""
+    return re.match(r"map[A-Z]", kind) is not None
+
+
+def is_group(kind: str) -> bool:
+    return is_list(kind) or is_map(kind)
+
+
 def element(kind: str) -> str:
-    return kind[4].lower() + kind[5:]
+    start = 4 if is_list(kind) else 3
+    return kind[start].lower() + kind[start + 1:]
 
 
 KINDS = {"int": int, "string": str, "double": float, "bool": bool}
@@ -48,6 +58,10 @@ def number_text(value: float) -> str:
         return f"{sign}0.{'0' * -point}{digits}"
     fraction = "." + digits[1:] if size > 1 else ""
     return f"{sign}{digits[0]}{fraction}e{point - 1:+d}"
+
+
+def no_key(key: str) -> str:
+    return f'there is no "{key}" in the map'
 
 
 def no_item(at: int, size: int) -> str:
@@ -113,6 +127,12 @@ class Fields(dict):
         self.names: dict[str, str] = {}     # name -> its name in the code being written
 
 
+class Map(dict):
+    """A map's values: text -> value, in the order they came."""
+    def __str__(self) -> str:
+        return "{" + ", ".join(f"{key}: {display(value)}" for key, value in self.items()) + "}"
+
+
 class Record(dict):
     """A model value: field name -> value."""
     def __init__(self, model: str, fields: dict[str, Value]) -> None:
@@ -130,13 +150,15 @@ class Record(dict):
 
 def label(key: str) -> str:
     """A name without its type: doubleSpeed -> Speed, listPointPath -> Path."""
-    return re.sub(r"^(list[A-Z])?[a-z]+\??", "", key)
+    return re.sub(r"^((list|map)[A-Z])?[a-z]+\??", "", key)
 
 
 def holds(value: Value, kind: str) -> bool:
     """Whether a value has exactly this type."""
     if is_list(kind):
         return isinstance(value, list) and all(holds(v, element(kind)) for v in value)
+    if is_map(kind):
+        return isinstance(value, Map) and all(holds(v, element(kind)) for v in value.values())
     if kind in KINDS:
         return type(value) is KINDS[kind]
     return getattr(value, "type" if isinstance(value, EnumValue) else "model", None) == kind
@@ -146,6 +168,8 @@ def own(value: Value) -> Value:
     """A copy that shares nothing, so changing an item never changes a list by surprise."""
     if isinstance(value, list):
         return [own(v) for v in value]
+    if isinstance(value, Map):
+        return Map({key: own(v) for key, v in value.items()})
     return value.copy() if isinstance(value, Record) else value
 
 

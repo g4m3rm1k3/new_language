@@ -11,7 +11,7 @@ from core.names import ACTIONS, AFTER_CALL, BUILTIN_TYPES, name_pattern, Ref
 from core.nodes import Check, COMPARISONS, Example, refs_in
 from core.source import LangError, tokenize
 from core.statements import number, PRINTS, StatementParser, WORDS
-from core.values import element, EnumDef, EnumValue, Fields, holds, Interface, is_list, NUMBERS, own, widened
+from core.values import element, EnumDef, EnumValue, Fields, holds, Interface, is_group, is_list, NUMBERS, own, widened
 from core.types import Block, Value, Node
 
 
@@ -191,9 +191,9 @@ class Parser(StatementParser):
                             todo.append(method)
                     continue
                 params, body = other.functions[todo.pop()]
-                models |= {base for p in params if (base := element(p.type) if is_list(p.type) else p.type) in other.models}
+                models |= {base for p in params if (base := element(p.type) if is_group(p.type) else p.type) in other.models}
                 for ref in refs_in(body):
-                    models |= {element(ref.base_type) if is_list(ref.base_type) else ref.base_type} & set(other.models)
+                    models |= {element(ref.base_type) if is_group(ref.base_type) else ref.base_type} & set(other.models)
                     if ref.action in other.functions and ref.action not in functions:
                         functions.add(ref.action)
                         todo.append(ref.action)
@@ -238,7 +238,7 @@ class Parser(StatementParser):
         line = self.next()[2]
         _, name, _ = self.next()
         if (not re.fullmatch(r"[a-z]+", name) or name in self.models
-                or name in (*BUILTIN_TYPES, "list", "this", "self", "new", "end", "global", "if", "else", "loop",
+                or name in (*BUILTIN_TYPES, "list", "map", "this", "self", "new", "end", "global", "if", "else", "loop",
                             "function", "return", "fail", "enum", "interface", "implements", "model",
                             *PRINTS, "and", "or", *WORDS)):
             raise LangError(f"line {line}: a type name must be one new lowercase word")
@@ -285,10 +285,10 @@ class Parser(StatementParser):
             if f.glob or f.action or f.field or f.key in fields or isinstance(f.fields, Interface):
                 raise LangError(f"line {at}: '{text}' cannot be a field "
                                 "(a new name of any type except an interface, not ending in an action)")
-            default, optional = f.base_default(), f.nullable or is_list(f.type)
+            default, optional = f.base_default(), f.nullable or is_group(f.type)
             if self.peek() == "=":
                 self.next()
-                if is_list(f.type) or isinstance(f.fields, Fields):
+                if is_group(f.type) or isinstance(f.fields, Fields):
                     raise LangError(f"line {at}: {text} cannot have a default here; it starts empty or with its own defaults")
                 default = self.example_value() if isinstance(f.fields, EnumDef) else widened(self.plain_value(), f.type)
                 if not holds(default, f.type):

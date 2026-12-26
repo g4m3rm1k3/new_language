@@ -108,7 +108,7 @@ function userActions(source, names, methods = new Set()) {
   for (const m of mask(source).matchAll(/(?<=\.)([a-z]\w*)(?=\s*\()/g))
     if (methods.has(m[1])) found.push({ start: m.index, length: m[1].length });
   const ordered = [...names].sort((a, b) => b.length - a.length);
-  const word = /(?<![\w?])((?:if|elseIf)(?=[A-Z])|global(?=[A-Z]))?([Ll]ist[A-Z][a-z]*(?=[A-Z])|this|This|[A-Za-z][a-z]*)(\??)([A-Z]\w*)/g;
+  const word = /(?<![\w?])((?:if|elseIf)(?=[A-Z])|global(?=[A-Z]))?([Ll]ist[A-Z][a-z]*(?=[A-Z])|[Mm]ap[A-Z][a-z]*(?=[A-Z])|this|This|[A-Za-z][a-z]*)(\??)([A-Z]\w*)/g;
   for (const m of mask(source).matchAll(word)) {
     const [all, , type, , rest] = m;
     const isThis = type.toLowerCase() === "this";

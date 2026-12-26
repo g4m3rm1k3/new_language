@@ -4,7 +4,7 @@ import math
 from typing import Any
 
 from core.source import ContractError as Failure, LangError
-from core.values import element, EnumDef, EnumValue, Fields, is_list, label, Record
+from core.values import element, EnumDef, EnumValue, Fields, is_group, is_list, is_map, label, Map, Record
 
 
 def json_value(text):
@@ -64,6 +64,18 @@ def json_list(read, value, at):
     return [read(item, f"{at}[{i}]") for i, item in enumerate(value)]
 
 
+def json_map(read, value, at):
+    if type(value) is not tuple:
+        raise json_wrong(at, "an object")
+    found = {}
+    for key, inside in value:
+        path = f"{at}.{json_word(key)}" if at else json_word(key)
+        if key in found:
+            raise Failure(f'"{path}" is given twice')
+        found[key] = read(inside, path)
+    return found
+
+
 def json_or_null(read, value, at):
     return None if value is None else read(value, at)
 
@@ -87,18 +99,18 @@ def json_fields(value, at, model, names, required):
 
 
 FUNCTIONS = (json_value, json_wrong, json_word, json_text, json_bool, json_int, json_double, json_enum, json_list,
-             json_or_null, json_fields)
+             json_map, json_or_null, json_fields)
 PLAIN = {"string": "text", "bool": "bool", "int": "int", "double": "double"}
 
 
 def json_models(kind: str, models: dict[str, Any], line: int) -> list[str]:
     """The models needed to read this type, or an error when JSON cannot fill it."""
-    if not is_list(kind) and not isinstance(models.get(kind), Fields):
-        raise LangError(f"line {line}: FromJson fills a model or a list, not {'an' if kind[0] in 'aeiou' else 'a'} {kind}", token=line)
+    if not is_group(kind) and not isinstance(models.get(kind), Fields):
+        raise LangError(f"line {line}: FromJson fills a model, a list or a map, not {'an' if kind[0] in 'aeiou' else 'a'} {kind}", token=line)
     found: list[str] = []
 
     def add(kind: str) -> None:
-        if is_list(kind):
+        if is_group(kind):
             return add(element(kind))
         fields = models.get(kind)
         if not isinstance(fields, Fields) or kind in found:
@@ -121,6 +133,8 @@ def read_json(text: str, kind: str, models: dict[str, Any]) -> Any:
         definition = models.get(kind)
         if is_list(kind):
             return lambda value, at: json_list(reader(element(kind)), value, at)
+        if is_map(kind):
+            return lambda value, at: Map(json_map(reader(element(kind)), value, at))
         if isinstance(definition, EnumDef):
             return lambda value, at: json_enum([EnumValue(kind, m) for m in definition.members], value, at)
         if isinstance(definition, Fields):

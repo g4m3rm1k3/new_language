@@ -5,7 +5,7 @@ import re
 from typing import Any
 from core import reading
 from core.helpers import only_used
-from core.values import element, EnumDef, EnumValue, Fields, is_list, KINDS, label, number_text, Record
+from core.values import element, EnumDef, EnumValue, Fields, is_group, is_list, is_map, KINDS, label, number_text, Record
 from core.types import Functions, Models, Value
 
 DEFAULT = {"int": "0", "string": '""', "double": "0.0", "bool": "False"}
@@ -16,6 +16,16 @@ HELPERS = '''def item_at(items, at):
     if not 0 <= at < len(items):
         raise IndexError(f"there is no item {at} in a list of {len(items)}; the first is 0")
     return items[at]
+
+
+def map_at(items, key):
+    if key not in items:
+        raise Failure(f'there is no "{key}" in the map')
+    return items[key]
+
+
+def show_map(items):
+    return "{" + ", ".join(f"{key}: {text(item)}" for key, item in items.items()) + "}"
 
 
 def text_split(text, by):
@@ -164,7 +174,7 @@ read_line = "read_line()"
 
 
 def cls(kind: str) -> str: return "M_" + kind
-def default(kind: str) -> str: return "[]" if is_list(kind) else DEFAULT.get(kind, f"{cls(kind)}()")
+def default(kind: str) -> str: return "[]" if is_list(kind) else "{}" if is_map(kind) else DEFAULT.get(kind, f"{cls(kind)}()")
 def prop(key: str) -> str: return "f_" + key.replace("?", "OrNull")
 def property_names(model: str, fields: Fields, methods: list[str]) -> dict[str, str]:
     return {key: prop(key) for key in fields}
@@ -201,15 +211,17 @@ def model(name: str, fields: Fields, api: Any, library: bool, methods: dict[str,
         kind, own = fields.types[key], fields.names[key]
         if is_list(kind):
             lines.append(f"    {own}: list = field(default_factory=list)")
+        elif is_map(kind):
+            lines.append(f"    {own}: dict = field(default_factory=dict)")
         elif isinstance(default, Record):
             lines.append(f"    {own}: {cls(kind)} = field(default_factory={cls(kind)})")
         elif isinstance(default, EnumValue):
             lines.append(f"    {own}: {cls(kind)} = {enum_value(kind, default.name)}")
         else:
             lines.append(f"    {own}: {hint(kind)}{' | None' if default is None else ''} = {default!r}")
-        if is_list(kind) or isinstance(default, Record):
+        if is_group(kind) or isinstance(default, Record):
             copies.append(f", {own}={copy('self.' + own, kind)}")
-        shown.append(f"{label(key)}={{{'show_list' if is_list(kind) else 'text'}(self.{own})}}")
+        shown.append(f"{label(key)}={{{'show_list' if is_list(kind) else 'show_map' if is_map(kind) else 'text'}(self.{own})}}")
     title = name[0].upper() + name[1:]
     if library or api:
         for method, params in methods.items() if library else api.methods.items():
@@ -249,9 +261,20 @@ def each_(items: str, name: str, answer: str, many: bool) -> str:
     """[player for team in teams for player in team.players]"""
     return f"[{name}_one for {name} in {items} for {name}_one in {answer}]" if many else f"[{answer} for {name} in {items}]"
 def copy(code: str, kind: str) -> str:
-    if code.startswith("["):
+    if code.startswith(("[", "{", "list(")):
         return code         # already a list of its own
-    return f"list({code})" if is_list(kind) else f"{code}.copy()"
+    return f"list({code})" if is_list(kind) else f"dict({code})" if is_map(kind) else f"{code}.copy()"
+def map_of(pairs: list[tuple[str, str]], kind: str) -> str: return "{" + ", ".join(f"{k}: {v}" for k, v in pairs) + "}"
+def map_put(name: str, key: str, code: str) -> str: return f"{name}[{key}] = {code}"
+def map_at(items: str, key: str) -> str: return f"map_at({items}, {key})"
+def map_or(items: str, key: str, fallback: str) -> str: return f"{items}.get({key}, {fallback})"
+def map_has(items: str, key: str) -> str: return f"({key} in {items})"
+def map_keys(items: str) -> str: return f"list({items})"
+def map_values(items: str) -> str: return f"list({items}.values())"
+def map_remove(items: str, key: str) -> str: return f"{items}.pop({key}, None)"
+def entries(items: str, key: str, item: str, pair: str) -> tuple[str, str, str]:
+    """The loop over a map, and where its two names get their value."""
+    return f"for {key}, {item} in list({items}.items()):", key, item
 def list_of(items: str, kind: str) -> str: return "[" + ", ".join(items) + "]"
 def math(op: str, a: str, b: str, kind: str) -> str:
     if op in ("/", "%"):
@@ -278,11 +301,13 @@ def text_split(code: str, how: str, by: str, many: bool) -> str:
     return f"[piece for each in {code} for piece in {split('each')}]" if many else split(code)
 def json_read(kind: str, models: Models, value: str) -> str:
     """The call that reads one JSON value. value is the JSON and where it stands."""
+    if is_map(kind):
+        return f"json_map({json_function(element(kind), models)}, {value})"
     if is_list(kind):
         return f"json_list({json_function(element(kind), models)}, {value})"
     return f"json_enum({cls(kind)}, {value})" if isinstance(models.get(kind), EnumDef) else f"{json_function(kind, models)}({value})"
 def json_function(kind: str, models: Models) -> str:
-    if is_list(kind) or isinstance(models.get(kind), EnumDef):
+    if is_group(kind) or isinstance(models.get(kind), EnumDef):
         return f"lambda value, at: {json_read(kind, models, 'value, at')}"
     return f"read_{cls(kind)}" if kind in models else f"json_{reading.PLAIN[kind]}"
 def from_json(code: str, kind: str, models: Models) -> str: return json_read(kind, models, f'json_value({code}), ""')
@@ -303,7 +328,7 @@ def pick(tests: list[str], values: list[str]) -> str:
 def has_value(name: str) -> str: return f"{name} is not None"
 def equals(a: str, b: str, kind: str) -> str: return f"{a} == {b}"
 def show(code: str, kind: str, ends: bool) -> str:
-    code = f"show_list({code})" if is_list(kind) else f"text({code})" if kind in ("double", "bool") else code
+    code = f"show_list({code})" if is_list(kind) else f"show_map({code})" if is_map(kind) else f"text({code})" if kind in ("double", "bool") else code
     return f"print({code})" if ends else f'print({code}, end="")'
 def to_int(code: str) -> str: return f"to_int({code})"
 def or_(name: str, fallback: str) -> str: return f"({fallback} if {name} is None else {name})"
@@ -330,7 +355,7 @@ def function(name: str, params: list[tuple[str, str, bool]], result: Any, lines:
         return [f"def {name}({head}) -> {hint(result)}:", *lines, "", ""]
     return [f"def {name}({', '.join(p for p, _, _ in params)}):", *lines, ""]
 def hint(kind: str) -> str:
-    return f"list[{hint(element(kind))}]" if is_list(kind) else KINDS[kind].__name__ if kind in KINDS else cls(kind)
+    return f"dict[str, {hint(element(kind))}]" if is_map(kind) else f"list[{hint(element(kind))}]" if is_list(kind) else KINDS[kind].__name__ if kind in KINDS else cls(kind)
 def string(text: str) -> str: return repr(text)
 
 
@@ -345,7 +370,7 @@ def wrap(lines: list[str], functions: Functions, types: list[str], libs: dict[st
                       *[line for f in functions for line in f],
                       *([] if library else ["def main():", *(lines or ["    pass"]), "", "",
                                             'if __name__ == "__main__":', "    main()", ""])])
-    helpers = only_used(FUNCTIONS, code, r"(?<![\w.])NAME\(|(?<=json_list\()NAME\b|(?<=json_or_null\()NAME\b")
+    helpers = only_used(FUNCTIONS, code, r"(?<![\w.])NAME\(|(?<=json_list\()NAME\b|(?<=json_or_null\()NAME\b|(?<=json_map\()NAME\b")
     if re.search(r"\b(raise|except) Failure\b", helpers + code):
         helpers = f'class Failure(ValueError):\n    """What a .nl program can handle with Failed or Or."""\n\n\n{helpers}'
     needed = [f"import {name}" for name in ("json", "math", "re") if re.search(rf"(?<![\w.]){name}\.", helpers + code)]

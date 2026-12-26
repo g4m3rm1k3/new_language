@@ -14,7 +14,7 @@ Colours each part of a name separately, in `.nl` files:
 
 Tests are split the same way: `intPriceOver` is `int`, `Price`, `Over`.
 
-From this directory, run `code --install-extension nl-syntax-0.30.0.vsix`, then
+From this directory, run `code --install-extension nl-syntax-0.31.0.vsix`, then
 reload VS Code.
 
 ## Choosing names instead of typing them

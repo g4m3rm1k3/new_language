@@ -20,20 +20,21 @@ differently. For the exact rules, see [semantics](../specification/semantics.md)
 [if for a value](#10-if-pick-a-value) ·
 [Loops](#11-loops) ·
 [Lists](#12-lists) ·
-[Functions](#13-functions) ·
-[Answers](#14-where-an-answer-goes) ·
-[Requirements](#15-requirements-and-defaults) ·
-[Failures](#16-when-something-fails) ·
-[Checked examples](#17-checked-examples) ·
-[Enums](#18-enums) ·
-[Models](#19-models) ·
-[Interfaces](#20-interfaces) ·
-[Scope](#21-where-a-variable-lives) ·
-[Other files](#22-other-files) ·
-[.NET](#23-net) ·
-[Python only](#24-python-only) ·
-[Projects](#25-projects) ·
-[Not there yet](#26-not-there-yet)
+[Maps](#13-maps) ·
+[Functions](#14-functions) ·
+[Answers](#15-where-an-answer-goes) ·
+[Requirements](#16-requirements-and-defaults) ·
+[Failures](#17-when-something-fails) ·
+[Checked examples](#18-checked-examples) ·
+[Enums](#19-enums) ·
+[Models](#20-models) ·
+[Interfaces](#21-interfaces) ·
+[Scope](#22-where-a-variable-lives) ·
+[Other files](#23-other-files) ·
+[.NET](#24-net) ·
+[Python only](#25-python-only) ·
+[Projects](#26-projects) ·
+[Not there yet](#27-not-there-yet)
 
 ## 1. How to read a name
 
@@ -2001,7 +2002,385 @@ listIntPricesForUpdate(intP => intP + 1);
 error: line 2: write listIntPricesEach(...) instead of ForUpdate
 ```
 
-## 13. Functions
+## 13. Maps
+
+A map finds a value by a text. Other languages call it a dictionary, `dict`, `Map`, `HashMap` or
+lookup table. The name says what the values are, so `mapDoublePrices` holds doubles:
+
+```nl
+mapDoublePrices("tea", 5, "milk", 2.5);
+printLine mapDoublePrices;
+printLine mapDoublePricesAt("tea");
+```
+
+```text
+{tea: 5, milk: 2.5}
+5
+```
+
+| Write | What it does |
+| --- | --- |
+| `mapIntAges("Ann", 30, "Bob", 41);` | puts values in, each after its key |
+| `mapIntAges();` | makes it empty |
+| `mapIntAgesAt("Ann")` | the value; [fails](#17-when-something-fails) when it isn't there |
+| `mapIntAgesAt("Ann")Or(0)` | the value, or 0 when it isn't there |
+| `mapIntAgesHas("Ann")` | is it there? |
+| `mapIntAgesRemove("Ann");` | takes it out |
+| `mapIntAgesLength()` | how many |
+| `mapIntAgesKeys()`, `mapIntAgesValues()` | a list of the keys, or of the values |
+| `mapIntAgesEach(stringName, intAge) { }` | does something with each key and its value |
+
+### Putting values in
+
+A new key goes at the end. A key that is already there gets the new value and keeps its place:
+
+```nl
+mapIntAges("Ann", 30);
+mapIntAges("Bob", 41);
+mapIntAges("Ann", 31);
+printLine mapIntAges;
+mapIntAges();
+printLine mapIntAges;
+printLine mapIntAgesLength();
+```
+
+```text
+{Ann: 31, Bob: 41}
+{}
+0
+```
+
+The key may be any text. Capitals and spaces count:
+
+```nl
+stringName = "Ann";
+intAge = 30;
+mapIntAges(stringName, intAge, stringName + " Lee", intAge + 1, "ann", 7);
+printLine mapIntAges;
+```
+
+```text
+{Ann: 30, Ann Lee: 31, ann: 7}
+```
+
+Each key needs a value, and the value must be what the name says:
+
+```nl
+mapIntAges("Ann", 30, "Bob");
+printLine mapIntAges;
+```
+
+```text
+error: line 1: a map takes a text and its value, as in mapIntAges("Ann", ...)
+```
+
+```nl
+mapIntAges("Ann", "thirty");
+printLine mapIntAges;
+```
+
+```text
+error: line 1: expected an int, got a string
+```
+
+```nl
+mapIntAges(1, 30);
+printLine mapIntAges;
+```
+
+```text
+error: line 1: expected a string, got a int
+```
+
+```nl
+mapIntAges("Ann", 30);
+mapIntAgesAdd("Bob", 41);
+```
+
+```text
+error: line 2: write mapIntAges(key, value); Add is for lists
+```
+
+### Getting a value
+
+```nl
+mapIntAges("Ann", 30);
+printLine mapIntAgesAt("Ann") + 1;
+mapIntAgesAt("Ann", intAnn);
+printLine intAnn;
+if(mapIntAgesAt("Ann")Over(18)) { printLine "adult"; }
+printLine mapIntAgesAt("Bob")Or(0);
+```
+
+```text
+31
+30
+adult
+0
+```
+
+Without `Or`, a key that isn't there stops the program:
+
+```nl
+mapIntAges("Ann", 30);
+printLine mapIntAgesAt("Bob");
+```
+
+```text
+stops: line 2: there is no "Bob" in the map
+```
+
+`Failed` handles it, as for any other call that can fail:
+
+```nl
+mapIntAges("Ann", 30);
+intBob = 1;
+mapIntAgesAt("Bob", intBob)Failed(stringWhy) { printLine stringWhy; }
+printLine intBob;
+```
+
+```text
+there is no "Bob" in the map
+1
+```
+
+Leaving out `At` is an error:
+
+```nl
+mapIntAges("Ann", 30);
+printLine mapIntAges("Ann");
+```
+
+```text
+error: line 2: to take one value out write mapIntAgesAt(...)
+```
+
+### Is it there?
+
+```nl
+mapIntAges("Ann", 30);
+if(mapIntAgesHas("Ann")) { printLine "Ann is here"; }
+printLine mapIntAgesHas("Bob");
+mapIntAgesHas("Bob", boolBob);
+if(boolBobEquals(false)) { printLine "no Bob"; }
+```
+
+```text
+Ann is here
+false
+no Bob
+```
+
+### Taking one out
+
+Nothing happens when it isn't there:
+
+```nl
+mapIntAges("Ann", 30, "Bob", 41);
+mapIntAgesRemove("Ann");
+mapIntAgesRemove("Cy");
+printLine mapIntAges;
+```
+
+```text
+{Bob: 41}
+```
+
+### Every key and value
+
+They come in the order they were put in:
+
+```nl
+mapIntAges("Ann", 30, "Bob", 41);
+mapIntAgesEach(stringName, intAge) { print stringName + " is "; printLine intAge; }
+```
+
+```text
+Ann is 30
+Bob is 41
+```
+
+The names hold copies. To change the map, put the new value in. The loop goes over the map as it
+was at the start:
+
+```nl
+mapIntAges("Ann", 30, "Bob", 41);
+mapIntAgesEach(stringName, intAge) {
+    mapIntAges(stringName, intAge + 1);
+    if(intAgeOver(40)) { mapIntAgesRemove("Ann"); }
+}
+printLine mapIntAges;
+```
+
+```text
+{Bob: 42}
+```
+
+For only the keys or only the values, take the list. Everything a [list](#12-lists) does works on it:
+
+```nl
+mapIntAges("Bob", 41, "Ann", 30);
+mapIntAgesKeys()Each(printLine);
+mapIntAgesValues(listIntAges);
+printLine listIntAgesSum();
+printLine mapIntAgesValues()Max();
+mapIntAgesKeys()Where(Equals("Ann"), listStringFound);
+printLine listStringFound;
+```
+
+```text
+Bob
+Ann
+71
+41
+[Ann]
+```
+
+```nl
+mapIntAges("Ann", 30);
+mapIntAgesEach(printLine);
+```
+
+```text
+error: line 2: Each on a map takes two names and a block, as in Each(stringKey, intValue) { ... }; for one of them use Keys() or Values()
+```
+
+### Counting
+
+`At` with `Or(0)` starts a new key at 0:
+
+```nl
+stringText = "to be or not to be";
+mapIntWords();
+stringTextSplit(" ")Each(stringWord) { mapIntWords(stringWord, mapIntWordsAt(stringWord)Or(0) + 1); }
+printLine mapIntWords;
+```
+
+```text
+{to: 2, be: 2, or: 1, not: 1}
+```
+
+A map that is filled in a loop must be made before it, or every turn would start a new one:
+
+```nl
+listStringNames("Ann", "Bob");
+listStringNamesEach(stringName) { mapIntSizes(stringName, stringNameLength()); }
+printLine mapIntSizes;
+```
+
+```text
+error: line 3: mapIntSizes does not exist here
+```
+
+### Maps of anything
+
+The values may be any type of your own. A map copies what goes in and what comes out, like a list:
+
+```nl
+enum size { Small, Large }
+model pet { stringName; intAge = 1; }
+mapStringHomes("Ann", "Rome");
+mapBoolOpen("Monday", true, "Sunday", false);
+mapSizeShirts("Ann", size.Large);
+printLine mapStringHomes;
+if(mapBoolOpenAt("Monday")) { printLine "open"; }
+printLine mapSizeShirtsAt("Ann");
+petRex("Rex");
+mapPetAll("first", petRex);
+mapPetAllAt("first", petCopy);
+petCopy.intAge(+4);
+printLine petCopy;
+printLine mapPetAll;
+mapPetOther = mapPetAll;
+mapPetOther("second", petRex);
+printLine mapPetOtherLength();
+printLine mapPetAllLength();
+```
+
+```text
+{Ann: Rome}
+open
+Large
+Pet(Name=Rex, Age=5)
+{first: Pet(Name=Rex, Age=1)}
+2
+1
+```
+
+### Maps in functions, models and JSON
+
+A map can go into a function and be its answer:
+
+```nl
+function lengths(listStringWords, mapIntOut) {
+    listStringWordsEach(stringWord) { mapIntOut(stringWord, stringWordLength()); }
+}
+function price(mapIntPrices, stringWhat, intOut) { mapIntPricesAt(stringWhat, intOut); }
+listStringWords("one", "three");
+listStringWordsLengths(mapIntSizes);
+printLine mapIntSizes;
+printLine mapIntSizesPrice("one");
+printLine mapIntSizesPrice("two")Or(0);
+```
+
+```text
+{one: 3, three: 5}
+3
+0
+```
+
+In a model it starts empty:
+
+```nl
+model shop { stringName; mapIntStock; }
+shopCorner("Corner");
+shopCorner.mapIntStock("tea", 4, "milk", 2);
+printLine shopCorner;
+printLine shopCorner.mapIntStockAt("tea");
+```
+
+```text
+Shop(Name=Corner, Stock={tea: 4, milk: 2})
+4
+```
+
+`FromJson` fills it. Every value must fit:
+
+```nl
+stringBody = '{"tea": 4, "milk": 2}';
+stringBodyFromJson(mapIntStock);
+printLine mapIntStock;
+stringBad = '{"tea": "four"}';
+stringBadFromJson(mapIntStock)Failed(stringWhy) { printLine stringWhy; }
+```
+
+```text
+{tea: 4, milk: 2}
+"tea" must be a whole number
+```
+
+### What a map does not do
+
+```nl
+mapIntA("x", 1);
+mapIntB("x", 1);
+if(mapIntAEquals(mapIntB)) { printLine "same"; }
+```
+
+```text
+error: line 3: compare the values of a map one by one
+```
+
+```nl
+dictIntAges("Ann", 30);
+printLine dictIntAges;
+```
+
+```text
+error: line 1: call it mapIntAges; map is the word for a dict here
+```
+
+## 14. Functions
 
 The first place is the value you call it on. The last place is the answer.
 
@@ -2129,7 +2508,7 @@ function two(intN, intOut) { intOut = intN * 2; }
 error: line 1: define Two before using it here
 ```
 
-## 14. Where an answer goes
+## 15. Where an answer goes
 
 On its own line, the last place says where the answer goes. Inside another line,
 everything in the brackets goes in.
@@ -2325,10 +2704,10 @@ printLine intWallet;
 94
 ```
 
-## 15. Requirements and defaults
+## 16. Requirements and defaults
 
 After a colon, say what an input must be. A call that breaks it stops the program, unless you
-[handle it](#16-when-something-fails).
+[handle it](#17-when-something-fails).
 
 ```nl
 function withdraw(intBalance : > 0, intAmount : > 0 <= intBalance, intResult : >= 0) {
@@ -2360,7 +2739,7 @@ stops: line 1: contract failed: intLeft >= 0
 | After the requirement | Bad value | Missing value |
 | --- | --- | --- |
 | nothing | stops | stops |
-| `? fail "why"` | stops and [says why](#16-when-something-fails) | stops |
+| `? fail "why"` | stops and [says why](#17-when-something-fails) | stops |
 | `? 1` | becomes 1 | stops |
 | `?? 2` | stops | becomes 2 |
 | `? 1 ?? 2` | becomes 1 | becomes 2 |
@@ -2407,7 +2786,7 @@ Hello Guest
 Hello Ann
 ```
 
-## 16. When something fails
+## 17. When something fails
 
 `fail` stops a function and says why. If nothing handles it, the program stops too.
 
@@ -2908,7 +3287,7 @@ function check(intN, intOut) { fail "no"; intOut = 1; }
 error: line 1: this never runs, because fail stops the function
 ```
 
-## 17. Checked examples
+## 18. Checked examples
 
 Write what a function should give next to it. A wrong one stops everything.
 
@@ -2934,7 +3313,7 @@ example pay(500, 100) = 400;
 error: line 2: example pay(500, 100) gave 600, expected 400
 ```
 
-## 18. Enums
+## 19. Enums
 
 An enum is a fixed set of choices. The first one is the default.
 
@@ -3004,7 +3383,7 @@ Medium
 Large
 ```
 
-## 19. Models
+## 20. Models
 
 A model groups values. Fields with a default can be left out.
 
@@ -3245,7 +3624,7 @@ The model says what is allowed, so there is nothing else to check:
 | `ToolId` in a name | `tool_id`, `toolId` or `ToolId`: capitals and `_` don't matter |
 
 Anything else fails, and says what is wrong. Handle it like any other call that can
-[fail](#16-when-something-fails):
+[fail](#17-when-something-fails):
 
 ```nl
 enum size { Small, Large }
@@ -3300,7 +3679,7 @@ stringBadFromJson(listItemAll)Failed(stringWhy) { printLine stringWhy; }
 "[1].Name" is missing
 ```
 
-It only fills models and lists, because only they say what to expect:
+It only fills models, lists and [maps](#13-maps), because only they say what to expect:
 
 ```nl
 stringBody = "5";
@@ -3309,7 +3688,7 @@ printLine intCount;
 ```
 
 ```text
-error: line 2: FromJson fills a model or a list, not an int
+error: line 2: FromJson fills a model, a list or a map, not an int
 ```
 
 ```nl
@@ -3323,7 +3702,7 @@ printLine catNew;
 error: line 3: two fields of cat are called Name, so JSON cannot tell them apart; rename one
 ```
 
-## 20. Interfaces
+## 21. Interfaces
 
 An interface says which functions a model must have. A function can then take any of them.
 
@@ -3359,7 +3738,7 @@ model square implements shape { doubleSide; }
 error: line 2: square must implement shape.Area with matching parameter types and requirements
 ```
 
-## 21. Where a variable lives
+## 22. Where a variable lives
 
 A variable lives in the `{ }` where it was first set. Blocks inside can use and change it.
 
@@ -3413,7 +3792,7 @@ nothing
 25
 ```
 
-## 22. Other files
+## 23. Other files
 
 Put functions, models and enums you want to share in a file of their own. These use
 [lists.nl](../lists.nl).
@@ -3453,7 +3832,7 @@ printLine "both";
 both
 ```
 
-## 23. .NET
+## 24. .NET
 
 With `target csharp;` a program can use everything in .NET, by the names .NET gives it. The
 `using` line says where they are from. Here `File` is from `System.IO`:
@@ -3857,7 +4236,7 @@ error: line 1: System.IO is part of .NET, so start the file with target csharp;
 
 Not there yet: types in `< >`, events, lists of objects, and packages from NuGet.
 
-## 24. Python only
+## 25. Python only
 
 With `target python;` a program can use Python libraries. A name that starts with `py`
 holds anything a library gives.
@@ -3936,12 +4315,12 @@ using shopp;
 error: line 2: there is no shopp.nl, shopp.py or Python library 'shopp'
 ```
 
-For the other way around, Python that uses your NameLang, see [projects](#25-projects).
+For the other way around, Python that uses your NameLang, see [projects](#26-projects).
 
 For windows, see the [Tkinter example](../window.nl) and
 [WinUI windows](../specification/winui.md).
 
-## 25. Projects
+## 26. Projects
 
 A project is a folder where `.nl` files sit between the files you already have. A `project.nl`
 with one line says what to build:
@@ -3972,9 +4351,9 @@ existing app can move to NameLang one file at a time, with its own tests still r
 - A project file holds definitions. It cannot run by itself, or use another `.nl` file, yet.
 - C# projects are not there yet.
 
-## 26. Not there yet
+## 27. Not there yet
 
-- Lookup tables (find a value by name).
+- Maps with keys that are not text, and maps inside maps or lists.
 - Dates and times, except through .NET or Python.
 - Handling `Failed` for a whole `Each(...)` line. Put the call in a block and handle it there.
 - Passing a function by its name to a function of your own. `Each` on a list can take one.

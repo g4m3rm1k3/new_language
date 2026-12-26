@@ -41,6 +41,7 @@ EXPECTED = {
     "forty loops": "40\n",
     "failures": (here/"tests/failures.txt").read_text(),
     "split": (here/"tests/split.txt").read_text(),
+    "map": (here/"tests/map.txt").read_text(),
     "json": (here/"tests/json.txt").read_text(encoding="utf-8"),
     "failures example": "Could not withdraw: Not enough money\n100\n0\n70\n50\n[Not enough money]\nIt does not split in two\n",
     "reasons": "none\nlots\n4\nfull\nlots\n4\n",
@@ -87,6 +88,7 @@ CASES = {
  "forty loops": ("intT = 0; " + "loop(1, 1) { intT(+1); } " * 40 + "printLine intT;", ""),
  "failures": ((here/"tests/failures.nl").read_text(), ""),
  "split": ((here/"tests/split.nl").read_text(), ""),
+ "map": ((here/"tests/map.nl").read_text(), ""),
  "json": ((here/"tests/json.nl").read_text(encoding="utf-8"), ""),
  "failures example": ((here/"examples/failures.nl").read_text(), ""),
  "reasons": ('''
@@ -911,6 +913,23 @@ json.loads("x")Failed() { printLine "no"; }""", "[1]\n3\n4\n5\nno\n")
                         ("this after a named answer", 'stringASplit(" ", listStringB)Split(, this);'), ("newLine as a value", "stringB = newLine;"),
                         ("a named answer inside a line", 'printLine stringASplit(" ", listStringB)Length();')]:
         rejects(label, 'stringA = "a b"; ' + line + (" printLine listStringB;" if "listStringB" in line else ""))
+    for label, line in [("a key without a value", 'mapIntA("x");'), ("a key that is a number", "mapIntA(1, 2);"), ("text in a map of ints", 'mapIntA("x", "y");'),
+                        ("a double in a map of ints", 'mapIntA("x", 1.5);'), ("one name for a pair", "mapIntAEach(stringK) { printLine stringK; }"),
+                        ("an action on each pair", "mapIntAEach(printLine);"), ("a number as key in each", "mapIntAEach(intK, intV) { printLine intK + intV; }"),
+                        ("the wrong value in each", "mapIntAEach(stringK, stringV) { printLine stringK + stringV; }"), ("add to a map", 'mapIntAAdd("x", 1);'),
+                        ("compare maps", 'if(mapIntAEquals(mapIntA)) { printLine 1; }'), ("a value without At", 'printLine mapIntA("a");'),
+                        ("a place in a map", "printLine mapIntAAt(0);"), ("the end of a map", "printLine mapIntAAt(end);"), ("a map action on a list", 'listIntB(1); printLine listIntBHas("x");'),
+                        ("remove as a value", 'printLine mapIntARemove("a");'), ("a map that may be empty", 'mapInt?B("x", 1); printLine mapInt?B;'),
+                        ("dict", 'dictIntB("x", 1); printLine dictIntB;'), ("a map made in a loop", "loop(1, 2, intB) { mapIntC(\"x\", intB); } printLine mapIntC;")]:
+        rejects(label, 'mapIntA("a", 1); printLine mapIntA; ' + line)
+    rejects("a list with brackets as a value", "listIntA(1); printLine listIntA(0);")
+    for label, line in [("no key", 'printLine mapIntAAt("b");'), ("no key in a function", 'printLine mapIntAFind("b");')]:
+        source = 'function find(mapIntAll, stringKey, intOut) { mapIntAllAt(stringKey, intOut); } mapIntA("a", 1); ' + line
+        (d/"t.nl").write_text(source)
+        x = sh([sys.executable, str(here/"namelang.py"), str(d/"t.nl")])
+        (d/"t.py").write_text(compile_source(source, "python", d))
+        y = sh([sys.executable, str(d/"t.py")])
+        check(label + " in the map", all('there is no "b" in the map' in r.stderr and r.returncode for r in (x, y)), (x, y))
     rejects("an input or the answer", 'function f(stringT, stringM ?? "!", stringO) { stringO = stringT + stringM; } '
             'stringA = "a"; stringB = "b"; stringAF(stringB)F("?", stringC); printLine stringB + stringC;')
     rejects("single quotes without a double one", "printLine 'a';")

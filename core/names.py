@@ -4,7 +4,7 @@ from collections.abc import Container, Iterable, Sequence
 from typing import Any
 
 from core.source import LangError
-from core.values import element, EnumDef, EnumValue, holds, Interface, is_list, NUMBERS, own, Record
+from core.values import element, EnumDef, EnumValue, holds, Interface, is_group, is_list, is_map, Map, NUMBERS, own, Record
 from core.types import Models, Value
 
 
@@ -12,10 +12,10 @@ from core.types import Models, Value
 ACTIONS = ["HasValue", "Equals", "Length", "Under",
            "Read", "Over", "Each", "Int", "Add", "Sum", "Max", "Or",
            "DivMod", "AtLeast", "AtMost", "Abs", "Sqrt", "Sin", "Cos", "Tan", "Atan2",
-           "Floor", "Ceiling", "Round", "Near", "Within", "ToDouble", "FromJson", "Where", "Every", "Any", "At", "Split"]
+           "Floor", "Ceiling", "Round", "Near", "Within", "ToDouble", "FromJson", "Where", "Every", "Any", "At", "Split", "Has", "Keys", "Values", "Remove"]
 # These are only actions on these types, so intFirstRound and stringNear stay ordinary names.
 # "list" stands for every kind of list.
-ONLY_ON = {**dict.fromkeys(("Where", "Every", "Any", "At"), ("list",)), "Split": ("string", "listString"), "DivMod": ("int",), "Within": NUMBERS, "AtLeast": NUMBERS, "AtMost": NUMBERS, "Abs": NUMBERS, **dict.fromkeys(("ToDouble", "FromJson"), ("string",)),
+ONLY_ON = {**dict.fromkeys(("Where", "Every", "Any"), ("list",)), "At": ("list", "map"), **dict.fromkeys(("Has", "Keys", "Values", "Remove"), ("map",)), "Split": ("string", "listString"), "DivMod": ("int",), "Within": NUMBERS, "AtLeast": NUMBERS, "AtMost": NUMBERS, "Abs": NUMBERS, **dict.fromkeys(("ToDouble", "FromJson"), ("string",)),
            **dict.fromkeys(("Sqrt", "Sin", "Cos", "Tan", "Atan2", "Floor", "Ceiling", "Round", "Near"), ("double",))}
 # These follow a call, so no function can have their name.
 AFTER_CALL = ("Failed",)
@@ -24,7 +24,7 @@ ITEM_TESTS = ("Where", "Every", "Any")
 BLOCK_ACTIONS = ("Equals", "HasValue", "Over", "Under", "Near", "Within", "Each")
 # These give back one answer, so a call to them can be used as a value.
 ANSWERS = ("Length", "Sum", "Max", "Or", "AtLeast", "AtMost", "Abs", "Sqrt", "Sin", "Cos", "Tan", "Atan2",
-           "Floor", "Ceiling", "Round", "At", "Split", *ITEM_TESTS)
+           "Floor", "Ceiling", "Round", "At", "Split", "Has", "Keys", "Values", *ITEM_TESTS)
 BUILTIN_TYPES = ("string", "int", "double", "bool")
 # comparison -> how many values it takes
 CONDITIONS = {"Equals": 1, "Over": 1, "Under": 1, "HasValue": 0, "Near": 2, "Within": 2}
@@ -33,13 +33,13 @@ CONDITIONS = {"Equals": 1, "Over": 1, "Under": 1, "HasValue": 0, "Near": 2, "Wit
 def works_on(action: str, kind: str) -> bool:
     """Whether a name of this type can end in the action."""
     kinds = ONLY_ON.get(action, (kind,))
-    return kind in kinds or "list" in kinds and is_list(kind)
+    return kind in kinds or "list" in kinds and is_list(kind) or "map" in kinds and is_map(kind)
 
 
 def name_pattern(models: Iterable[str] = ()) -> re.Pattern[str]:
     plain = (*BUILTIN_TYPES, *models)
     types = "|".join(f"[{t[0].upper()}{t[0]}]{t[1:]}"
-                     for t in (*(f"list{p[0].upper()}{p[1:]}" for p in plain), *plain))
+                     for t in (*(f"{group}{p[0].upper()}{p[1:]}" for group in ("list", "map") for p in plain), *plain))
     return re.compile(rf"^(global(?=[A-Z]))?({types})(\??)([A-Z]\w*)$")
 
 
@@ -65,6 +65,9 @@ class Ref:
         word, dot, member = word.partition(".")
         m = name_pattern(models).match(word)
         if not m:
+            other = re.match(r"(dict|dictionary|hash|hashmap|table|lookup)([A-Z]\w*)$", word)
+            if other and name_pattern(models).match("map" + other[2]):
+                raise LangError(f"line {line}: call it map{other[2]}; map is the word for a {other[1]} here", token=line)
             raise LangError(f"line {line}: '{word}' needs a type and a Capitalized name")
         scope, self.type, q, rest = m.groups()
         # globalIntAge declares intAge; a type is capitalized only after global.
@@ -74,7 +77,7 @@ class Ref:
         self.glob, self.nullable, self.action = bool(scope), bool(q), None
         every = actions
         actions = [a for a in actions if works_on(a, self.type)]
-        if dot and (self.type in BUILTIN_TYPES or is_list(self.type)) and member in actions:
+        if dot and (self.type in BUILTIN_TYPES or is_group(self.type)) and member in actions:
             self.action = member
             dot = ""
         else:
@@ -90,10 +93,10 @@ class Ref:
             if candidates:
                 self.action = candidates[0]
                 rest = rest[:-len(self.action)]
-        if self.nullable and is_list(self.type):
-            raise LangError(f"line {line}: lists cannot be nullable")
-        if is_list(self.type) and isinstance(models.get(element(self.type)), Interface):
-            raise LangError(f"line {line}: a list holds one concrete type, not an interface")
+        if self.nullable and is_group(self.type):
+            raise LangError(f"line {line}: {"lists" if is_list(self.type) else "maps"} cannot be nullable")
+        if is_group(self.type) and isinstance(models.get(element(self.type)), Interface):
+            raise LangError(f"line {line}: a {"list" if is_list(self.type) else "map"} holds one concrete type, not an interface")
         self.key = self.type + q + rest
         self.line = line
         self.field = None
@@ -142,6 +145,8 @@ class Ref:
             raise LangError(f"line {self.line}: interfaces are input parameters only")
         if self.base_fields is not None:
             return Record(self.base_type, {k: own(f[0]) for k, f in self.base_fields.items()})
+        if is_map(self.base_type):
+            return Map()
         return [] if is_list(self.base_type) else {"int": 0, "string": "", "double": 0.0, "bool": False}[self.base_type]
 
     def default(self) -> Value:

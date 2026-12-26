@@ -9,7 +9,8 @@ const NUMBERS = ["int", "double"];
 const capital = name => name[0].toUpperCase() + name.slice(1);
 const small = name => name[0].toLowerCase() + name.slice(1);
 const isList = type => /^list[A-Z]/.test(type);
-const element = type => small(type.slice(4));
+const isMap = type => /^map[A-Z]/.test(type);
+const element = type => small(type.slice(isMap(type) ? 3 : 4));
 
 // Every built-in action. `use` says where it can stand: an answer has a value, a test is
 // true or false, a line stands alone. `in` lists its inputs and `out` its answers.
@@ -17,10 +18,10 @@ const text = t => t === "string";
 const number = t => NUMBERS.includes(t);
 const real = t => t === "double";
 const numbers = t => t === "listInt" || t === "listDouble";
-const sized = t => text(t) || isList(t);
-const same = t => (isList(t) ? element(t) : t);
+const sized = t => text(t) || isList(t) || isMap(t);
+const same = t => (isList(t) || isMap(t) ? element(t) : t);
 const ACTIONS = {
-  Each: { on: isList, use: "line", doc: "Do something with every item.", example: "listStringNamesEach(printLine);" },
+  Each: { on: t => isList(t) || isMap(t), use: "line", doc: "Do something with every item.", example: "listStringNamesEach(printLine);" },
   Add: { on: isList, use: "line", in: ["item"], doc: "Add an item at the end.", example: "listIntPricesAdd(20);" },
   Length: { on: sized, use: "answer", type: () => "int", out: "intCount", doc: "How many items, or how many letters.", example: "printLine listStringNamesLength();" },
   Split: { on: t => text(t) || t === "listString", use: "answer", type: () => "listString", in: ["newLine"], out: "listStringPieces", doc: "Cut text into a list: at `newLine`, at any text such as \" \", or leave it out to get the letters.", example: 'stringPageSplit(newLine, listStringRows)Split(" ", listStringWords)Split(, listStringLetters);' },
@@ -29,10 +30,14 @@ const ACTIONS = {
   Where: { on: isList, use: "answer", type: t => t, in: ["test"], out: "New", doc: "The items that pass a test.", example: "listIntPricesWhere(Over(10), listIntHigh);" },
   Every: { on: isList, use: "answer", type: () => "bool", in: ["test"], out: "boolResult", doc: "Does every item pass? An empty list does.", example: "if(listIntPricesEvery(Over(10))) { }" },
   Any: { on: isList, use: "answer", type: () => "bool", in: ["test"], out: "boolResult", doc: "Does at least one item pass?", example: "if(listIntPricesAny(Over(10))) { }" },
-  At: { on: isList, use: "answer", type: element, in: ["0"], out: "Item", doc: "One item by its place. The first is 0, and `end` is the last.", example: "printLine listStringNamesAt(0);" },
+  At: { on: t => isList(t) || isMap(t), use: "answer", type: element, in: ["place"], out: "Item", doc: "One item of a list by its place (the first is 0, `end` is the last), or one value of a map by its text.", example: 'printLine listStringNamesAt(0);\nprintLine mapIntAgesAt("Ann")Or(0);' },
+  Has: { on: isMap, use: "answer", type: () => "bool", in: ['"text"'], out: "boolResult", doc: "Is there a value under this text?", example: 'if(mapIntAgesHas("Ann")) { }' },
+  Keys: { on: isMap, use: "answer", type: () => "listString", out: "listStringKeys", doc: "The texts of a map, in the order they came.", example: "mapIntAgesKeys()Each(printLine);" },
+  Values: { on: isMap, use: "answer", type: t => "list" + t.slice(3), out: "All", doc: "The values of a map, in the order they came.", example: "mapIntAgesValues(listIntAges);" },
+  Remove: { on: isMap, use: "line", in: ['"text"'], doc: "Take a value out. Nothing happens when it isn't there.", example: 'mapIntAgesRemove("Ann");' },
   Over: { on: number, use: "test", in: ["0"], doc: "Is it more than this?", example: "if(intAgeOver(17)) { }" },
   Under: { on: number, use: "test", in: ["0"], doc: "Is it less than this?", example: "if(intAgeUnder(18)) { }" },
-  Equals: { on: t => !real(t) && t !== "listDouble", use: "test", in: ["value"], doc: "Is it exactly this?", example: "if(intAgeEquals(18)) { }" },
+  Equals: { on: t => !real(t) && t !== "listDouble" && !isMap(t), use: "test", in: ["value"], doc: "Is it exactly this?", example: "if(intAgeEquals(18)) { }" },
   Near: { on: real, use: "test", in: ["value", "0.001"], doc: "Is it the first value, plus or minus the second?", example: "if(doubleSizeNear(4.5, 0.01)) { }" },
   Within: { on: number, use: "test", in: ["0", "100"], doc: "Is it from the first value up to the second? Both count.", example: "if(intAgeWithin(13, 19)) { }" },
   HasValue: { on: (t, empty) => empty, use: "test", doc: "Is there a value?", example: "if(int?AgeHasValue()) { }" },
@@ -97,7 +102,7 @@ function opening(code, close) {
   return -1;
 }
 
-/** Split "a, b(c, d)" at its own commas. */
+/** Split "a, b(c, d)" at its own commas. A text is blank in masked code, and still counts. */
 function parts(code) {
   const found = [];
   let depth = 0, from = 0;
@@ -106,14 +111,14 @@ function parts(code) {
     else if (code[i] === "(") depth++;
     else if (code[i] === ")") depth--;
   }
-  return found.filter(Boolean);
+  return found.some(Boolean) ? found : [];
 }
 
 /** Split a whole name: listStringNames is a list of string called Names. */
 function split(word, types) {
   const plain = [...PLAIN, ...types].sort((a, b) => b.length - a.length);
   const isGlobal = /^global[A-Z]/.test(word);
-  const m = new RegExp(`^(list(?:${plain.map(capital).join("|")})|${plain.join("|")})(\\??)([A-Z]\\w*)$`)
+  const m = new RegExp(`^((?:list|map)(?:${plain.map(capital).join("|")})|${plain.join("|")})(\\??)([A-Z]\\w*)$`)
     .exec(isGlobal ? small(word.slice(6)) : word);
   return m && { name: m[1] + m[2] + m[3], type: m[1], empty: !!m[2], rest: m[3], global: isGlobal };
 }
@@ -143,7 +148,7 @@ function definitions(source, read, loading = []) {
     const close = closing(from, open), block = from.indexOf("{", close), stop = from.indexOf(";", close);
     if (parts(from.slice(open + 1, close)).some(p => /:/.test(p) && (/\?\s*fail\b/.test(p) || !/\?\?\?|[^?]\?(?!\?)/.test(p.slice(p.indexOf(":")))))) return true;
     const inside = block >= 0 && (stop < 0 || block < stop) ? from.slice(block, closing(from, block)) : "";
-    return /\bfail\b/.test(inside) || !/\bFailed\b/.test(inside) && /FromJson\s*\(/.test(inside) || !/\bFailed\b|\)\s*Or\s*\(/.test(inside)
+    return /\bfail\b/.test(inside) || !/\bFailed\b/.test(inside) && /FromJson\s*\(/.test(inside) || !/\bFailed\b|\)\s*Or\s*\(/.test(inside) && /\bmap[A-Z]\w*At\s*\(/.test(inside) || !/\bFailed\b|\)\s*Or\s*\(/.test(inside)
       && (Object.entries(found.functions).some(([name, f]) => f.fails && new RegExp(`${name}\\s*\\(`).test(inside))
         || Object.entries(methods).some(([name, f]) => f.fails && inside.includes(`.${name}(`)));
   };
@@ -253,6 +258,8 @@ function variables(code, offset, types, actions) {
       if (next === "{" && /(^loop|Each|^Failed)$/.test(head)) declare(variable, at, blocks.find(([a]) => a > close));
       else if ((next === ";" || /^\s*[A-Z.]/.test(code.slice(close + 1))) && (method || /[A-Z]/.test(head)) && !/(Add|Equals|Each)$/.test(head) && (chained || split(head.split(".")[0], types))
           && (method || actions.some(a => head.endsWith(a))) || next === ";" && /Each$/.test(head) && before.endsWith(",")) declare(variable, at, block);
+    } else if (/Each\s*\($/.test(before) && /^,\s*[a-z]\w*\s*\)\s*\{/.test(after)) { // mapIntAgesEach(stringName, intAge) { }
+      declare(variable, at, blocks.find(([a]) => a > end));
     } else if (/,$/.test(before) && /^,\s*[\w?]+\s*\)\s*;/.test(after) && /DivMod\s*\([^()]*,$/.test(before)) declare(variable, at, block);
   }
   return [...found.values()].reverse();
@@ -316,7 +323,7 @@ function suggest(source, offset, read = () => "", auto = "") {
   if (own) for (const [name, f] of Object.entries(defs.functions)) if (f.at >= own.index) delete defs.functions[name];
   // A double is never compared exactly, not even inside a model.
   const exact = type => !["double", "listDouble"].includes(type)
-    && (isList(type) ? exact(element(type)) : (defs.models[type]?.fields ?? []).every(f => !isList(f.type) && (f.type === type || exact(f.type))));
+    && !isMap(type) && (isList(type) ? exact(element(type)) : (defs.models[type]?.fields ?? []).every(f => !isList(f.type) && !isMap(f.type) && (f.type === type || exact(f.type))));
   const names = [...Object.keys(ACTIONS), ...Object.keys(defs.functions)].sort((a, b) => b.length - a.length);
   const known = variables(code, offset, types, names);
   const typed = at.word.toLowerCase();
@@ -421,6 +428,7 @@ function suggest(source, offset, read = () => "", auto = "") {
     } finally { looking = false; }
   }
 
+  let placed = false; // after a call: whether it already says where its answer goes
   /** Offer the actions that fit a type, after `owner` (a name, or nothing in a chain). */
   const act = (owner, on, partial, rank) => {
     const want = partial.toLowerCase();
@@ -429,8 +437,13 @@ function suggest(source, offset, read = () => "", auto = "") {
       if (!name.toLowerCase().startsWith(want)) return;
       const label = owner + name, more = { kind: "action", doc: how.doc, example: how.example };
       if (how.use === "test" && !isTest) return;
+      if (name === "Add" && !owner && !placed) return; // an answer without a name has nothing to add to
       if (how.use === "line" && !at.statement || how.use === "answer" && isSet) return;
       if (/[-+*\/%]\s*$/.test(at.lead) && how.type?.(on.type) === "bool") return;
+      if (name === "Each" && isMap(on.type)) {
+        offer(`${label} { }`, `${lead}Each(\${1:stringKey}, \${2:${element(on.type)}Value}) {\n\t$0\n}`, "every text and its value", rank + order, { ...more, example: "mapIntAgesEach(stringName, intAge) { printLine stringName; }" });
+        return;
+      }
       if (name === "Each") {
         offer(label, `${lead}Each($0)${stop}`, "every item", rank + order, { ...more, again: true });
         const one = split(small(on.type.slice(4)) + singular(on.rest), types)?.name ?? "";
@@ -438,7 +451,7 @@ function suggest(source, offset, read = () => "", auto = "") {
         return;
       }
       const jsonType = Object.keys(defs.models).at(-1) ?? "listString"; // what JSON fills: the nearest model, or a list
-      const inputs = (how.in ?? []).map(p => (p === "Answer" ? jsonType + "New" : p === "test" ? testFor(element(on.type)) : p === "item" ? sample(element(on.type)) : p === "value" ? (on.type === "bool" ? "false" : sample(same(on.type))) : p));
+      const inputs = (how.in ?? []).map(p => (p === "Answer" ? jsonType + "New" : p === "place" ? (isMap(on.type) ? '"text"' : "0") : p === "test" ? testFor(element(on.type)) : p === "item" ? sample(element(on.type)) : p === "value" ? (on.type === "bool" ? "false" : sample(same(on.type))) : p));
       if (at.statement && how.use === "answer")
         inputs.push(/^[a-z]/.test(how.out) ? how.out : how.type(on.type) + how.out);
       const filled = inputs.map((p, i) => `\${${i + 1}:${p.replace(/[$}\\]/g, "\\$&")}}`).join(", ");
@@ -470,7 +483,7 @@ function suggest(source, offset, read = () => "", auto = "") {
   /** A test that fits an item of a list. */
   const testFor = (type, by = "") => {
     if (defs.models[type]) {
-      const first = defs.models[type].fields.find(f => !f.empty && !isList(f.type) && !defs.models[f.type]);
+      const first = defs.models[type].fields.find(f => !f.empty && !isList(f.type) && !isMap(f.type) && !defs.models[f.type]);
       return first ? testFor(first.type, `this.${first.name}`) : "test";
     }
     return type === "bool" ? `${by}Equals(false)` : NUMBERS.includes(type) ? `${by}Over(0)` : `${by}Equals(${sample(type)})`;
@@ -523,7 +536,7 @@ function suggest(source, offset, read = () => "", auto = "") {
       if (fits("Else")) offer("Else", "Else(${1:value})", "the value otherwise", 1, { kind: "word" });
       return { start: at.start, items };
     }
-    let on = null, fails = false, placed = false; // placed: the last call already says where its answer goes
+    let on = null, fails = false;
     for (const { head, args } of calls) {
       if (head === "Failed") return none;
       if (on && head === "Or") { fails = false; placed = parts(args).length > 1; continue; }
@@ -536,7 +549,7 @@ function suggest(source, offset, read = () => "", auto = "") {
       if (from.action === "FromJson" && args.trim()) { fails = placed = true; on = { type: "", rest: "Result" }; continue; }
       if (!type) return none;
       const yours = defs.functions[from.action] ?? defs.models[from.type]?.methods[from.action];
-      fails ||= !!yours?.fails;
+      fails ||= !!yours?.fails || from.action === "At" && isMap(from.type);
       placed = parts(args).length > (yours?.inputs ?? ACTIONS[from.action].in ?? []).length;
       on = { type, empty: false, rest: "Result" };
     }
@@ -676,7 +689,7 @@ function suggest(source, offset, read = () => "", auto = "") {
     if (item) return ["list" + capital(defs.functions[item]?.type ?? ACTIONS[item]?.type?.(element(on.type)) ?? "int")];
     if (on.action === "Each") return [...PLAIN, ...types].map(t => "list" + capital(t));
     const how = ACTIONS[on.action];
-    if (on.action === "FromJson") return [...Object.keys(defs.models), ...[...PLAIN, ...types].map(t => "list" + capital(t))];
+    if (on.action === "FromJson") return [...Object.keys(defs.models), ...[...PLAIN, ...types].flatMap(t => ["list" + capital(t), "map" + capital(t)])];
     if (how?.use === "line") return how.in.at(-1).startsWith("int") ? [on.action === "Int" ? "int?" : "int"] : ["double?"];
     return [defs.functions[on.action]?.type ?? how?.type?.(on.type)].filter(Boolean);
   }
@@ -689,7 +702,7 @@ function suggest(source, offset, read = () => "", auto = "") {
     const plain = [...PLAIN, ...types], lists = plain.map(t => "list" + capital(t));
     const many = /[^s]s$/.test(at.word);
     const elsewhere = new Set(seen.map(v => v.name)); // a name from another function would look as if it exists here
-    const order = [...(all ? seen : []).map(v => v.type + (v.empty ? "?" : "")), ...(many ? [...lists, ...plain] : [...plain, ...lists]), ...PLAIN.map(t => t + "?")];
+    const order = [...(all ? seen : []).map(v => v.type + (v.empty ? "?" : "")), ...(many ? [...lists, ...plain] : [...plain, ...lists]), ...PLAIN.map(t => t + "?"), ...plain.map(t => "map" + capital(t))];
     [...new Set(order)].forEach((type, i) => {
       const name = type + at.word;
       if (allowed && !allowed.includes(type)) return;
@@ -725,7 +738,7 @@ function singular(rest = "Item") {
 
 /** A type in plain words: listString is "list of string". */
 function say({ type, empty }) {
-  return (isList(type) ? `list of ${element(type)}` : type) + (empty ? ", may be empty" : "");
+  return (isList(type) ? `list of ${element(type)}` : isMap(type) ? `map of ${element(type)}` : type) + (empty ? ", may be empty" : "");
 }
 
 module.exports = { suggest, definitions, variables, mask, insideText, closing, bodyEnd, split, say, ACTIONS };

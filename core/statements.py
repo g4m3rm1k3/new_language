@@ -14,7 +14,7 @@ from core.names import ACTIONS, AFTER_CALL, ANSWERS, BLOCK_ACTIONS, CONDITIONS, 
 from core.nodes import BY_ZERO, Calculation, Example, Joined, LOW_FIRST, refs_in, STEPS
 from core.reading import json_models
 from core.source import LangError
-from core.values import checked, display, element, EnumDef, EnumValue, Fields, Interface, is_list, shown
+from core.values import checked, display, element, EnumDef, EnumValue, Fields, Interface, is_list, is_map, shown
 from core.types import Block, Functions, Models, Node, Token
 
 
@@ -476,6 +476,8 @@ class StatementParser:
                 inputs = "..., " if alone[2] else ""
                 raise LangError(f"line {line}: put the name last instead of using =, as in "
                                 f"{used}({inputs}{word});", token=line)
+        if is_map(ref.type) and not ref.action and args is not None and len(args) % 2:
+            raise LangError(f"line {line}: a map takes a text and its value, as in {word}(\"Ann\", ...)", token=line)
         if ref.type == "bool" and not ref.action and args is not None:
             raise LangError(f"line {line}: set a bool with =, as in {word} = true;", token=line)
         limit, block = None, None
@@ -545,7 +547,7 @@ class StatementParser:
             raise LangError(f"line {line}: {'an' if kind[0] in 'aeiou' else 'a'} {kind} has no {name}", token=line)
         if not method and word not in ACTIONS and word not in self.functions:
             raise LangError(f"line {line}: define {word} above this line before using it here", token=line)
-        effect = last and word in ("DivMod", "Int", "ToDouble", "FromJson") or named and word == "Add"
+        effect = last and word in ("DivMod", "Int", "ToDouble", "FromJson") or named and word in ("Add", "Remove")
         if not effect and word not in ANSWERS and word not in self.functions and not method:
             raise LangError(f"line {line}: {word} does not work on an answer; name the answer first", token=line)
         return self.hidden_ref(kind, line, small if method else word)
@@ -777,6 +779,8 @@ class StatementParser:
         """What to do with every item of a list, optionally after a range:
         Each() { }   Each(intPrice) { }   Each(printLine this + 1);
         Each(Twice, listIntNew);   Each(intP => intP * 2, this);   Each(end, 0, -1) { }"""
+        if is_map(ref.type):
+            return self.each_entry(ref, line)
         kind = element(ref.type) if is_list(ref.type) else ""
         if not kind:
             raise LangError(f"line {line}: Each works on lists, not on {ref.type}")
@@ -818,6 +822,22 @@ class StatementParser:
                 raise LangError(f"line {line}: the step cannot be 0", token=line)
             if self.peek() != ")":
                 self.expect(",")
+
+    def each_entry(self, ref: Ref, line: int) -> Node:
+        """mapIntAgesEach(stringName, intAge) { }"""
+        kind = element(ref.type)
+        args = self.args() if self.peek(1) in (")",) or self.t[self.i + 1][1][:6] == "string" else []
+        names = [arg[1] for arg in args if arg[0] == "ref"]
+        if len(args) != 2 or len(names) != 2 or self.peek() != "{":
+            raise LangError(f"line {line}: Each on a map takes two names and a block, as in Each(stringKey, {kind}Value) {{ ... }}; "
+                            "for one of them use Keys() or Values()", token=line)
+        key, item = names
+        if key.type != "string" or key.nullable or key.action or key.glob or key.field or key.owner or key.key == item.key:
+            raise LangError(f"line {line}: the first name must be a plain string of its own", token=line)
+        key.loop_item = True
+        ref = copy.copy(ref)
+        ref.action = None
+        return ("entries", ref, key, item, self.item_block(item, kind, line, {key.key}), line)
 
     def each_block(self, ref: Ref, item: Ref, span: list[Node], line: int) -> Node:
         self.expect(")")
@@ -948,13 +968,13 @@ class StatementParser:
         item.key = item.path = f"_each{self.links}"
         return item
 
-    def item_block(self, item: Ref, kind: str, line: int) -> Block:
+    def item_block(self, item: Ref, kind: str, line: int, names: set[str] | None = None) -> Block:
         """The body of a loop; its current item is 'this' and owns scoped values."""
         if item.type != kind or item.nullable or item.action or item.glob or item.field or item.owner:
             raise LangError(f"line {line}: the item must be a plain {kind}")
         item.loop_item = True
         self.each_items.append(item)
-        self.start_owner(item.key, {item.key})
+        self.start_owner(item.key, {item.key, *(names or ())})
         block = self.braces(line)
         self.finish_owner(block)
         self.each_items.pop()
@@ -1089,6 +1109,8 @@ class StatementParser:
         if not self.linked():
             if is_list(kind):
                 raise LangError(f"line {line}: test a list with Any, Every or Length", token=line)
+            if is_map(kind):
+                raise LangError(f"line {line}: test a map with Has or Length", token=line)
             if kind != "bool":
                 raise LangError(f"line {line}: follow the answer with a test, as in {word}(...)Equals(...)", token=line)
             return Calculation("True", line), [node]
@@ -1304,8 +1326,8 @@ class StatementParser:
             raise LangError(f"line {line}: put {ref.action} inside model {ref.type} "
                             "and call it with '.'")
         if ref.action == "Add" and not is_list(ref.type):
-            raise LangError(f"line {line}: write {re.sub(r'[.]?Add$', '', word)}(+...); "
-                            "Add is for lists", token=line)
+            raise LangError(f"line {line}: write {re.sub(r'[.]?Add$', '', word)}"
+                            f"{'(key, value)' if is_map(ref.type) else '(+...)'}; Add is for lists", token=line)
         if ref.glob:
             self.globals.append(ref)
         return ref
@@ -1442,5 +1464,8 @@ class StatementParser:
             args = self.call_args(ref) if self.peek() == "(" else None
             if ref.action and args is not None:
                 return self.chained(("answer", ref, args, None))
+            if args is not None and not ref.action:
+                raise LangError(f"line {line}: " + (f"to take one value out write {text}At(...)" if is_list(ref.type) or is_map(ref.type)
+                                else f"{text}(...) needs its own line, above this one"), token=line)
             return ("ref", ref)
         raise LangError(f"line {line}: unexpected '{text or 'end of file'}'")

@@ -79,7 +79,7 @@ atom         = integer | double | "pi" | bool | string | ref | call | pick | enu
 ref          = [ identifier, "::" ], ( typedName | "this", capitalName | "self", [ capitalName ] ),   (* self only in a model's function *)
                { ".", identifier, [ "?", capitalName ] } ;
 typedName    = ( type | "global", capitalType ), [ "?" ], capitalName ;
-type         = plainType | "list", ? plainType with its first letter uppercased ? ;
+type         = plainType | ( "list" | "map" ), ? plainType with its first letter uppercased ? ;
 plainType    = "int" | "double" | "bool" | "string" | lowerName ;
 capitalType  = ? type with its first letter uppercased ? ;
 enumValue    = lowerName, ".", capitalName ;

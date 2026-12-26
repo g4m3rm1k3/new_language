@@ -79,7 +79,7 @@ printLine intWalletWithdraw(500)Or(0);     // 0
 `? fail` says why when the requirement is broken. Inside a function, `fail "...";` does the same
 for anything a requirement can't say. `Failed` handles it on the line that can fail, and `Or` gives another value.
 Without either, the program stops.
-See [failures](examples/failures.nl) and [the guide](docs/guide.md#16-when-something-fails).
+See [failures](examples/failures.nl) and [the guide](docs/guide.md#17-when-something-fails).
 For .NET by its own names, press F5 on [files](examples/files.nl).
 
 ## Inline requirements
@@ -216,6 +216,9 @@ int?AgeOr(0, intShown);
 `int`, `string` and lists start at zero, empty text and an empty list. Put `list`
 before any type: `listIntPrices`, `listStringNames` or `listCustomerBuyers` for
 your own `customer` model. See [orders](examples/orders.nl).
+Put `map` before a type to find values by a text (a dictionary in other languages):
+`mapIntAges("Ann", 30);` puts one in and `mapIntAgesAt("Ann")` gets it back.
+See [maps](docs/guide.md#13-maps).
 `int?` and `string?` start at null. The question mark inside a name describes
 its type. A question mark after a requirement describes a fallback.
 Arithmetic supports `+`, `-`, `*`, `/` (rounds down), `%` (remainder) and parentheses. Use `+` to join strings.
@@ -290,10 +293,12 @@ writing files. See [resolution rules](specification/semantics.md).
 | --- | --- |
 | `Read` | Read text with an optional prompt |
 | `Int`, `ToDouble`, `HasValue`, `Or` | Parse text, test for a value or choose a fallback |
-| `FromJson` | Fill a model or a list from JSON, and say what is wrong with it |
+| `FromJson` | Fill a model, a list or a map from JSON, and say what is wrong with it |
 | `Equals`, `Over`, `Under` | Compare for equality, greater than or less than |
 | `Within` | Test from a low value up to a high one, both included |
 | `Add` | Append an item to a list |
+| `At` | One item of a list by its place, or one value of a map by its text |
+| `Has`, `Keys`, `Values`, `Remove` | Look in a map, list what it holds, take a value out |
 | `Split` | Cut text into a list: lines, words or letters |
 | `Length`, `Sum`, `Max` | Measure text or a list, total a list or find its maximum |
 | `DivMod`, `Abs`, `AtLeast`, `AtMost` | Divide with a remainder, drop the sign, keep within a limit |
@@ -350,9 +355,9 @@ statements. Import all definitions with `using lists;` or one with
 `from lists using keepOver as keepBig;`. Python imports, `py` variables and
 event handlers require the Python target. Run only trusted code with Python imports.
 Your own `.py` file beside the program works the same way. To put `.nl` files in an existing
-Python app, see [projects](docs/guide.md#25-projects): `python nl.py build folder`.
+Python app, see [projects](docs/guide.md#26-projects): `python nl.py build folder`.
 With `target csharp;`, `using System.IO;` brings in .NET, with
-[its own names](docs/guide.md#23-net) and `net` variables. `python namelang.py` builds and runs
+[its own names](docs/guide.md#24-net) and `net` variables. `python namelang.py` builds and runs
 such a program. The first time, it reads the names of the installed .NET into `~/.namelang`.
 
 ## Enums, interfaces and C# applications

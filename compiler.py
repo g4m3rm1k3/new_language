@@ -16,14 +16,14 @@ import python_target
 from collections.abc import Callable, Iterable
 from types import ModuleType
 from typing import Any, NoReturn
-from core.checks import always_sets, answer_place, audit, bind_arguments, bind_inputs, check_action, check_answer, has_library, library_read, needs_rounding, one_type, read_before_set, uses
+from core.checks import always_sets, answer_place, answer_type, audit, bind_arguments, bind_inputs, check_action, check_answer, has_library, library_read, needs_rounding, one_type, read_before_set, uses
 from core.dotnet import Net
 from core.examples import run_example
 from core.nodes import Calculation, FAIL_TEXT, Joined, line_of, located, NUMBER_IN_TEXT
 from core.parser import Parser
 from core.reading import json_models
 from core.source import LangError, tokenize
-from core.values import element, EnumDef, Fields, Interface, is_list, shown, KINDS, NUMBERS
+from core.values import element, EnumDef, Fields, Interface, is_group, is_list, is_map, shown, KINDS, NUMBERS
 from core.types import Block, Functions, Models, Node
 from core.names import ANSWERS, ITEM_TESTS, ONLY_ON, Ref
 
@@ -232,6 +232,9 @@ class Compiler:
             if start is None:
                 return self.answer(ref, args, this)
             if ref.action == "Or":
+                if start[0] == "answer" and start[1].action == "At" and is_map(start[1].type) and start[3] is None and args[0][0] == "lit":
+                    key = self.typed(start[2][0], "string", this)
+                    return self.to.map_or(self.read(start[1]), key, self.typed(args[0], ref.type, this)), ref.type
                 code = self.net(start[1], this) if start[0] == "net" else self.expr(start, this)[0]
                 if start[0] == "net" and start[3]:
                     code = f"{code} ?? {self.to.nothing(start[5])}"
@@ -317,7 +320,7 @@ class Compiler:
         return code
 
     def copied(self, code: str, kind: str) -> str:
-        shared = is_list(kind) or isinstance(self.models.get(kind), Fields)
+        shared = is_group(kind) or isinstance(self.models.get(kind), Fields)
         return self.to.copy(code, kind) if shared else code
 
     def py_set(self, s: Node, this: Any) -> None:
@@ -390,6 +393,21 @@ class Compiler:
             self.change(s, this)
         elif s[0] == "map":
             self.mapped(s, this)
+        elif s[0] == "entries":
+            _, ref, key, item, body, _ = s
+            items = self.read(ref)
+            for path in self.spoiled(body):
+                self.forget(path)
+            self.scopes.append({key.key: self.fresh(key.key), item.key: self.fresh(item.key)})
+            names = [self.scopes[-1][name] for name in (key.key, item.key)]
+            header, *given = self.to.entries(items, *names, self.fresh("pair"))
+            self.open(header)
+            for name, code in zip(names, (given[0], self.copied(given[1], item.type))):
+                if code != name:
+                    self.emit(self.to.local(name, code))
+            self.scoped(body, Item.of(names[1], item.type))
+            self.close()
+            self.scopes.pop()
         elif s[0] == "bind":
             _, ref, node, then = s
             code = self.typed(node, ref.type, this)
@@ -457,6 +475,8 @@ class Compiler:
                 code, kind = self.to.from_library(code, ref.type), ref.type
             return self.store(ref, code, kind)
         if args is not None:
+            if is_map(ref.type):
+                return self.put_pairs(ref, args, this)
             values = [self.wanted(a, element(ref.type) if is_list(ref.type) else "", this) for a in args]
             if isinstance(ref.fields, Fields):
                 return self.store(ref, self.create(ref, values), ref.type)
@@ -469,6 +489,19 @@ class Compiler:
             self.initialize(ref)
         elif self.find(ref.key) is None:
             self.declare(ref)
+
+    def put_pairs(self, ref: Ref, args: list[Node], this: Any) -> None:
+        """mapIntAges("Ann", 30, "Bob", 25); puts each value under its text."""
+        pairs = [(self.typed(key, "string", this), self.typed(value, element(ref.type), this))
+                 for key, value in zip(args[::2], args[1::2])]
+        name = self.place(ref)
+        if not pairs or name is None and not ref.lazy and self.outside is None:
+            return self.store(ref, self.to.map_of(pairs, ref.type), ref.type)
+        if ref.lazy:
+            self.initialize(ref)
+        name = self.place(ref) or self.declare(ref)
+        for key, value in pairs:
+            self.emit(self.to.map_put(name, key, value))
 
     def change(self, node: Node, this: Any) -> None:
         """intTotal(+5, *2); or stringLine("Total: ", +intTotal);"""
@@ -546,13 +579,13 @@ class Compiler:
 
     def inexact(self, kind: str) -> bool:
         """Whether values of this type hold a double anywhere."""
-        kind = element(kind) if is_list(kind) else kind
+        kind = element(kind) if is_group(kind) else kind
         fields = self.models.get(kind)
         return kind == "double" or isinstance(fields, Fields) and any(map(self.inexact, fields.types.values()))
 
     def has_list(self, kind: str) -> bool:
-        fields = self.models.get(element(kind) if is_list(kind) else kind)
-        return isinstance(fields, Fields) and any(is_list(t) or self.has_list(t) for t in fields.types.values())
+        fields = self.models.get(element(kind) if is_group(kind) else kind)
+        return isinstance(fields, Fields) and any(is_group(t) or self.has_list(t) for t in fields.types.values())
 
     def comparable(self, ref: Any, kind: str, other: str) -> None:
         numbers = kind in NUMBERS and other in NUMBERS
@@ -560,8 +593,10 @@ class Compiler:
             self.fail(ref, f"cannot compare {kind} with {other}")
         if ref.action != "Equals" and not numbers:
             self.fail(ref, f"{ref.action} only works on int and double")
+        if ref.action == "Equals" and is_map(kind):
+            self.fail(ref, "compare the values of a map one by one")
         if ref.action == "Equals" and self.has_list(kind):
-            self.fail(ref, f"a {kind} holds a list, so compare its fields one by one")
+            self.fail(ref, f"a {kind} holds a list or a map, so compare its fields one by one")
         if ref.action == "Equals" and (self.inexact(kind) or self.inexact(other)):
             self.fail(ref, "a double is rarely exact, so use Near(value, 0.001), Over or Under")
 
@@ -720,6 +755,11 @@ class Compiler:
             if each == "item":              # it only lives inside this expression
                 self.used.discard(each)
             return getattr(self.to, a.lower() + "_")(items, each, test), ref.type if a == "Where" else "bool"
+        if a in ("Keys", "Values"):
+            return getattr(self.to, f"map_{a.lower()}")(self.read(ref)), answer_type(ref, self.functions)
+        if a == "Has" or a == "At" and is_map(ref.type):
+            key = self.typed(args[0], "string", this)
+            return (self.to.map_has(self.read(ref), key), "bool") if a == "Has" else (self.to.map_at(self.read(ref), key), element(ref.type))
         if a == "At":
             items = self.read(ref)
             at = f"{self.to.length(items, ref.type)} - 1" if args[0] == ("end",) else self.number(args[0], this)
@@ -779,7 +819,7 @@ class Compiler:
             uses(body, set(), changed)
             for key in {ref.key for ref in changed}:
                 for p in inputs:
-                    if p.key == key and (is_list(p.type) or isinstance(p.fields, Fields)):
+                    if p.key == key and (is_group(p.type) or isinstance(p.fields, Fields)):
                         self.emit(self.to.assign(p.key, self.to.copy(p.key, p.type)))
         bounds = {p.key: self.find(p.key) for p in inputs}
         for p, (raw, _, optional) in zip(inputs, signature):
@@ -839,6 +879,8 @@ class Compiler:
         elif a in ANSWERS:
             code, kind = self.answer(ref, args[:-1], this)
             self.store(self.target(args[-1], ref.line), code, kind)
+        elif a == "Remove":
+            self.emit(self.to.map_remove(self.read(ref), self.typed(args[0], "string", this)))
         elif a == "Add":
             added = self.typed(args[0], element(ref.type), this)
             if ref.lazy:

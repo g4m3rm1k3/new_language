@@ -23,7 +23,7 @@ Keywords are contextual. Declaration heads are `target using from as enum
 interface implements model function example`. Control and expression words include
 `if elseIf else ElseIf Else loop untilMax return this self print printLine and or end global`. Python additionally
 uses `handler` and the `py` prefix. Type names use lowercase ASCII letters.
-The built-in types and `list this self end global if else loop function return enum interface
+The built-in types and `list map this self end global if else loop function return enum interface
 implements model print printLine and or true false pi` are unavailable as user type names. Avoid contextual keywords
 as identifiers. Use ASCII identifiers for cross-target source.
 
@@ -40,7 +40,8 @@ Resolve a reference in this order.
 3. For an undelimited stem, collect every visible action that is a suffix
    leaving at least one character. Actions comprise `HasValue Equals
    Length Under Read Over Each Int Add Sum Max Or DivMod AtLeast AtMost Abs Sqrt
-   Sin Cos Tan Atan2 Floor Ceiling Round Near Within ToDouble FromJson Where Every Any` and top-level
+   Sin Cos Tan Atan2 Floor Ceiling Round Near Within ToDouble FromJson Where Every Any
+   At Split Has Keys Values Remove` and top-level
    function names with uppercase initials, including imported names. File-local
    function names are collected before parsing statements. Methods are separate.
    The actions from `DivMod` on count only for the types in the table in section 2,
@@ -107,7 +108,11 @@ is rejected as a second way to write the same thing. `pi` is a double literal.
 | `Every(test, out)` | list | A bool: whether every item passes. An empty list gives true |
 | `Any(test, out)` | list | A bool: whether at least one item passes. An empty list gives false |
 | `ToDouble(out)` | string | A `double?`, null when the text is not a number |
-| `FromJson(out)` | string | A model or a list, filled as described under [JSON](#json) |
+| `At(key, out)` | map | A copy of the value. It [fails](#failures) when the key isn't there |
+| `Has(key, out)` | map | A bool: whether the key is there |
+| `Keys(out)`, `Values(out)` | map | A list of the keys (`listString`) or of the values, in the map's order |
+| `Remove(key)` | map | Takes the key out. Nothing happens when it isn't there |
+| `FromJson(out)` | string | A model, a list or a map, filled as described under [JSON](#json) |
 
 Integers are signed 32-bit. Overflow is an error. Strings have Unicode
 code-point length. Plain defaults are 0, false, empty text and an empty list.
@@ -120,9 +125,9 @@ Different enum types cannot be compared even when member names match.
 
 ### JSON
 
-`stringXFromJson(out)` fills a model or a list and [fails](#failures) when the text does not fit it.
-An object fills a model. Its keys are the field names without their type, ignoring case and `_`. An
-unknown or repeated key fails. So does a missing key, unless the field has a default, a `?` or a list.
+`stringXFromJson(out)` fills a model, a list or a map and [fails](#failures) when the text does not fit it.
+An object fills a map, whose keys are kept as written, or a model. A model's keys are the field names without their type, ignoring case and `_`. An
+unknown or repeated key fails. So does a missing key, unless the field has a default, a `?`, a list or a map.
 `null` only fits a field with `?`. An int is written without `.` or exponent, a double may be any
 finite number, and an enum is its member as text, ignoring case and spaces around it. Nothing is
 converted between text, numbers and bools. Two fields of one model with the same name apart from
@@ -142,9 +147,18 @@ cannot hold itself. Dots reach inside: `moveA.pointFrom.doubleX(+0.5);`,
 `moveA.listPointPathAdd(pointB);`, `moveA.pointFrom.gap(pointB, doubleOut);`. Storing a
 model copies everything in it. A list field starts empty and may be left out when
 creating the model. It has no remembered range: copy it to a variable first. `Equals`
-rejects models that hold a double or a list anywhere inside.
+rejects models that hold a double, a list or a map anywhere inside.
 
-There are no lookup tables or dates yet.
+`map` followed by a type holds values of that type, each under a text: `mapInt`, `mapDouble`,
+`mapCustomer`. A map cannot hold lists, maps, interfaces or values that may be empty.
+`mapIntA("x", 1, "y", 2);` puts pairs in: a new key goes at the end, and an existing key keeps its
+place and gets the new value. `mapIntA();` makes it empty. Keys are compared by code point. A map
+filled inside a block must exist before it. `mapIntAEach(stringKey, intValue) { }` runs the block for a copy of
+each pair, over the map as it was at the start. It is the only form of `Each` on a map. Values are
+copied when they enter and leave, and a map is copied like a list, also as a field, an input or an
+answer. `Length` counts the keys. Maps are never compared with `Equals`. A map prints as `{x: 1, y: 2}`.
+
+There are no dates yet.
 
 ## 3. Calls, contracts and destination aliasing
 
@@ -236,7 +250,7 @@ line that gives its answer nowhere is an error. `this` cannot be an input and th
 destination of one call, unless both are the current item: give the item a name. The
 lambda's name exists only inside the lambda, and hides an outer one with that name.
 
-These actions give one answer: `Length At Split Sum Max Or AtLeast AtMost Abs Sqrt Sin Cos Tan
+These actions give one answer: `Length At Has Keys Values Split Sum Max Or AtLeast AtMost Abs Sqrt Sin Cos Tan
 Atan2 Floor Ceiling Round Where Every Any`. After a call, `Or` gives the value to use when it
 [fails](#failures), because an answer is never null. `DivMod` gives two answers, `Int` and `ToDouble` may give null, and `FromJson` needs to know what to fill, so they need
 named destinations. They may end a chain, and so may `Each`:

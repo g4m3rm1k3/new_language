@@ -1,0 +1,51 @@
+{X: 5, Y: 2.5}
+{X: 7, Y: 2.5, F: 600}
+9.5
+3
+a feed
+case counts
+false
+false
+either
+0
+9
+there is no "R" in the map
+1
+2.5
+601
+X 7
+Y 2.5
+F 600
+X!
+Y!
+F!
+[X, Y, F]
+609.5
+4
+{Y: 2.5, F: 600, A: 1, X: 2}
+{F: 600}
+{to: 2, be: 2, or: 1, not: 1}
+2
+{}
+0
+{n1: 10, n2: 20, n3: 30}
+{Ann: Rome}
+{Mon: true, Sun: false}
+Large
+open
+{a: Pet(Name=Rex, Age=3)}
+Pet(Name=Rex, Age=8)
+{a: Pet(Name=Rex, Age=4)}
+{a: Pet(Name=Rex, Age=3)}
+1
+Shop(Name=Corner, Stock={tea: 4, milk: 2}, Owned={})
+2
+0
+tea 4milk 2
+{tea: 4, Tea: 5}
+Shop(Name=x, Stock={a b: 1}, Owned={r: Pet(Name=Rex, Age=1)})
+"a" is given twice
+"a" must be a whole number
+this JSON must be an object
+{}
+"owned.r.Name" is missing
