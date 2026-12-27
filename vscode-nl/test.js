@@ -28,6 +28,13 @@ printLine sizeShirt; printLine petRex; printLine int?AgeOr(0); printLine boolMem
 
 const PAY = `function pay(intHave, intAmount : > 0, intLeft) { if(intAmountOver(intHave)) { fail "no"; } intLeft = intHave - intAmount; } `;
 const TOOL = `model tool { stringName; intFlutes : > 0 ? fail "No flutes"; intSlot = 1; } `;
+const SHOP = `
+database shop {
+  CREATE TABLE IF NOT EXISTS tools (name TEXT); // it's } here
+  function add(stringName, intChanged) { INSERT INTO tools VALUES (:stringName), ('}'); }
+  function count(intCount) { SELECT COUNT(*) FROM tools; }
+}
+shopMain(":memory:"); printLine shopMain; `;
 // [the line, the first offers, labels that must not be there]
 const PLACES = [
   ["Names|", ["listStringNames", "listStringNamesEach", "listStringNamesEach { }"], ["listStringNamesSum", "stringNames"]],
@@ -151,6 +158,11 @@ const PLACES = [
   ["function take(stringRaw, petOut) { stringRawFromJson(petOut); } stringFriendTake(this)|", ["Failed"]],
   ["printLine 'a \" Nam|';", []],
   ["fai|", [], ["fail"]],
+  [SHOP + "stringName = \"x\"; intChanged = 0; printLine intChanged; shopMain.a|;", ["add"]],
+  [SHOP + "intDone = 0; printLine intDone; shopMain.add(\"x\", intDone)|", ["Failed"], ["Or"]],
+  [SHOP + "printLine shopMain.count()|;", ["Or"], ["Failed"]],
+  [SHOP + "shopMainT|", ["shopMainTogether { }"]],
+  ["database shop { CREATE TABLE a (b); function f(intB, intC) { SELECT inte| } }", [], ["intWallet"]],
   ["model tool { stringName; intFlutes : > 0 ? f|; }", ["fail"]],
   [TOOL + "toolA(\"x\", 0)|\nprintLine toolA;", ["Failed"], ["Or"]],
   [TOOL + "toolA(\"x\", 1); printLine toolA; toolA.intFlutes(-1)|", ["Failed"], ["Or"]],
@@ -246,7 +258,7 @@ from core.source import LangError
 out = []
 for source in json.load(sys.stdin):
     try:
-        for target in ("csharp",) if source.startswith("target") else ("csharp", "python"): compile_source(source, target, pathlib.Path("."))
+        for target in ("csharp",) if source.startswith("target") else ("python",) if "database " in source else ("csharp", "python"): compile_source(source, target, pathlib.Path("."))
         out.append("")
     except LangError as e: out.append(str(e))
 from core.names import ACTIONS

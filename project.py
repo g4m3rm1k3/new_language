@@ -9,6 +9,7 @@ import pathlib
 import re
 
 import python_target
+from compiler import sql_files
 from core.parser import Parser
 from core.source import LangError, tokenize
 from python_module import HELPERS, snake, write_module
@@ -42,8 +43,8 @@ def sources(folder: pathlib.Path) -> list[pathlib.Path]:
             and path.suffix != ".pyc" and path.name not in (".git", RECORD)]
 
 
-def translated(path: pathlib.Path, dot: str) -> str:
-    """The Python of one .nl file. An error says which file it is in."""
+def translated(path: pathlib.Path, dot: str) -> tuple[str, dict[str, str]]:
+    """The Python of one .nl file, and the .sql files that go with it. An error says which file it is in."""
     @functools.cache
     def load(source: str) -> Parser:
         other = path.with_name(source + ".nl")
@@ -56,7 +57,7 @@ def translated(path: pathlib.Path, dot: str) -> str:
         program = parser.program()
         if program or parser.globals:
             raise LangError("a .nl file in a project holds definitions, which your Python uses; it cannot run by itself yet")
-        return write_module(parser, path.name, dot, load)
+        return write_module(parser, path.name, dot, load), sql_files(parser, path.name, imported=False)
     except LangError as error:
         raise LangError(f"{path.name}: {error}", code=error.code, token=error.token, file=error.file or path) from None
 
@@ -70,7 +71,12 @@ def contents(folder: pathlib.Path) -> dict[str, bytes]:
         at = path.relative_to(folder)
         content = path.read_bytes()
         if path.suffix == ".nl":
-            code = translated(path, "." if at.parent.name else "")      # a folder in the project is a Python package
+            code, queries = translated(path, "." if at.parent.name else "")      # a folder in the project is a Python package
+            for name, sql in queries.items():
+                beside = at.with_name(name)
+                if beside.as_posix() in files or (folder / beside).exists():
+                    raise LangError(f"the database in {path.name} would become {beside.as_posix()}, which is already there", file=path)
+                files[beside.as_posix()] = sql.encode("utf-8")
             at, content = at.with_name(snake(path.stem) + ".py"), code.encode("utf-8")
             used = re.search(rf"(?m)^from \.?{HELPERS} import (.*)", code)
             if used:

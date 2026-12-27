@@ -306,7 +306,7 @@ def always_sets(statements: Block, key: str) -> bool:
     for s in one_by_one(statements):
         while s[0] == "bind":
             s = s[3]
-        if s[0] in ("return", "fail") or s[0] == "pyset" and s[1] == key or s[0] == "change" and s[1].key == key and not s[1].field:
+        if s[0] in ("return", "fail", "sql") or s[0] == "together" and always_sets(s[2], key) or s[0] == "pyset" and s[1] == key or s[0] == "change" and s[1].key == key and not s[1].field:
             return True
         if s[0] == "map" and s[4] and s[4][0] == "ref" and s[4][1].key == key and not s[4][1].field:
             return True
@@ -341,6 +341,8 @@ def read_before_set(statements: Block, key: str) -> int | None:
             _, branches, otherwise = s
             tests: Block = [("test", ref, args) for ref, args, _ in branches]
             pieces = [tests, *(body for _, _, body in branches), otherwise or []]
+        elif s[0] == "together":
+            pieces = [[("test", s[1])], s[2]]
         elif s[0] == "failed":
             pieces = [[s[1]], s[3]]
         for piece in pieces:
@@ -422,7 +424,7 @@ def check_failures(functions: Functions, code: object) -> None:
             return node.action in ("FromJson", "Before", "After") or node.action == "At" and is_map(node.type) or node.action in functions and function_fails(node.action)
         if not isinstance(node, (list, tuple)):
             return False
-        if node[:1] in (("fail",), ("ext",), ("net",), ("netset",)):
+        if node[:1] in (("fail",), ("sql",), ("together",), ("ext",), ("net",), ("netset",)):
             return True
         if node[:1] == ("failed",):
             return fails(node[3])
@@ -472,6 +474,8 @@ def audit(functions: Functions, program: Block, published: Iterable[str] = ()) -
         result = params[-1]
         pieces = is_group(result.type) or isinstance(result.fields, Fields)
         # A list or model may be built up piece by piece, and an empty list is a real answer.
+        if body and body[0][0] == "sql":
+            continue
         if not (any(ref.key == result.key for ref in refs_in(body)) if pieces
                 else always_sets(body, result.key)):
             message = "not every path returns a value" if result.key == "_returnValue" else \

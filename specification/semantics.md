@@ -481,6 +481,25 @@ in one type. These rules hold:
 - Not there: types in `< >`, events, `ref` and `out` inputs, operators on objects, lists of objects,
   packages from NuGet, and .NET names in WinUI windows.
 
+`database book { }` holds SQLite SQL and needs `target python;` alone. Its text up to the first function makes the
+tables, and runs each time the file is opened. Each function holds one statement. These rules hold:
+
+- `bookMain("file.db")` names the file; the first use opens it. Variables with the same file share one connection.
+  Foreign keys are checked. A function that is not in the database may take one as its first input.
+- `:name` is an input or, with a dot, a field of an input. Every input is used. A list or map of plain values goes in as JSON, a bool as
+  1 or 0 and an enum as its member. Inputs have no requirements or defaults here.
+- Rows fill the last name: a model by the [JSON](#json) rules, one plain value, or a list of either. Not a list
+  needs exactly one row. A statement without rows answers with how many rows it changed, as an int.
+- The checker makes the tables twice in an empty database and tries every statement on them. Column types are
+  only checked when a row is read.
+- `bookMainTogether { }` is one transaction. It is kept when the block ends or returns, and undone when a failure leaves
+  it. One inside another can be undone by itself. Other threads wait for it.
+- Any use of a database can fail, so `Failed` and `Or` are allowed, also after the block of `Together`.
+- `close`, `together` and `copy` cannot be names of its functions. The Python class has the first two.
+
+The generated Python reads the SQL from `book.sql` beside it, which the compiler writes. It refuses to replace a
+file with that name that it did not write.
+
 `listXAt(place)` copies the item at a place, from 0. `end` is the last item. Any other place
 stops the program, as an overflow does.
 

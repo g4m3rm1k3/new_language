@@ -11,6 +11,7 @@ from core.names import ACTIONS, AFTER_CALL, BUILTIN_TYPES, name_pattern, Ref
 from core.nodes import broken_rule, Check, COMPARISONS, Example, refs_in
 from core.source import LangError, tokenize
 from core.statements import number, PRINTS, StatementParser, WORDS
+from core.sql import bare, check_query, check_tables, first_line, SqlFile
 from core.values import element, EnumDef, EnumValue, Fields, holds, Interface, is_group, is_list, NUMBERS, own, widened
 from core.types import Block, Value, Node
 
@@ -53,6 +54,8 @@ class Parser(StatementParser):
                 self.example()
             elif self.peek() == "model":
                 self.model()
+            elif self.peek() == "database" and self.peek(2) == "{":
+                self.database()
             elif self.peek() in ("enum", "interface"):
                 self.named_type()
             else:
@@ -321,6 +324,23 @@ class Parser(StatementParser):
                                     "with matching parameter types and requirements", code="NL104", token=line)
             api.implementations.add(name)
 
+    def database(self) -> None:
+        """database book { CREATE TABLE ...; function pagesOf(stringTitle, listPageAll) { SELECT ... } }"""
+        name, line = self.type_header()
+        self.expect("{")
+        _, tables, at = self.next()
+        fields = Fields()
+        fields["stringFile"], fields.types["stringFile"], fields.needs = ("", False), "string", "it needs a file"
+        fields.sql, fields.models = check_tables(tables, at), self.models
+        self.models[name] = fields
+        while self.peek() == "function":
+            self.function(owner=name, book=fields.sql)
+            _, more, at = self.next()
+            if bare(more):
+                raise LangError(f"line {first_line(more, at)}: put the tables above the first function", token=first_line(more, at))
+        self.expect("}")
+        fields.sql.test.close()
+
     def name_self(self, owner: str) -> None:
         """Give every self in a method its type, so it splits like any other name."""
         depth, i = 1, self.i
@@ -428,14 +448,14 @@ class Parser(StatementParser):
                 raise LangError(f"line {param.line}: only int, double, bool and string inputs have defaults")
             param.argument_default = self.parameter_value([], param.type)
 
-    def function(self, owner: str | None = None, signature: bool = False) -> None:
+    def function(self, owner: str | None = None, signature: bool = False, book: SqlFile | None = None) -> None:
         """function keepOver(receiver, inputs..., result) { ... }"""
         line = self.next()[2]
         _, name, _ = self.next()
         word = name[:1].upper() + name[1:]
         params = []
         if owner:           # a method always sees its own model as self
-            if word in ACTIONS or f"{owner}.{word}" in self.functions:
+            if word in ACTIONS and not book or f"{owner}.{word}" in self.functions:
                 raise LangError(f"line {line}: '{name}' is already used in {owner}")
             word = f"{owner}.{word}"
             params.append(Ref(f"{owner}Self", line, self.actions, self.models))
@@ -474,6 +494,13 @@ class Parser(StatementParser):
             self.functions[word] = (params, None)
             return
         self.expect("{")
+        if book:
+            if name in ("close", "together", "copy") or any(p.checks or p.argument_default is not None for p in params):
+                raise LangError(f"line {line}: {'every database has its own ' + name if name in ('close', 'together', 'copy') else 'check the values before they go to the database'}", token=line)
+            _, sql, at = self.next()
+            self.functions[word] = (params, [check_query(book, name, params, sql, at, self.models, self.actions)])
+            self.expect("}")
+            return
         body = []
         self.start_owner(name, {p.key for p in params})
         self.receiver, self.self_type = params[0], owner

@@ -20,6 +20,70 @@
       "match": "'[^'\\n]*'"
     },
     {
+      "begin": "\\b(database)\\s+([a-z]+)\\s*(\\{)",
+      "beginCaptures": {
+        "1": {
+          "name": "keyword.control.nl"
+        },
+        "2": {
+          "name": "storage.type.user.nl"
+        },
+        "3": {
+          "name": "punctuation.nl"
+        }
+      },
+      "end": "\\}",
+      "endCaptures": {
+        "0": {
+          "name": "punctuation.nl"
+        }
+      },
+      "patterns": [
+        {
+          "name": "comment.line.double-slash.nl",
+          "match": "//.*$"
+        },
+        {
+          "begin": "\\b(function)\\s+(\\w+)",
+          "beginCaptures": {
+            "1": {
+              "name": "keyword.control.nl"
+            },
+            "2": {
+              "name": "entity.name.function.nl"
+            }
+          },
+          "end": "\\}",
+          "patterns": [
+            {
+              "begin": "\\{",
+              "end": "(?=\\})",
+              "contentName": "meta.embedded.sql.nl",
+              "patterns": [
+                {
+                  "name": "comment.line.double-slash.nl",
+                  "match": "//.*$"
+                },
+                {
+                  "name": "variable.parameter.nl",
+                  "match": "(?<!:):[A-Za-z_][\\w.?]*"
+                },
+                {
+                  "include": "source.sql"
+                }
+              ]
+            },
+            {
+              "include": "$self"
+            }
+          ]
+        },
+        {
+          "include": "source.sql"
+        }
+      ]
+    },
+    {
       "begin": "\\b(enum)\\s+([a-z]+)\\s*(?=\\{)",
       "beginCaptures": {
         "1": {

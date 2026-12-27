@@ -72,16 +72,35 @@ const ACTIONS = {
 
 /** Blank out comments and strings, keeping every offset. */
 const mask = source =>
-  source.replace(/\/\/[^\n]*|\/\*[^]*?(?:\*\/|$)|"[^"\n]*"|'[^'\n]*'/g, found => found.replace(/[^\n]/g, " "));
+  withoutSql(source).text.replace(/\/\/[^\n]*|\/\*[^]*?(?:\*\/|$)|"[^"\n]*"|'[^'\n]*'/g, found => found.replace(/[^\n]/g, " "));
 
-/** Whether an offset is inside a comment or a string. */
+/** Whether an offset is inside a comment, a string or SQL. */
 function insideText(source, offset) {
+  if (withoutSql(source).blocks.some(([a, b]) => a <= offset && offset <= b)) return true;
   for (const m of source.matchAll(/\/\/[^\n]*|\/\*[^]*?(?:\*\/|$)|"[^"\n]*(?:"|$|(?=\n))|'[^'\n]*(?:'|$|(?=\n))/g)) {
     const end = m.index + m[0].length;
     const closed = `"'`.includes(m[0][0]) ? m[0].length > 1 && m[0].endsWith(m[0][0]) : m[0].startsWith("/*") && m[0].endsWith("*/");
     if (m.index < offset && (offset < end || offset === end && !closed)) return true;
   }
   return false;
+}
+
+/** The source with the SQL of every database blank, and where that SQL is. */
+function withoutSql(source) {
+  const note = "'(?:[^']|'')*'|\"[^\"]*\"|--[^\\n]*|//[^\\n]*|/\\*[^]*?\\*/", blocks = [];
+  const tables = new RegExp(`(?:${note}|(?!\\bfunction\\s+\\w+\\s*\\()[^}])*`, "y"), query = new RegExp(`(?:${note}|[^}])*`, "y");
+  const take = (how, from) => { how.lastIndex = from; const end = from + how.exec(source)[0].length; blocks.push([from, end]); return end; };
+  for (const m of source.matchAll(/^[ \t]*database\s+[a-z]+\s*\{/gm)) {
+    let at = take(tables, m.index + m[0].length);
+    while (source.startsWith("function", at)) {
+      const open = source.indexOf("{", at);
+      if (open < 0) break;
+      at = take(tables, take(query, open + 1) + 1);
+    }
+  }
+  let text = source;
+  for (const [a, b] of blocks) text = text.slice(0, a) + source.slice(a, b).replace(/[^\n]/g, " ") + text.slice(b);
+  return { text, blocks };
 }
 
 /** The bracket that closes the one at `open`, or the end of the text. */
@@ -168,10 +187,10 @@ function definitions(source, read, loading = []) {
         || Object.entries(methods).some(([name, f]) => f.fails && inside.includes(`.${name}(`)));
   };
 
-  const heads = [...code.matchAll(/\b(enum|model|interface)\s+([a-z]+)\b[^{;]*\{/g)];
+  const heads = [...code.matchAll(/\b(enum|model|interface|database)\s+([a-z]+)\b[^{;]*\{/g)];
   for (const m of heads) if (m[1] !== "enum") {
     const open = m.index + m[0].length - 1;
-    found.models[m[2]] = { fields: [], methods: {}, rules: m[1] === "model"
+    found.models[m[2]] = { fields: [], methods: {}, sql: m[1] === "database", rules: m[1] === "model"
       ? [...code.slice(open, closing(code, open)).matchAll(/[;{]\s*([a-z][\w?]*)\s*(?:=[^:;(]*)?:/g)].map(f => f[1]) : [] };
   }
   for (const m of heads) if (m[1] === "enum") found.enums[m[2]] = [];
@@ -193,7 +212,7 @@ function definitions(source, read, loading = []) {
       const { params } = readFunction(f, open + 1);
       const result = params.at(-1)?.type ?? "int";
       model.methods[f[1]] = { inputs: params.slice(0, -1), type: result, out: params.at(-1)?.name,
-        fails: canFail(body, f.index + f[0].length - 1, model.methods) };
+        fails: model.sql || canFail(body, f.index + f[0].length - 1, model.methods) };
       const block = body.indexOf("{", f.index), stop = body.indexOf(";", f.index);
       const last = block >= 0 && (stop < 0 || block < stop) ? closing(body, block) : stop < 0 ? body.length : stop;
       flat = flat.slice(0, f.index) + " ".repeat(Math.max(0, last + 1 - f.index)) + flat.slice(last + 1);
@@ -524,6 +543,10 @@ function suggest(source, offset, read = () => "", auto = "") {
       offer(prefix + v.name, (prefix + v.name).replace(/\$/g, "\\$"), say(v), rank + (exact ? 0 : 100 + close * 100) + i / 100, { kind: "variable" }));
     for (const { v, partial } of hits)
       if (partial !== null && (typed || prefix)) act(prefix + v.name, v, partial, rank + 10);
+    for (const { v, partial } of hits)
+      if (at.statement && !prefix && defs.models[v.type]?.sql && (partial !== null ? "together".startsWith(partial.toLowerCase()) : matching.length === 1 && typed && hits.find(h => h.v === v).close < 3))
+        offer(`${v.name}Together { }`, `${v.name}Together {\n\t$0\n}`, "all of the changes, or none", rank + 20, { kind: "word",
+          doc: "Keep every change in the block, or none when something fails.", example: "shopMainTogether { shopMain.add(\"Drill\", intDone); }" });
     if (matching.length === 1 && typed && matching[0].partial === null) act(prefix + matching[0].v.name, matching[0].v, "", rank + 500);
   };
 

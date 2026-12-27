@@ -440,6 +440,8 @@ class StatementParser:
             node = self.expr()
             self.expect(";")
             return node
+        if word.endswith("Together") and self.peek(1) == "{":
+            return self.together(word, line)
         if word == "loop" and self.peek(1) == "(":
             return self.count()
         self.next()
@@ -511,6 +513,18 @@ class StatementParser:
         if ref.action and block is None:
             return self.finish_call(("answer", ref, args, None))
         return ("stmt", ref, args, value, limit, block)
+
+    def together(self, word: str, line: int) -> Node:
+        """bookMainTogether { }: all of its changes are kept, or none when something fails."""
+        self.next()
+        ref = self.ref(word[:-8].rstrip("."), line)
+        if ref.action or not isinstance(ref.fields, Fields) or ref.fields.sql is None:
+            raise LangError(f"line {line}: Together is for a database, as in bookMainTogether {{ ... }}", token=line)
+        block = self.braces(line)
+        if not block:
+            raise LangError(f"line {line}: put the changes that belong together in the block", token=line)
+        node = ("together", ref, block, line)
+        return self.call_end(node, line) if self.peek() in AFTER_CALL else node
 
     def linked(self) -> bool:
         """Whether another call follows directly, as in intWalletWithdraw(30)Withdraw(20)
@@ -1342,7 +1356,7 @@ class StatementParser:
             else:
                 raise LangError(f"line {line}: '{owner}' is not an enclosing loop or function")
         if isinstance(ref.fields, (Fields, Interface)) and ref.action in self.actions \
-                and ref.action not in ACTIONS:
+                and ref.action not in ACTIONS and not (isinstance(ref.fields, Fields) and ref.fields.sql):
             raise LangError(f"line {line}: put {ref.action} inside model {ref.type} "
                             "and call it with '.'")
         if ref.action == "Add" and not is_list(ref.type):

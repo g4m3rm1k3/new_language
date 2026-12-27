@@ -190,6 +190,7 @@ The compiler checks signatures and argument types. Value checks run at call time
 | [scopes.nl](scopes.nl) | Lazy totals and lists owned by a loop iteration or a function call |
 | [demo.nl](demo.nl) | Lists, ranges, functions and interactive input |
 | [conditions.nl](conditions.nl) | Conditions |
+| [tests/database.nl](tests/database.nl) | A database: SQL in the program, checked before it runs. Python only |
 | [users.nl](users.nl) | Models, field defaults, copies and methods |
 | [modules.nl](modules.nl) and [lists.nl](lists.nl) | Importing a function under a local name |
 | [window.nl](window.nl) | Python-only Tkinter interface and event handler |

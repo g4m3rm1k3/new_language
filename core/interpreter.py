@@ -11,6 +11,7 @@ from typing import Any
 from core.checks import always_sets, answer_place, bind_arguments, bind_inputs, check_action, check_answer, has_library, made_by, needs_rounding, picked_type
 from core.names import ANSWERS, BLOCK_ACTIONS, ITEM_TESTS, ONLY_ON, Ref, TEXT_ACTIONS
 from core.nodes import BY_ZERO, Calculation, COMPARISONS, FAIL_TEXT, broken_rule, FunctionReturn, Joined, located, LOW_FIRST, NUMBER_IN_TEXT
+from core import sql
 from core.reading import read_json
 from core.source import ContractError, LangError
 from core.values import is_map, Map, no_item, no_key, no_text, text_lines, text_lower, text_split, text_upper, round_to, checked, display, element, EnumDef, EnumValue, Fields, holds, Interface, is_list, KINDS, NUMBERS, own, Record, widened
@@ -41,6 +42,8 @@ class Interpreter:
         # globals and top-level py variables, which handlers can see; then the program
         self.scopes = [{r.key: r.base_default() for r in global_refs}, {}]
         self.global_keys = set(self.scopes[0])
+        self.self_ref: Any = None           # in a database's function, the database and the answer
+        self.result_ref: Any = None
 
     def find(self, key: str) -> dict[str, Value] | None:
         for scope in reversed(self.scopes):
@@ -230,6 +233,10 @@ class Interpreter:
             raise ContractError(f"line {s[2]}: {why}", token=s[2])
         elif s[0] == "failed":
             self.failed(s, this)
+        elif s[0] == "sql":
+            self.query(s)
+        elif s[0] == "together":
+            self.together(s, this)
         elif s[0] == "lazy":
             self.scopes[-1][s[1].key] = None
         elif s[0] == "setthis":
@@ -279,6 +286,28 @@ class Interpreter:
             scope[name] = value
         else:
             raise LangError("this line does nothing")
+
+    def query(self, s: Node) -> None:
+        """The SQL of a database's function. The answer leaves the function."""
+        _, name, gives, keys, nodes, _ = s
+        own, result = self.get(self.self_ref), self.result_ref
+        fields = self.self_ref.fields
+        values = {key: self.get(node[1], allow_null=True) for key, node in zip(keys, nodes)}
+        if not gives:
+            raise FunctionReturn(sql.sql_change(fields.sql, own["stringFile"], name, values))
+        rows = sql.sql_rows(fields.sql, own["stringFile"], name, values, sql.special(result.type, fields.models))
+        raise FunctionReturn(sql.read_rows(rows, result.type, fields.models))
+
+    def together(self, s: Node, this: Any) -> None:
+        _, ref, block, _ = s
+        answer = None
+        with sql.sql_together(ref.fields.sql, self.get(ref)["stringFile"]):
+            try:
+                self.scoped(block, this)
+            except FunctionReturn as returned:      # it leaves the block, but nothing went wrong
+                answer = returned
+        if answer:
+            raise answer
 
     def failed(self, s: Node, this: Any) -> None:
         """A call, and what to do when it fails."""
@@ -522,6 +551,7 @@ class Interpreter:
                 value = p.argument_default
             inner.put(p, value)
         inner.put(result, result.default())
+        inner.self_ref, inner.result_ref = inputs[0], result
         original: dict[str, Any] = {}
 
         def validate(p: Ref) -> None:

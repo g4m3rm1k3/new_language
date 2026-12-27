@@ -134,6 +134,11 @@ def json_models(kind: str, models: dict[str, Any], line: int) -> list[str]:
 
 def read_json(text: str, kind: str, models: dict[str, Any]) -> Any:
     """The value a text holds, for the interpreter."""
+    return reader(kind, models)(json_value(text), "")
+
+
+def reader(kind: str, models: dict[str, Any]) -> Any:
+    """What reads a value of this type, given the value and where it stands."""
     def reader(kind: str) -> Any:
         definition = models.get(kind)
         if is_list(kind):
@@ -159,4 +164,5 @@ def read_json(text: str, kind: str, models: dict[str, Any]) -> Any:
                     raise json_rule(found[label(key)][1], broken)
         return made
 
-    return reader(kind)(json_value(text), "")
+    return reader(kind)
+

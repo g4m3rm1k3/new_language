@@ -4750,6 +4750,237 @@ printLine pyData;
 error: line 3: pyData has no value when this fails; give it one above this line or in the Failed block
 ```
 
+### A database
+
+A `database` holds SQL, the language databases already use. Its tables come first. Each function
+under them is one question or change: the name line is NameLang, and between the `{ }` is SQL.
+
+```nl python
+target python;
+model tool { intId; stringName; double?Size; }
+
+database shop {
+    CREATE TABLE IF NOT EXISTS tools (id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE, size REAL);
+
+    function add(stringName, doubleSize, intId) {
+        INSERT INTO tools (name, size) VALUES (:stringName, :doubleSize) RETURNING id;
+    }
+
+    function biggerThan(doubleSize, listToolAll) {
+        SELECT id, name, size FROM tools WHERE size > :doubleSize ORDER BY size;
+    }
+}
+
+shopMain(":memory:");
+shopMain.add("End mill", 10, intMill);
+shopMain.add("Drill", 8.5, intDrill);
+shopMain.biggerThan(5, listToolAll);
+listToolAllEach(printLine);
+```
+
+```text
+Tool(Id=2, Name=Drill, Size=8.5)
+Tool(Id=1, Name=End mill, Size=10)
+```
+
+`shopMain("shop.db")` keeps everything in that file, and makes it when it isn't there yet. `":memory:"`
+keeps it only while the program runs, which is handy for trying things.
+
+`:stringName` is the input with that name. A value only ever goes in this way, so text somebody
+typed is never read as SQL:
+
+```nl python
+target python;
+database shop {
+    CREATE TABLE IF NOT EXISTS tools (name TEXT);
+    function add(stringName, intChanged) { INSERT INTO tools VALUES (:stringName); }
+    function count(stringName, intCount) { SELECT COUNT(*) FROM tools WHERE name = :stringName; }
+}
+shopMain(":memory:");
+shopMain.add("Drill", intChanged);
+printLine shopMain.count("Drill");
+printLine shopMain.count("x' OR 1=1 --");
+```
+
+```text
+1
+0
+```
+
+**What comes back** depends on the last name:
+
+| The last name | What you get |
+| --- | --- |
+| `listToolAll` | a `tool` for each row. Columns go to the fields with their name, as with [JSON](#a-model-from-json) |
+| `toolOut` | the one row. It fails when there is no row, or more than one |
+| `intCount`, `stringName` | the one value |
+| `listStringNames` | one value for each row |
+| an `int`, when the SQL gives no rows | how many rows it changed |
+
+```nl python
+target python;
+enum kind { Mill, Drill }
+model tool { stringName; kindOf; boolSharp; listDoubleFeeds; }
+database shop {
+    CREATE TABLE IF NOT EXISTS tools (name TEXT, of TEXT, sharp INTEGER, feeds TEXT);
+    function add(toolNew, intChanged) {
+        INSERT INTO tools VALUES (:toolNew.stringName, :toolNew.kindOf, :toolNew.boolSharp, :toolNew.listDoubleFeeds);
+    }
+    function named(stringName, toolOut) { SELECT * FROM tools WHERE name = :stringName; }
+    function names(listStringNames) { SELECT name FROM tools ORDER BY name; }
+    function dull(intChanged) { UPDATE tools SET sharp = 0; }
+}
+shopMain(":memory:");
+listDoubleFeeds(100, 250.5);
+toolNew("Rough", kind.Mill, true, listDoubleFeeds);
+shopMain.add(toolNew, intChanged);
+toolNew.stringName = "Finish";
+shopMain.add(toolNew, intChanged);
+printLine shopMain.named("Rough");
+printLine shopMain.names();
+printLine shopMain.dull();
+shopMain.named("Gone", toolNew)Failed(stringWhy) { printLine stringWhy; }
+```
+
+```text
+Tool(Name=Rough, Of=Mill, Sharp=true, Feeds=[100, 250.5])
+[Finish, Rough]
+2
+there is no such row
+```
+
+A model goes in field by field, as in `:toolNew.stringName`. SQL has no true, choices or lists of
+its own, so they are kept as 1, as text and as JSON, and come back as they were.
+
+`Together` keeps all of the changes in its block, or none when something fails:
+
+```nl python
+target python;
+database bank {
+    CREATE TABLE IF NOT EXISTS wallets (owner TEXT PRIMARY KEY, amount INTEGER NOT NULL CHECK (amount >= 0));
+    function open(stringOwner, intAmount, intChanged) { INSERT INTO wallets VALUES (:stringOwner, :intAmount); }
+    function change(stringOwner, intBy, intChanged) { UPDATE wallets SET amount = amount + :intBy WHERE owner = :stringOwner; }
+    function amount(stringOwner, intAmount) { SELECT amount FROM wallets WHERE owner = :stringOwner; }
+}
+function pay(bankMain, stringFrom, stringTo, intAmount, intChanged) {
+    bankMainTogether {
+        bankMain.change(stringTo, intAmount, intChanged);
+        bankMain.change(stringFrom, -intAmount, intChanged);
+    }
+}
+bankMain(":memory:");
+bankMain.open("Ann", 100, intDone);
+bankMain.open("Bob", 0, intDone);
+bankMainPay("Ann", "Bob", 30, intDone);
+bankMainPay("Ann", "Bob", 500, intDone)Failed(stringWhy) { printLine stringWhy; }
+printLine bankMain.amount("Ann");
+printLine bankMain.amount("Bob");
+```
+
+```text
+CHECK constraint failed: amount >= 0
+70
+30
+```
+
+The block can have its own `Failed`:
+
+```nl python
+target python;
+database notes {
+    CREATE TABLE IF NOT EXISTS notes (text TEXT UNIQUE);
+    function add(stringText, intChanged) { INSERT INTO notes VALUES (:stringText); }
+    function count(intCount) { SELECT COUNT(*) FROM notes; }
+}
+notesMain(":memory:");
+notesMainTogether {
+    notesMain.add("one", intDone);
+    notesMain.add("one", intDone);
+} Failed(stringWhy) { printLine stringWhy; }
+printLine notesMain.count();
+```
+
+```text
+UNIQUE constraint failed: notes.text
+0
+```
+
+**The SQL is tried on your tables before the program runs**, so a mistake shows while you write it:
+
+```nl python
+target python;
+model tool { intId; stringName; }
+database shop {
+    CREATE TABLE IF NOT EXISTS tools (id INTEGER, name TEXT);
+    function all(listToolAll) { SELECT id, nme FROM tools; }
+}
+```
+
+```text
+error: line 5: no such column: nme
+```
+
+```nl python
+target python;
+model tool { intId; stringName; }
+database shop {
+    CREATE TABLE IF NOT EXISTS tools (id INTEGER, name TEXT);
+    function all(listToolAll) { SELECT id FROM tools; }
+}
+```
+
+```text
+error: line 5: all has no name column, and every tool needs one
+```
+
+```nl python
+target python;
+database shop {
+    CREATE TABLE IF NOT EXISTS tools (id INTEGER, name TEXT);
+    function named(stringName, intId) { SELECT id FROM tools WHERE name = :stringNam; }
+}
+```
+
+```text
+error: line 4: :stringNam is not an input of named; it has :stringName
+```
+
+```nl python
+target python;
+database shop {
+    CREATE TABLE IF NOT EXISTS tools (id INTEGER, name TEXT);
+    function drop(stringName, stringOut) { DELETE FROM tools WHERE name = :stringName; }
+}
+```
+
+```text
+error: line 4: drop gives no rows, only how many it changed, so end it with an int instead of stringOut
+```
+
+```nl python
+target python;
+database shop { CREATE TABLE tools (id INTEGER, name TEXT); }
+```
+
+```text
+error: line 2: table tools already exists; write IF NOT EXISTS, because this runs every time the file is opened
+```
+
+When you build, the SQL goes in a file of its own, `shop.sql`, next to the Python, which reads it from
+there. You can open that file in any database program. Change the `.nl` file, not that one: every build writes it again.
+
+Your own Python uses a database like this, with `with shop.together():` for changes that belong together:
+
+```python
+from tools import Shop
+shop = Shop("shop.db")
+print(shop.bigger_than(5))
+shop.close()
+```
+
+Not there yet: databases in C#, databases other than SQLite, using a `.sql` file you already have, and
+changing the tables of a database that is already in use.
+
 ### Your own Python
 
 A Python file beside your program is used by its name, like a library. In `examples`,
@@ -4802,6 +5033,7 @@ has become `pricing.py`, with the names Python people use:
 | `function withDiscount(intPrice, intOut)` | `def with_discount(intPrice: int) -> int` |
 | `model orderline { int?OldPrice; }` | `class Orderline`, with `old_price` |
 | `enum status { Open }` | `Status.OPEN`, which also works as the text `"Open"` |
+| `database shop { }` | `class Shop`, and its SQL in `shop.sql` |
 | `fail "No price";` | a `Failure`, which is a `ValueError` |
 
 So your Python uses it like any other file: `from pricing import with_discount`. This way an

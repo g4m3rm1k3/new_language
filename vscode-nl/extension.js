@@ -4,13 +4,10 @@
 // intPartsEstimate(...), which are only known from their definitions.
 const fs = require("fs");
 const path = require("path");
-const { suggest, definitions } = require("./completion");
+const { suggest, definitions, mask } = require("./completion");
 const problems = require("./problems");
 const where = require("./where");
 
-// Blank out comments and strings, keeping every offset.
-const mask = text =>
-  text.replace(/\/\/[^\n]*|\/\*[^]*?(?:\*\/|$)|"[^"\n]*"|'[^'\n]*'/g, found => found.replace(/[^\n]/g, " "));
 const capital = name => name[0].toUpperCase() + name.slice(1);
 
 /** Action names of the free functions a file defines or imports. */

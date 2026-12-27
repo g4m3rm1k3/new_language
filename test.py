@@ -1008,6 +1008,59 @@ json.loads("x")Failed() { printLine "no"; }""", "[1]\n3\n4\n5\nno\n")
                           "function readPet(stringRaw, petOut) { stringRawFromJson(petOut); }", "csharp", d, library=True)
     check("JSON in a library", "JsonReader.Pet(" in code and "Rt.JsonEnum<Size>" in code and "class Failure" in code, code)
 
+    # A database: the same answers from the interpreter and from Python with its .sql file.
+    from compiler import main as compile_file
+    program = (here/"tests/database.nl").read_text(encoding="utf-8")
+    (d/"stock.nl").write_text(program, encoding="utf-8")
+    want = (here/"tests/database.txt").read_text(encoding="utf-8")
+    x = sh([sys.executable, str(here/"namelang.py"), str(d/"stock.nl")])
+    compile_file(d/"stock.nl")
+    y = sh([sys.executable, str(d/"stock_out.py")])
+    check("a database", x.stdout == want == y.stdout, (x, y))
+    code = (d/"stock_out.py").read_text(encoding="utf-8")
+    check("SQL goes in its own file", "INSERT" not in code and "-- function count(intCount)\nSELECT COUNT(*) FROM tools;" in (d/"shop.sql").read_text(encoding="utf-8"), code)
+    compile_file(d/"stock.nl")          # its own file may be written again
+    (d/"shop.sql").write_text("mine")
+    try:
+        compile_file(d/"stock.nl")
+        check("someone else's .sql file is kept", False)
+    except LangError as e:
+        check("someone else's .sql file is kept", "is already there" in str(e) and (d/"shop.sql").read_text() == "mine", e)
+    tables = "// it's the tables\nCREATE TABLE IF NOT EXISTS tools (id INTEGER, name TEXT);\n"
+    def question(sql, after="", head="f(stringName, listToolAll)", tables=tables):
+        return f"model tool {{ intId; stringName; }}\ndatabase shop {{\n{tables}function {head} {{\n{sql}\n}}\n}}\n{after}"
+    good = "SELECT id, name FROM tools WHERE name = :stringName;"
+    compile_source(question(good), "python", d)
+    for label, source, why in [
+        ("a wrong column", question("SELECT id, nme FROM tools WHERE name = :stringName;"), "line 6: no such column: nme"),
+        ("a missing column", question("SELECT id FROM tools WHERE name = :stringName;"), "has no name column"),
+        ("a column too many", question("SELECT id, name, 1 AS extra FROM tools WHERE name = :stringName;"), 'no "extra" in tool'),
+        ("an unknown input", question("SELECT id, name\nFROM tools WHERE name = :stringNam;"), "line 7: :stringNam is not an input"),
+        ("an input that is not used", question("SELECT id, name FROM tools;"), "does not use stringName"),
+        ("a list from a change", question("DELETE FROM tools WHERE name = :stringName;"), "end it with an int"),
+        ("two columns for one value", question(good, head="f(stringName, listIntAll)"), "this gives 2: id, name"),
+        ("two statements", question(good + " SELECT 2;"), "one statement"),
+        ("no SQL", question("// nothing"), "has no SQL"),
+        ("a whole model as input", question("SELECT id, name FROM tools WHERE name = :toolOne;", head="f(toolOne, listToolAll)"), "say which field"),
+        ("an unknown field", question("SELECT id, name FROM tools WHERE name = :toolOne.stringNme;", head="f(toolOne, listToolAll)"), "no field"),
+        ("a table made twice", question(good, tables="CREATE TABLE tools (id INTEGER, name TEXT);\n"), "write IF NOT EXISTS"),
+        ("a table without ;", question(good, tables="CREATE TABLE IF NOT EXISTS\ntools (id INTEGER, name TEXT)\n"), "line 3: end this SQL with ;"),
+        ("tables that are not SQL", question(good, tables="CREATE TABL x (id INTEGER);"), "syntax error"),
+        ("a database without a file", question(good, "shopA; printLine shopA;"), "it needs a file"),
+        ("a function called close", question(good, head="close(stringName, listToolAll)"), "its own close"),
+        ("a default in a database", question(good, head='f(stringName ?? "x", listToolAll)'), "check the values before"),
+        ("Together on a number", question(good, "intA = 1; intATogether { printLine 1; }"), "for a database"),
+        ("Together with nothing in it", question(good, 'shopA("x"); shopATogether { }'), "in the block"),
+        ("tables after a function", question(good).replace("}\n}\n", "}\nCREATE TABLE IF NOT EXISTS x (a);\n}\n"), "above the first function"),
+        ("a database that is not closed", question(good).rstrip("\n}"), "expected '}'"),
+    ]:
+        try:
+            compile_source(source, "python", d)
+            check("rejects " + label, False)
+        except LangError as e:
+            check("rejects " + label, why in str(e), e)
+    rejects("a database in C#", question(good), "csharp")
+
     # A folder with a project.nl becomes a Python project.
     import project
     shop = d/"shop"
@@ -1022,6 +1075,14 @@ function rename(orderOne, orderOut) { orderOne.stringText = "new"; orderOut = or
 function text(intA, intB) { intB = intA; }
 model tool { intFluteCount : > 0 ? fail "No flutes"; int?Life = 9 : > 5; function dull(toolOut) { toolOut = self; toolOut.intFluteCount(-1); } }
 function readTool(stringRaw, toolOut) { stringRawFromJson(toolOut); }""")
+    (shop/"core/stock.nl").write_text("""model page { stringName; listStringTags; }
+database shelf {
+    CREATE TABLE IF NOT EXISTS pages (name TEXT, tags TEXT);
+    function add(pageNew, intChanged) { INSERT INTO pages VALUES (:pageNew.stringName, :pageNew.listStringTags); }
+    function all(listPageAll) { SELECT * FROM pages; }
+    function rename(stringName, intChanged) { UPDATE pages SET name = :stringName; }
+}
+function renameAll(shelfMain, stringName, intChanged) { shelfMainTogether { shelfMain.rename(stringName, intChanged); } }""")
     (shop/"app.py").write_text("""from core.price_list import Order, Status, Tool, add_one, read_tool, rename, text_, with_discount
 mine, order = [5], Order(text="a")
 print(with_discount(30), with_discount(30, 5), with_discount(intPrice=9, intOff=1), add_one(mine), mine)
@@ -1034,13 +1095,22 @@ for wrong in (Tool, lambda: Tool(0), tool.dull, change, lambda: read_tool('{"flu
     try: wrong(); print("no")
     except ValueError as e: print(e)
 print(tool)
+from core.stock import Page, Shelf, rename_all
+shelf = Shelf("new folder/pages.db")
+print(shelf.add(Page("b", ["x"])), shelf.all(), rename_all(shelf, "z"), shelf.all()[0].name)
+try:
+    with shelf.together():
+        shelf.add(Page("c"))
+        raise KeyError("stop")
+except KeyError: print(len(shelf.all()))
+shelf.close()
 open("used.db", "a").write("x")
 """)
     (shop/"used.db").write_text("empty")
     out, kept = project.build(shop)
     x = subprocess.run([sys.executable, "app.py"], cwd=out, capture_output=True, text=True)
     check("a project runs", x.stdout == "20 25 8 [5, 1] [5]\nnew a M_status.Open a True NotPaid None 3\nNo price\nNo flutes\nNo flutes\nNo flutes\ncontract failed: int?Life > 5\n\"flute_count\": No flutes\n"
-          "Tool(FluteCount=1, Life=9)\n" and not kept, x)
+          "Tool(FluteCount=1, Life=9)\n1 [Page(name='b', tags=['x'])] 1 z\n1\n" and not kept, x)
     (shop/"app.py").rename(shop/"main.py")
     out, kept = project.build(shop)
     check("a project keeps what the app changed", kept == ["used.db"] and (out/"used.db").read_text() == "emptyx"

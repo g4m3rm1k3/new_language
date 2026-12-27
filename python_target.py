@@ -3,7 +3,7 @@
 import inspect
 import re
 from typing import Any
-from core import reading
+from core import reading, sql as database
 from core.helpers import only_used
 from core.nodes import INVERSE
 from core.values import element, EnumDef, EnumValue, Fields, is_group, is_list, is_map, KINDS, label, number_text, Record, round_to as round_to_source
@@ -191,6 +191,15 @@ def indexes(count, bounds):
 HELPERS = HELPERS.replace("ROUND_TO", inspect.getsource(round_to_source).strip())
 HELPERS = HELPERS.replace("NUMBER_TEXT", inspect.getsource(number_text).strip())
 HELPERS += "\n\n".join("\n" + inspect.getsource(helper) for helper in reading.FUNCTIONS)
+HELPERS += '''
+
+
+def sql_text(file):
+    return pathlib.Path(__file__).with_name(file).read_text(encoding="utf-8")
+
+
+''' + "\n\n".join("\n" + inspect.getsource(helper) for helper in database.FUNCTIONS)
+LIBRARIES = ("contextlib", "decimal", "json", "math", "pathlib", "re", "sqlite3", "threading")
 FUNCTIONS = {part[4:part.index("(")]: part.strip() + "\n\n\n" for part in re.split(r"\n+(?=def )", HELPERS)}
 
 depth, pass_line = 1, ["pass"]
@@ -256,6 +265,9 @@ def model(name: str, fields: Fields, api: Any, library: bool, methods: dict[str,
             args = "".join(", " + p.key for p in params[:-1])
             lines.append(f"    def {method}(self{args}):")
             lines.append(f"        return fn_{name}_{method}(self.copy(){args})")
+    if fields.sql:
+        path = f'"{name}.sql", self.{fields.names["stringFile"]}'
+        lines += ["    def together(self):", f"        return sql_together({path})", "    def close(self):", f"        sql_book({path}, close=True)"]
     if fields.rules:
         lines += ["", "    def __setattr__(self, name, value):"]
         for key, rules in fields.rules.items():
@@ -355,6 +367,17 @@ def json_function(kind: str, models: Models) -> str:
         return f"lambda value, at: {json_read(kind, models, 'value, at')}"
     return f"read_{cls(kind)}" if kind in models else f"json_{reading.PLAIN[kind]}"
 def from_json(code: str, kind: str, models: Models) -> str: return json_read(kind, models, f'json_value({code}), ""')
+def sql(book: str, path: str, name: str, values: dict[str, str], gives: bool, kind: str, models: Models) -> str:
+    """The call that runs a query of a database, and reads what it gives."""
+    inside = ", ".join(f'"{key}": {value}' for key, value in values.items())
+    call = f'("{book}.sql", {path}, "{name}", {{{inside}}}'
+    if not gives:
+        return f"sql_change{call})"
+    rows, one = f"sql_rows{call}, {database.special(kind, models)})", element(kind) if is_list(kind) else kind
+    if isinstance(models.get(one), Fields):
+        return f'json_list({json_function(one, models)}, {rows}, "")' if is_list(kind) else f'{json_function(one, models)}(sql_one({rows}), "")'
+    return f"[{json_read(one, models, '*sql_cell(row)')} for row in {rows}]" if is_list(kind) else json_read(one, models, f"*sql_cell(sql_one({rows}))")
+def together(book: str, path: str) -> str: return f'with sql_together("{book}.sql", {path}):'
 def start_value(fields: Fields, key: str) -> str:
     """What a field that may be left out starts with."""
     first, kind = fields[key][0], fields.types[key]
@@ -431,7 +454,7 @@ def with_failure(helpers: str, code: str) -> str:
 def helper_module(names: set[str]) -> str:
     """The Python file with the helpers that the files of a project share."""
     code = with_failure(only_used(FUNCTIONS, "".join(f"{name}(\n" for name in names), CALLED), "raise Failure" if "Failure" in names else "")
-    needed = [f"import {name}\n" for name in ("decimal", "json", "math", "re") if re.search(rf"(?<![\w.]){name}\.", code)]
+    needed = [f"import {name}\n" for name in LIBRARIES if re.search(rf"(?<![\w.]){name}\.", code)]
     return "# Used by the files made from .nl files here. Written again by every build.\n" + "".join(needed) + "\n\n" + code.rstrip() + "\n"
 def wrap(lines: list[str], functions: Functions, types: list[str], libs: dict[str, Any], library: bool = False, shared: str = "") -> str:
     """shared is the module that has the helpers, when they are not written here."""
@@ -452,7 +475,7 @@ def wrap(lines: list[str], functions: Functions, types: list[str], libs: dict[st
         helpers = ""
     else:
         helpers = with_failure(only_used(FUNCTIONS, code, CALLED), code)
-    needed = [f"import {name}" for name in ("decimal", "json", "math", "re") if re.search(rf"(?<![\w.]){name}\.", helpers + code)]
+    needed = [f"import {name}" for name in LIBRARIES if re.search(rf"(?<![\w.]){name}\.", helpers + code)]
     if "@dataclass" in code:
         used = [name for name in ("dataclass", "field") if re.search(rf"(?<![\w.]){name}\b", code)]
         needed.append(f"from dataclasses import {', '.join(used)}")

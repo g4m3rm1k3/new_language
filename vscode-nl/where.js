@@ -26,7 +26,7 @@ function made(file, read, loading = []) {
     if (other?.types[m[2]]) { found.types[as] = other.types[m[2]]; found.methods[as] = other.methods[m[2]]; }
   }
   const note = (at, length, show) => ({ file: file + ".nl", at, length, show, doc: comment(source, source.lastIndexOf("\n", at) + 1) });
-  const types = [...code.matchAll(/\b(enum|model|interface)\s+([a-z]+)\b[^{;]*\{/g)].map(m => {
+  const types = [...code.matchAll(/\b(enum|model|interface|database)\s+([a-z]+)\b[^{;]*\{/g)].map(m => {
     const open = m.index + m[0].length - 1, end = bodyEnd(code, open), name = m[2];
     const lines = source.slice(m.index, end + 1).split("\n");
     const show = lines.length > 12 ? [...lines.slice(0, 12), "    ..."].join("\n") : lines.join("\n");

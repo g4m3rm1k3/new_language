@@ -27,6 +27,7 @@ from core.values import element, EnumDef, Fields, Interface, is_group, is_list, 
 from core.types import Block, Functions, Models, Node
 from core.names import ANSWERS, ITEM_TESTS, ONLY_ON, Ref, TEXT_ACTIONS
 
+SQL_NOTE = "-- Generated from"
 TARGETS = {"csharp": csharp, "python": python_target}
 
 
@@ -68,6 +69,7 @@ class Compiler:
         self.handlers: dict[str, Any] = {}
         self.global_keys = {r.key for r in global_refs}
         self.in_handler = False
+        self.self_type = ""                     # the model whose function is being compiled
         self.library = False                    # other code calls the result
         self.at: int | None = None              # the line being compiled
         self.trace = ""                         # the .nl file, when C# must report its lines
@@ -390,6 +392,23 @@ class Compiler:
             self.emit(self.to.fail(why))
         elif s[0] == "failed":
             self.failed(s, this)
+        elif s[0] == "sql":
+            _, name, gives, keys, nodes, _ = s
+            result, _ = self.return_context
+            values = {key: self.place(node[1]) for key, node in zip(keys, nodes)}
+            own = self.models[self.self_type]
+            kind = element(result.type) if is_list(result.type) else result.type
+            if isinstance(self.models.get(kind), Fields):
+                self.json |= dict.fromkeys(json_models(kind, self.models, s[-1]))
+            self.store(result, self.to.sql(self.self_type, f"{self.find('self')}." + own.names["stringFile"], name, values, gives,
+                                           result.type, self.models), result.type)
+        elif s[0] == "together":
+            _, ref, body, _ = s
+            outside, self.outside = self.outside, None
+            self.open(self.to.together(ref.type, self.read(ref) + "." + ref.fields.names["stringFile"]))
+            self.scoped(body, this)
+            self.close()
+            self.outside = outside
         elif s[0] == "lazy":
             self.declare(s[1])
         elif s[0] == "setthis":
@@ -821,6 +840,7 @@ class Compiler:
         """Compile one function; it starts with only its parameters in scope."""
         params, body = self.functions[word]
         *inputs, result = params
+        self.self_type = word.split(".")[0]
         signature = []
         for p in inputs:
             self.scopes[0][p.key] = self.fresh(p.key)
@@ -974,6 +994,8 @@ def compile_program(parser: Parser, program: Block, target: str, *, library: boo
         raise LangError("Python libraries and py variables need 'target python;' only")
     dotnet_names = [f"using {space};" for space in getattr(parser, "spaces", [])] + \
         [f"using {name} = {code};" for name, code in getattr(parser, "picked_types", {}).items()]
+    if target != "python" and any(isinstance(m, Fields) and m.sql for m in parser.models.values()):
+        raise LangError("a database needs 'target python;' only, for now")
     if target != "csharp" and dotnet_names:
         raise LangError("the names of .NET need 'target csharp;' only")
     for name, definition in parser.models.items():
@@ -1009,6 +1031,14 @@ def compile_program(parser: Parser, program: Block, target: str, *, library: boo
     if target == "python":
         return to.wrap(compiler.lines, functions, types, parser.libs, library, shared)
     return to.wrap(compiler.lines, functions, types, library, space, beside() if beside else "", dotnet_names)
+
+
+def sql_files(parser: Parser, source: str, imported: bool = True) -> dict[str, str]:
+    """The .sql files that go beside the Python of a program: their name, and what they hold."""
+    return {f"{name}.sql": f"{SQL_NOTE} {parser.origin[name][0] + '.nl' if name in parser.origin else source}. "
+                           f"Edit that instead.\n\n{definition.sql.text}"
+            for name, definition in parser.models.items()
+            if isinstance(definition, Fields) and definition.sql and (imported or name not in parser.origin)}
 
 
 def is_window(source: str) -> bool:
@@ -1057,6 +1087,12 @@ def main(path: pathlib.Path) -> None:
     outputs = [(path.with_name("Program.cs") if t == "csharp"
                 else path.with_name(path.stem + "_out.py"),
                 compile_source(source, t, path.parent)) for t in parser.targets]
+    if "python" in parser.targets:
+        for name, sql in sql_files(parser, path.name).items():
+            out = path.with_name(name)
+            if out.exists() and not out.read_text(encoding="utf-8").startswith(SQL_NOTE):
+                raise LangError(f"{name} is already there and is not from a build; rename your database or that file")
+            outputs.append((out, sql))
     for out, code in outputs:
         out.write_text(code, encoding="utf-8")
         print("wrote", out)

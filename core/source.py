@@ -11,6 +11,10 @@ TOKEN = re.compile(r"""
     (?P<sym>=>|<=|>=|==|!=|\?{1,3}|\|\||[-+*/%(){},;=:<>|]) | (?P<bad>.)""", re.X)
 
 
+NOTE = r"""'(?:[^']|'')*'|"[^"]*"|--[^\n]*|//[^\n]*|/\*(?s:.*?)\*/"""
+SQL = {"query": re.compile(rf"(?:{NOTE}|[^}}])*"), "tables": re.compile(rf"(?:{NOTE}|(?!\bfunction\s+\w+\s*\()[^}}])*")}
+
+
 class LangError(Exception):
     def __init__(self, message: str, *, code: str = "NL100", token: int | None = None, file: Any = None) -> None:
         super().__init__(message)
@@ -49,9 +53,11 @@ class ContractError(LangError):
 
 def tokenize(src: str, file: Any = None) -> list[Token]:
     tokens: list[Token] = []
-    line, start = 1, 0
-    for m in TOKEN.finditer(src):
+    line, start, at = 1, 0, 0
+    inside = ""         # a database holds "tables", with a function's "head" and "query" in between
+    while m := TOKEN.match(src, at):
         kind, text = str(m.lastgroup), m.group()
+        at = m.end()
         if kind == "nl":
             line += 1
             start = m.end()
@@ -76,5 +82,18 @@ def tokenize(src: str, file: Any = None) -> list[Token]:
                 tokens.append((kind, f'"{text[1:-1]}"', SourceLine(line, m.start() - start + 1, len(text), file)))
                 continue
             tokens.append((kind, text, SourceLine(line, m.start() - start + 1, len(text), file)))
+            if text == "{" and (inside == "head" or [t[1] for t in tokens[-3:-1]][:1] == ["database"] and tokens[-2][0] == "word"):
+                inside = "query" if inside == "head" else "tables"
+            elif text == "}" and inside:
+                inside = "tables" if inside == "query" else ""
+            if inside in ("tables", "query"):       # up to the } or the next function, this is SQL
+                sql = str(SQL[inside].match(src, at)[0])        # type: ignore[index]
+                tokens.append(("sql", sql, SourceLine(line, at - start + 1, 1, file)))
+                at += len(sql)
+                line += sql.count("\n")
+                if "\n" in sql:
+                    start = at - len(sql) + sql.rindex("\n") + 1
+                if inside == "tables" and src[at:at + 1] != "}":
+                    inside = "head"
     tokens.append(("eof", "", line))
     return tokens

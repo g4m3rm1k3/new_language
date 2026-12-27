@@ -1,6 +1,6 @@
 """Run every program in docs/guide.md in all three ways and compare it with the output printed there."""
 import builtins, contextlib, io, pathlib, re, subprocess, sys, tempfile
-from compiler import compile_source
+from compiler import compile_source, sql_files
 from core.interpreter import Interpreter
 from core.parser import Parser
 from core.source import LangError, tokenize
@@ -58,7 +58,14 @@ def run(folder):
                 wrong.append(f"guide line {line}: {error}")
             continue
         direct = captured(lambda: interpret(source, folder), typed, LangError)
-        generated = captured(lambda: exec(compile(code, "guide", "exec"), {"__name__": "__main__"}), typed, Exception)
+        with tempfile.TemporaryDirectory() as d:        # where the SQL of a database goes
+            beside = pathlib.Path(d) / "guide.py"
+            if "database " in source:
+                parser = Parser(tokenize(source), folder)
+                parser.program()
+                for name, sql in sql_files(parser, "guide.nl").items():
+                    beside.with_name(name).write_text(sql, encoding="utf-8")
+            generated = captured(lambda: exec(compile(code, "guide", "exec"), {"__name__": "__main__", "__file__": str(beside)}), typed, Exception)
         if direct != wanted:
             wrong.append(f"guide line {line}: interpreter gave {direct!r}")
         if plain(generated) != plain(wanted):

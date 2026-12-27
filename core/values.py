@@ -147,6 +147,8 @@ class Fields(dict):
         self.types: dict[str, str] = {}     # name -> type
         self.names: dict[str, str] = {}     # name -> its name in the code being written
         self.rules: dict[str, tuple[Any, ...]] = {}     # name -> what its value must be, as Checks
+        self.sql: Any = None                # for a database, its SqlFile
+        self.models: dict[str, Any] = {}    # for a database, the types its rows may fill
         self.needs = ""                     # the rule that an empty one would break, as in intFlutes > 0
 
 

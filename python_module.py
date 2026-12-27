@@ -19,7 +19,7 @@ from core.values import EnumDef, Fields, label
 
 HELPERS = "nl_helpers"
 IN_FIELDS = {"field", "copy", "str", "int", "float", "bool", "list"}
-IN_MODULE = {*dir(builtins), *python_target.FUNCTIONS, "decimal", "json", "math", "re", "field", "dataclass", "replace", "Enum", "Protocol", "Failure"}
+IN_MODULE = {*dir(builtins), *python_target.FUNCTIONS, *python_target.LIBRARIES, "field", "dataclass", "replace", "Enum", "Protocol", "Failure"}
 
 
 def snake(name: str) -> str:
@@ -62,8 +62,9 @@ def new_names(parser: Parser, given: dict[str, str] | None = None) -> tuple[dict
     for p in inputs:        # a default that breaks its own rule is allowed, so there the given value stays apart
         if not any(q.checks for q in inputs if q.key == p.key):
             names[f"_given_{p.key}"] = p.key
-    kept = {name for made, name in names.items() if made.startswith("f_")}
     for method in {word.split(".")[1] for word in parser.functions if "." in word}:
+        kept = {names[python_target.prop(key)] for kind, definition in parser.models.items()
+                if isinstance(definition, Fields) and f"{kind}.{method}" in parser.functions for key in definition}
         names["." + method] = free(snake(method), kept | {"copy"})
     names |= {made: name for made, name in given.items() if made in names}
     for kind, definition in parser.models.items():

@@ -6,7 +6,7 @@ targets      = "target", target, { ",", target }, ";" ;
 target       = "csharp" | "python" ;
 import       = "using", ( identifier | capitalName, { ".", capitalName } ), ";"      (* a capital: .NET *)
              | "from", identifier, { ".", identifier }, "using", identifier, [ "as", identifier ], ";" ;
-definition   = enum | interface | model | function ;
+definition   = enum | interface | model | database | function ;
 example      = "example", identifier, "(", [ literal, { ",", literal } ], ")",
                ( "=", literal | "fails" ), ";" ;
 literal      = signed | string | bool | enumValue ;
@@ -14,6 +14,8 @@ enum         = "enum", lowerName, "{", capitalName, { ",", capitalName }, [ "," 
 interface    = "interface", lowerName, "{", signature, ";", { signature, ";" }, "}" ;
 model        = "model", lowerName, [ "implements", lowerName ], "{",
                { field }, { function }, "}" ;
+database     = "database", lowerName, "{", sql, { signature, "{", sql, "}" }, "}" ;
+               (* sql is text up to } or, for the tables, up to a function. :name in it is an input. Python only *)
 field        = typedName, [ "=", ( signed | string | bool | enumValue ) ], [ requirement ], ";" ;   (* a rule needs a number field and compares with literals *)
 function     = signature, block ;
 signature    = "function", identifier, "(", [ params ], ")" ;

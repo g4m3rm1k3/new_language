@@ -1,0 +1,21 @@
+0
+1
+2
+Tool(Id=1, Name=Rough, Of=Mill, Size=10, Sharp=true, Feeds=[100, 250.5])
+Tool(Id=2, Name=It's; } odd, Of=Drill, Size=null, Sharp=true, Feeds=[])
+Tool(Id=1, Name=Rough, Of=Mill, Size=10, Sharp=true, Feeds=[100, 250.5])
+there is no such row
+UNIQUE constraint failed: tools.name
+[It's; } odd, Rough]
+[Drill, Mill]
+true
+10
+2
+false
+4
+UNIQUE constraint failed: tools.name
+4
+[kept, undone]
+Tool(Id=0, Name=It's; } odd, Of=Drill, Size=null, Sharp=true, Feeds=[])
+"size": Too thin
+4
