@@ -47,6 +47,7 @@ EXPECTED = {
     "text": (here/"tests/text.txt").read_text(encoding="utf-8"),
     "empty": (here/"tests/empty.txt").read_text(encoding="utf-8"),
     "to json": (here/"tests/to_json.txt").read_text(encoding="utf-8"),
+    "nothing back": (here/"tests/nothing.txt").read_text(),
     "json": (here/"tests/json.txt").read_text(encoding="utf-8"),
     "failures example": "Could not withdraw: Not enough money\n100\n0\n70\n50\n[Not enough money]\nIt does not split in two\n",
     "reasons": "none\nlots\n4\nfull\nlots\n4\n",
@@ -100,6 +101,7 @@ CASES = {
  "json": ((here/"tests/json.nl").read_text(encoding="utf-8"), ""),
  "empty": ((here/"tests/empty.nl").read_text(encoding="utf-8"), ""),
  "to json": ((here/"tests/to_json.nl").read_text(encoding="utf-8"), ""),
+ "nothing back": ((here/"tests/nothing.nl").read_text(), ""),
  "failures example": ((here/"examples/failures.nl").read_text(), ""),
  "reasons": ('''
     interface bag { function take(intN : > 0 <= 5 ? fail "ignored", intOut : >= 0); }
@@ -1093,6 +1095,7 @@ json.loads("x")Failed() { printLine "no"; }""", "[1]\n3\n4\n5\nno\n")
     check("statements and SQL in one function", x.stdout == (here/"tests/methods.txt").read_text(encoding="utf-8") == y.stdout, (x, y))
     check("SQL between statements has its own name", "-- function add(stringName, double?Size)\n" in (d/"shop.sql").read_text(encoding="utf-8")
           and "-- function add_2()\n" in (d/"shop.sql").read_text(encoding="utf-8"))
+    NONE = "function check(intOne, null) { if(intOneOver(5)) { fail \"big\"; } }\nintA = 1;\n"
     def inside(body, after="", head="f(stringName, listToolAll)", more=""):
         return question(good, after, head="g(stringName, listToolAll)").replace("\n}\n}\n", f"\n}}\n{more}function {head} {{\n{body}\n}}\n}}\n")
     ask = "self.sql(listToolAll) { SELECT * FROM tools WHERE name = :stringName; }"
@@ -1110,6 +1113,19 @@ json.loads("x")Failed() { printLine "no"; }""", "[1]\n3\n4\n5\nno\n")
         ("a private function of a model", "model pet { stringName; private function f(intOut) { intOut = 1; } }\npetA(\"x\"); printLine petA.f();", "f is private"),
         ("a private function in a chain", "model pet { stringName; private function f(petOut) { petOut = self; } function g(petOut) { petOut = self; } }\npetA(\"x\"); printLine petA.g().f();", "f is private"),
         ("a private function in Each", "model pet { stringName; private function f(intOut) { intOut = 1; } }\nlistPetA(); listPetAEach(f, printLine);", "f is private"),
+        ("an answer that isn't there", NONE + "intB = intACheck();", "put the name last"),
+        ("Or on nothing", NONE + "printLine intACheck()Or(1);", "gives nothing back"),
+        ("a test of nothing", NONE + "if(intACheck()Over(1)) { printLine 1; }", "gives nothing back"),
+        ("a place for nothing", NONE + "intACheck(intB); printLine intB;", "takes 0 values; it gives nothing back"),
+        ("a call after nothing", NONE + "intACheck()Abs(intB); printLine intB;", "gives nothing back"),
+        ("nothing in a calculation", NONE + "printLine intACheck() + 1;", "gives nothing back"),
+        ("nothing in a list", NONE + "listIntA(1); listIntAEach(Check, printLine);", "expected ')'"),
+        ("an example of nothing", NONE + "example check(1) = 2;", "can only say it fails"),
+        ("an example that works", NONE + "example check(1) fails;", "worked, but should fail"),
+        ("an interface with an answer for null", "interface shape { function f(null); }\nmodel pet implements shape { stringName; function f(intOut) { intOut = 1; } }", "matching parameter types"),
+        ("a type called null", "model null { intA; }", "a type name must be"),
+        ("a change that is lost beside a check", "model pet { intA; function f(null) { self.intA(+1); if(self.intAOver(5)) { fail \"x\"; } } }", "self is a copy"),
+        ("rows for null", question(good, head="g(stringName, null)"), "end it with where they go"),
         ("public", "public function f(intA, intB) { intB = intA; }", "leave out public"),
         ("protected", "model pet { stringName; protected function f(intOut) { intOut = 1; } }", "write private"),
         ("a private field", "model pet { private stringName; }", "only a function can be private"),

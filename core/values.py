@@ -179,6 +179,9 @@ def label(key: str) -> str:
     return re.sub(r"^((list|map)[A-Z])?[a-z]+\??", "", key)
 
 
+NOTHING = "null"       # in the last place of a function: it gives nothing back
+
+
 def snake(name: str) -> str:
     """diffLines is diff_lines, and OldNo is old_no."""
     return re.sub(r"(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])", "_", name).lower()

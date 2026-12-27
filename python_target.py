@@ -6,7 +6,7 @@ from typing import Any
 from core import reading, sql as database
 from core.helpers import only_used
 from core.nodes import INVERSE
-from core.values import element, EnumDef, EnumValue, Fields, is_group, is_list, is_map, KINDS, label, number_text, Record, round_to as round_to_source, snake
+from core.values import element, EnumDef, EnumValue, Fields, is_group, is_list, is_map, KINDS, label, number_text, Record, round_to as round_to_source, snake, NOTHING
 from core.types import Functions, Models, Value
 
 DEFAULT = {"int": "0", "string": '""', "double": "0.0", "bool": "False"}
@@ -302,6 +302,7 @@ def handler(name: str) -> str: return f"def {name}(*_):"
 def shared(names: list[str]) -> str: return "nonlocal " + ", ".join(names)
 def from_library(code: str, kind: str) -> Value: return f"from_library({code}, {KINDS[kind].__name__})"
 def local(name: str, code: str) -> str: return f"{name} = {bare(code)}"
+def run(code: str) -> str: return code
 def assign(name: str, code: str) -> str: return f"{name} = {bare(code)}"
 def initialize(name: str, kind: str) -> str:
     return f"if {name} is None: {name} = {default(kind)}"
@@ -478,6 +479,8 @@ def function(name: str, params: list[tuple[str, str, bool]], result: Any, lines:
         return [f"def {name}({head}) -> {hint(result)}:", *lines, *([] if params and params[0][0] == "self" else ["", ""])]
     return [f"def {name}({', '.join(p for p, _, _ in params)}):", *lines, ""]
 def hint(kind: str) -> str:
+    if kind == NOTHING:
+        return "None"
     return f"dict[str, {hint(element(kind))}]" if is_map(kind) else f"list[{hint(element(kind))}]" if is_list(kind) else KINDS[kind].__name__ if kind in KINDS else cls(kind)
 def string(text: str) -> str: return repr(text)
 

@@ -12,7 +12,7 @@ from core.nodes import broken_rule, Check, COMPARISONS, Example, refs_in
 from core.source import LangError, tokenize
 from core.statements import number, PRINTS, StatementParser, WORDS
 from core.sql import bare, check_query, check_tables, first_line, SqlFile
-from core.values import element, EnumDef, EnumValue, Fields, holds, Interface, is_group, is_list, NUMBERS, own, widened
+from core.values import element, EnumDef, EnumValue, Fields, holds, Interface, is_group, is_list, NUMBERS, own, widened, NOTHING
 from core.types import Block, Value, Node
 
 
@@ -249,7 +249,7 @@ class Parser(StatementParser):
         _, name, _ = self.next()
         if (not re.fullmatch(r"[a-z]+", name) or name in self.models
                 or name in (*BUILTIN_TYPES, "list", "map", "this", "self", "new", "end", "global", "if", "else", "loop",
-                            "function", "return", "fail", "enum", "interface", "implements", "model",
+                            "function", "return", "fail", "null", "enum", "interface", "implements", "model",
                             *PRINTS, "and", "or", *WORDS)):
             raise LangError(f"line {line}: a type name must be one new lowercase word")
         return name, line
@@ -492,6 +492,13 @@ class Parser(StatementParser):
         self.expect("(")
         while self.peek() != ")":
             _, text, at = self.next()
+            if text == NOTHING:         # in place of the answer
+                if self.peek() != ")":
+                    raise LangError(f"line {at}: null goes last, where the answer would be", token=at)
+                nothing = Ref("intNothing", at)
+                nothing.key, nothing.type = "_nothing", NOTHING
+                params.append(nothing)
+                break
             p = Ref(text, at, self.actions, self.models)
             if p.glob or p.nullable or p.action or p.field or p.key in [q.key for q in params]:
                 raise LangError(f"line {at}: '{text}' cannot be a parameter here")
@@ -500,6 +507,8 @@ class Parser(StatementParser):
             if self.peek() != ")":
                 self.expect(",")
         self.next()
+        if not owner and [p.type for p in params] == [NOTHING]:
+            raise LangError(f"line {line}: {name} needs something to work on, as in {name}(intAmount, null)", token=line)
         implicit_result = len(params) == 1 and not owner
         if implicit_result:
             result = Ref("intResult", line)
@@ -538,6 +547,7 @@ class Parser(StatementParser):
         if owner:
             self.name_self(owner)
         self.has_return = False
+        self.gives_nothing = params[-1].type == NOTHING
         start = self.i
         while self.peek() != "}":
             if self.t[self.i][0] == "eof":
@@ -566,5 +576,5 @@ class Parser(StatementParser):
         self.finish_owner(body)
         self.receiver = self.self_type = None
         if implicit_result and not self.has_return:
-            raise LangError(f"line {line}: {name} needs a result parameter or return expression")
+            raise LangError(f"line {line}: {name} needs a result parameter or return expression, or null last if it gives nothing back")
         self.functions[word] = (params, body)

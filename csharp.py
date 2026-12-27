@@ -5,7 +5,7 @@ from typing import Any
 from core import reading
 from core.helpers import only_used
 from core.nodes import INVERSE
-from core.values import element, EnumDef, EnumValue, Fields, is_group, is_list, is_map, label, snake
+from core.values import element, EnumDef, EnumValue, Fields, is_group, is_list, is_map, label, snake, NOTHING
 from core.types import Functions, Models
 
 CS_TYPE = {"int": "int", "string": "string", "double": "double", "bool": "bool"}
@@ -211,6 +211,8 @@ read_line = 'Console.ReadLine() ?? ""'
 
 
 def cs_type(kind: str) -> str:
+    if kind == NOTHING:
+        return "void"
     if is_list(kind):
         return f"List<{cs_type(element(kind))}>"
     if is_map(kind):
@@ -302,6 +304,7 @@ def local(name: str, code: str) -> str: return f"var {name} = {code};"
 def hold(name: str, kind: Any) -> str: return f"{kind.code} {name};"        # its value follows
 def letter(text: str) -> str: return "'" + (string(text)[1:-1] if text not in ("'", '"') else "\\" + text) + "'"
 def nothing(what: str) -> str: return f'throw new Failure("{what} gave nothing")'
+def run(code: str) -> str: return f"{code};"
 def assign(name: str, code: str) -> str: return f"{name} = {code};"
 def initialize(name: str, kind: str) -> str:
     return f"{name} ??= {DEFAULT.get(kind, f'new {cs_type(kind)}()')};"

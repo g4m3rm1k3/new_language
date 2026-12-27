@@ -10,7 +10,7 @@ from core.names import ACTIONS, ANSWERS, BLOCK_ACTIONS, Ref, TEXT_ACTIONS
 from core.nodes import Calculation, Joined, refs_in
 from core.reading import json_models
 from core.source import LangError
-from core.values import checked, display, element, EnumDef, Fields, is_group, is_list, is_map, own
+from core.values import checked, display, element, EnumDef, Fields, is_group, is_list, is_map, own, NOTHING
 from core.types import Block, Functions, Node
 
 
@@ -67,7 +67,11 @@ def check_action(ref: Ref, args: list[Node]) -> None:
 def answer_type(ref: Ref, functions: Functions) -> str:
     """The type of the one answer an action or function gives back."""
     if ref.action in functions:
-        return functions[ref.action][0][-1].type
+        kind = functions[ref.action][0][-1].type
+        if kind == NOTHING:
+            raise LangError(f"line {ref.line}: {ref.action.split('.')[-1]} gives nothing back, so it has no value to use; "
+                            "put it last, on its own line", token=ref.line)
+        return kind
     if ref.action not in ANSWERS:
         raise LangError(f"line {ref.line}: {ref.action} does not give back one answer, so it needs its own line",
                         token=ref.line)
@@ -487,11 +491,15 @@ def audit(functions: Functions, program: Block, published: Iterable[str] = ()) -
         # A list or model may be built up piece by piece, and an empty list is a real answer.
         if body and body[0][0] == "sql":
             continue
+        if result.type == NOTHING:
+            check_effect(params, body)
+            continue
         if not (any(ref.key == result.key for ref in refs_in(body)) if pieces
                 else always_sets(body, result.key)):
             message = "not every path returns a value" if result.key == "_returnValue" else \
                 f"{result.key} is never set" if pieces else \
-                f"not every path sets {result.key}; start the function with {result.key} = ...;"
+                f"not every path sets {result.key}; start the function with {result.key} = ...;" + \
+                ("" if any(ref.key == result.key for ref in refs_in(body)) else " or put null last if it gives nothing back")
             raise LangError(f"line {result.line}: {message}", code="NL107", token=result.line)
         needs = getattr(result.fields, "needs", "")
         if needs and not always_sets(body, result.key):
@@ -502,6 +510,21 @@ def audit(functions: Functions, program: Block, published: Iterable[str] = ()) -
             raise LangError(f"line {early}: {result.key} has no value yet; give all its values first, as in {result.key}(...)", token=early)
     check_failures(functions, program)
     unused(program, published)
+
+
+def check_effect(params: list[Ref], body: Block) -> None:
+    """A function without an answer must run SQL or be able to fail. It works on copies, so nothing else of it is left."""
+    def acts(node: Any) -> bool:
+        return isinstance(node, (list, tuple)) and (node[:1] in (("fail",), ("run",), ("rows",), ("nothing",)) or any(map(acts, node)))
+
+    changed: list[Ref] = []
+    uses(body, set(), changed)
+    lost = next((ref for ref in changed if ref.key == "self"), None)
+    if lost:
+        raise LangError(f"line {lost.line}: self is a copy, so this change would be lost; give the changed one back instead of null", token=lost.line)
+    if not acts(body) and not any(p.checks and p.invalid_default is None for p in params):
+        line = params[-1].line
+        raise LangError(f"line {line}: this function does nothing: it gives nothing back, runs no SQL and cannot fail", token=line)
 
 
 def matching_signature(required: list[Ref], actual: list[Ref]) -> bool:
@@ -525,11 +548,18 @@ def bind_inputs(ref: Ref, params: list[Ref], args: list[Node]) -> list[Any]:
 
 def bind_arguments(ref: Ref, params: list[Ref], args: list[Node]) -> tuple[list[Any], Node]:
     """Normalize a call to one expression per input, keeping the output last."""
-    receiver, *inputs, _ = params
+    receiver, *inputs, result = params
+    if result.type == NOTHING and args[-1:] != [("nothing",)]:
+        raise LangError(f"line {ref.line}: {ref.action} gives nothing back", token=ref.line)
     minimum = 1 + sum(p.argument_default is None for p in inputs)
     maximum = len(inputs) + 1
     if ref.type != receiver.type or not minimum <= len(args) <= maximum:
+        if result.type == NOTHING:
+            minimum, maximum = minimum - 1, maximum - 1
         count = str(maximum) if minimum == maximum else f"{minimum} to {maximum}"
+        if result.type == NOTHING:
+            raise LangError(f"line {ref.line}: {ref.action} works on {receiver.type} and takes {count} "
+                            f"value{'s' * (count != '1')}; it gives nothing back", token=ref.line)
         raise LangError(f"line {ref.line}: {ref.action} works on {receiver.type} "
                         f"and takes {count} value{'s' * (count != '1')} including the result; "
                         "end with where the answer goes, or print it")

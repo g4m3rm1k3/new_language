@@ -6,7 +6,7 @@ from typing import Any
 
 from core.interpreter import Interpreter
 from core.source import ContractError, LangError
-from core.values import holds, shown, widened
+from core.values import holds, shown, widened, NOTHING
 from core.types import Functions, Value
 from core.names import Ref
 from core.nodes import Example
@@ -31,6 +31,8 @@ def run_example(functions: Functions, example: Example) -> str | None:
         wrong(f"example {example.name} takes {', '.join(p.key for p in inputs)}")
     for p, value in zip(inputs, example.values):
         fits(p, value)
+    if result.type == NOTHING and example.expected is not None:
+        wrong(f"{example.name} gives nothing back, so an example can only say it fails")
     if example.expected is not None:
         fits(result, example.expected)
 
@@ -42,13 +44,15 @@ def run_example(functions: Functions, example: Example) -> str | None:
     receiver.action = word
     nodes = [("lit", v) for v in example.values[1:]]
     try:
-        scope.user_call(receiver, [*nodes, ("ref", answer)], None)
+        scope.user_call(receiver, [*nodes, ("nothing",) if result.type == NOTHING else ("ref", answer)], None)
     except ContractError as e:
         if example.expected is None:
             return None
         return "was rejected: " + e.why.removeprefix("contract failed: ")
     except LangError as e:
         return "could not run: " + re.sub(r"^line \d+: ", "", str(e))
+    if result.type == NOTHING:
+        return "worked, but should fail"
     actual = scope.get(answer)
     if example.expected is None:
         return f"gave {shown(actual)}, but should fail"

@@ -12,7 +12,7 @@ from typing import Any
 from core.names import Ref
 from core.reading import json_fields, json_value, reader
 from core.source import ContractError as Failure, LangError
-from core.values import element, Fields, is_group, is_list, KINDS, label
+from core.values import element, Fields, is_group, is_list, KINDS, label, NOTHING
 
 SKIP = r"'(?:[^']|'')*'|\"[^\"]*\"|--[^\n]*|/\*[\s\S]*?\*/"
 VALUE = re.compile(SKIP + r"|(?<!:):([A-Za-z_]\w*(?:\?\w+)?(?:\.[A-Za-z_]\w*(?:\?\w+)?)*)")
@@ -75,11 +75,12 @@ def check_query(book: SqlFile, name: str, params: list[Ref], sql: str, line: int
     def named(word: str, at: int) -> Ref:
         if word.split(".")[0] not in inputs:
             known = ", ".join(":" + key for key in inputs) or "none"
-            raise LangError(f"line {at}: :{word} is not an input of {name}; it has {known}", token=at)
+            more = f"; the last name is where the answer goes, so end with null if {name} gives nothing back" if word == params[-1].key else ""
+            raise LangError(f"line {at}: :{word} is not an input of {name}; it has {known}{more}", token=at)
         return Ref(word, at, actions, models)
 
     key = free_name(book, name)
-    gives, values = try_query(book, key, f"{key}({', '.join(p.key for p in params[1:])})", named, params[-1], sql, line, models)
+    gives, values = try_query(book, key, f"{key}({', '.join(p.key for p in params[1:])})", named, None if params[-1].type == NOTHING else params[-1], sql, line, models)
     used = {ref.key for ref in values.values()}
     unused = next((key for key in inputs if key not in used), None)
     if unused:
@@ -145,7 +146,8 @@ def try_query(book: SqlFile, name: str, head: str, named: Callable[[str, int], R
     gives = bool(columns) if columns is not None else re.search(r"(?i)\breturning\b", re.sub(SKIP, "", ready)) is not None
     if result is None:
         if gives:
-            raise wrong("this SQL gives rows, so say where they go, as in self.sql(listRowAll) { ... }")
+            raise wrong(f"{name} gives rows, so end it with where they go instead of null" if head else
+                        "this SQL gives rows, so say where they go, as in self.sql(listRowAll) { ... }")
         return gives, values
     kind = element(result.type) if is_list(result.type) else result.type
     definition = models.get(kind)

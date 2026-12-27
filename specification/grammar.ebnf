@@ -19,7 +19,7 @@ database     = "database", lowerName, "{", sql, { [ "private" ], signature, "{",
 field        = typedName, [ "=", ( signed | string | bool | enumValue ) ], [ requirement ], ";" ;   (* a rule needs a number field and compares with literals *)
 function     = [ "private" ], signature, block ;
 signature    = "function", identifier, "(", [ params ], ")" ;
-params       = param, { ",", param }, [ "," ] ;
+params       = param, { ",", param }, [ "," ] | { param, "," }, "null" ;     (* null: it gives nothing back *)
 param        = typedName, [ requirement ], [ fallback ] ;
 requirement  = ":", comparison, [ reason ], { comparison, [ reason ] } ;
 reason       = "?", "fail", string ;                       (* not together with a ? or ??? value *)

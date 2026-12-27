@@ -5,13 +5,13 @@ database shop {
     CREATE TABLE IF NOT EXISTS tools (id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE, size REAL);
     CREATE TABLE IF NOT EXISTS log (what TEXT NOT NULL, n INTEGER);
 
-    private function note(stringWhat, intNumber, intChanged) { INSERT INTO log VALUES (:stringWhat, NULLIF(:intNumber, 0)); }
+    private function note(stringWhat, intNumber, null) { INSERT INTO log VALUES (:stringWhat, NULLIF(:intNumber, 0)); }
 
     function add(stringName, intId) {
         double?Size = 2.5;
         selfTogether {
             self.sql(intId) { INSERT INTO tools (name, size) VALUES (trim(:stringName), :double?Size) RETURNING id; }
-            self.note("add", intId, intChanged);
+            self.note("add", intId);
             self.sql() { INSERT INTO log VALUES ('twice }', 1); }
         }
     }
@@ -19,7 +19,7 @@ database shop {
     // comment first
     function remove(intId, intLeft) {
         /* and { here */
-        loop(1, 2) { if(thisEquals(2)) { self.note("trying", this, intChanged); } }
+        loop(1, 2) { if(thisEquals(2)) { self.note("trying", this); } }
         self.sql(intGone) { DELETE FROM tools WHERE id = :intId; }
         if(intGoneEquals(0)) { fail "no such tool"; }
         self.sql(intLeft) { SELECT COUNT(*) FROM tools; }

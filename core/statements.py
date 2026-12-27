@@ -15,7 +15,7 @@ from core.nodes import BY_ZERO, Calculation, Example, Joined, LOW_FIRST, refs_in
 from core.reading import json_models
 from core.source import LangError
 from core.sql import inline_query
-from core.values import checked, display, element, EnumDef, EnumValue, Fields, Interface, is_list, is_map, shown
+from core.values import checked, display, element, EnumDef, EnumValue, Fields, Interface, is_list, is_map, NOTHING, shown
 from core.types import Block, Functions, Models, Node, Token
 
 
@@ -55,6 +55,7 @@ class StatementParser:
         self.receiver: Ref | None = None
         self.self_type: str | None = None     # the model whose function is being read
         self.has_return = False
+        self.gives_nothing = False
         self.private: dict[str, str] = {}     # Word -> the file it came from, "" for this one
         self.serial = 0
         self.each_inside = False        # reading an Each in the brackets of another
@@ -356,6 +357,8 @@ class StatementParser:
         if self.receiver is None:
             raise LangError(f"line {line}: return only works inside a function")
         self.has_return = True
+        if self.gives_nothing:
+            raise LangError(f"line {line}: this function gives nothing back; put the answer's name last instead of null", token=line)
         return ("return", self.expr(), line)
 
     def fail_statement(self) -> Node:
@@ -715,6 +718,8 @@ class StatementParser:
     def named_answer(self, node: Node) -> Ref | None:
         """Where a call in the middle of a line puts its answer, when it says so."""
         _, ref, args, _ = node
+        if self.silent(ref):
+            return None
         takes = len(self.functions[ref.action][0]) - 2 if ref.action in self.functions else \
             ACTION_RULES[ref.action].counts[0] - 1 if ref.action in ANSWERS else len(args)
         plain = args[-1:] and args[-1][0] == "ref" and not args[-1][1].action
@@ -780,6 +785,10 @@ class StatementParser:
         item.loop_item = True
         return ("check", item, *test)
 
+    def silent(self, ref: Ref) -> bool:
+        """Whether this calls a function that gives nothing back."""
+        return ref.action in self.functions and self.functions[ref.action][0][-1].type == NOTHING
+
     def finish_call(self, node: Node) -> Node:
         """A call on its own: its last place says where the answer goes.
         That is a variable, 'this' for the one the line starts with, or a lambda that uses it."""
@@ -790,7 +799,8 @@ class StatementParser:
         subject = copy.copy(first[1])
         subject.action = None
         args = list(args)
-        gives = ref.action in ANSWERS or ref.action not in ACTIONS
+        silent = self.silent(ref)
+        gives = not silent and (ref.action in ANSWERS or ref.action not in ACTIONS)
         places = range(1, len(args)) if ref.action == "DivMod" else \
             range(len(args))[-1:] if gives or ref.action in ("Int", "ToDouble", "FromJson") else ()
         for i in places:
@@ -819,6 +829,8 @@ class StatementParser:
         if ref.action == "FromJson" and args and args[-1][0] == "ref" and not args[-1][1].action:
             ref.models = self.models
             json_models(args[-1][1].type, self.models, ref.line)
+        if silent:
+            args.append(("nothing",))
         call: Node = ("stmt", ref, args, None, None, None)
         if start is None:
             return call
@@ -974,6 +986,10 @@ class StatementParser:
         start = self.i
         node = self.chained(("answer", first, self.link_args(first), None))
         self.without_this(start, line, "name the item in a lambda or the loop outside, and use that name")
+        if self.silent(node[1]):
+            self.expect(")")
+            self.each_end()
+            return ("stmt", ref, [("ref", item), *span], None, None, [self.finish_call(node)])
         check_answer(node[1], node[2], self.functions)
         return self.each_answers(ref, item, node, span, word, line)
 

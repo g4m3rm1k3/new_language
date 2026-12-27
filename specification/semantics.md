@@ -210,7 +210,7 @@ There are no dates yet.
    the current result. Every path must set the result with `=` or a call,
    return or fail. A loop may run zero times, so it does not count. A list or model
    result only has to be set or added to somewhere. A one-parameter free function containing a return has
-   an implicit integer result. The parser also permits omitted semicolons on
+   an implicit integer result. A function that ends with `null` has no result. The parser also permits omitted semicolons on
    a final return before `}`.
 5. Validate the result against the original resolved inputs, even if local
    copies changed. A result may have a `?` default. Commit the completed value
@@ -219,6 +219,14 @@ There are no dates yet.
 Consequently `intBalanceDebit(walletA.intAmount, walletA.intAmount);` reads
 the old field first. For balance 7 and amount 3 it writes 4. A receiver can
 also be its own destination. See the `destination alias` case.
+
+### Functions without a result
+
+`null` in the last place means that a call gives nothing back. Such a call stands on its own line, as the last call of a
+chain, in `Each` or after `=>`, and all its arguments are inputs. It is not a value, so `Or` and further calls are rejected.
+The function must run SQL, have a requirement that can fail, contain `fail`, or call another function without a result.
+Setting `self` in it is rejected, because the change would be lost. `return` is rejected. An `example` of it can only say
+`fails`. C# writes `void` and Python `None`. SQL that gives rows cannot be the whole of it.
 
 ### Failures
 
@@ -510,7 +518,7 @@ tables, and runs each time the file is opened. A function holds one piece of SQL
 - `:name` is an input or, with a dot, a field of an input. Every input is used. A list or map of plain values goes in as JSON, a bool as
   1 or 0 and an enum as its member. Inputs have no requirements or defaults when the function is one piece of SQL.
 - Rows fill the last name: a model by the [JSON](#json) rules, one plain value, or a list of either. Not a list
-  needs exactly one row. A statement without rows answers with how many rows it changed, as an int.
+  needs exactly one row. A statement without rows answers with how many rows it changed, as an int, or with nothing for `null`.
 - The checker makes the tables twice in an empty database and tries every statement on them. Column types are
   only checked when a row is read.
 - `bookMainTogether { }` is one transaction. It is kept when the block ends or returns, and undone when a failure leaves

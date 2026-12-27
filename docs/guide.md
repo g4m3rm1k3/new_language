@@ -2747,6 +2747,151 @@ printLine listIntPrices;
 [5, 12]
 ```
 
+### A function that gives nothing back
+
+Most functions give an answer, because the answer is what goes on to the next call in a line. Some have
+none: they only check something, or only [change a database](#a-database). Write `null` where the answer would be:
+
+```nl
+function check(intHours, null) {
+    if(intHoursOver(8)) { fail "that is too long"; }
+}
+intHours = 9;
+intHoursCheck()Failed(stringWhy) { printLine stringWhy; }
+intHours = 7;
+intHoursCheck();
+printLine "fine";
+```
+
+```text
+that is too long
+fine
+```
+
+A requirement can be the whole check, and then the block stays empty:
+
+```nl
+function positive(intOne : > 0 ? fail "it must be more than 0", null) { }
+example positive(-1) fails;
+intLeft = 0;
+intLeftPositive()Failed(stringWhy) { printLine stringWhy; }
+```
+
+```text
+it must be more than 0
+```
+
+It works in a model too, and for every item of a list:
+
+```nl
+model tool {
+    stringName;
+    function check(null) { if(self.stringNameEquals("")) { fail "a tool needs a name"; } }
+}
+function ready(listToolAll, null) { listToolAllEach(check); }
+toolA("Drill");
+toolB("");
+listToolAll(toolA, toolB);
+listToolAllReady()Failed(stringWhy) { printLine stringWhy; }
+```
+
+```text
+a tool needs a name
+```
+
+There is nothing to pass on, so it can be the last call in a line, and nothing can follow it:
+
+```nl
+function twice(intN, intOut) { intOut = intN * 2; }
+function check(intHours, null) { if(intHoursOver(8)) { fail "that is too long"; } }
+intHours = 5;
+intHoursTwice()Check()Failed(stringWhy) { printLine stringWhy; }
+```
+
+```text
+that is too long
+```
+
+```nl
+function twice(intN, intOut) { intOut = intN * 2; }
+function check(intHours, null) { if(intHoursOver(8)) { fail "that is too long"; } }
+intHours = 5;
+intHoursCheck()Twice(intOut);
+```
+
+```text
+error: line 4: Check gives nothing back, so it has no value to use; put it last, on its own line
+```
+
+It has no value to print or keep:
+
+```nl
+function check(intHours, null) { if(intHoursOver(8)) { fail "that is too long"; } }
+intHours = 5;
+printLine intHoursCheck();
+```
+
+```text
+error: line 3: Check gives nothing back, so it has no value to use; put it last, on its own line
+```
+
+```nl
+function check(intHours, null) { return intHours; }
+```
+
+```text
+error: line 1: this function gives nothing back; put the answer's name last instead of null
+```
+
+A function works on copies, so without an answer it must be able to fail or run SQL. Otherwise it does nothing:
+
+```nl
+function twice(intN, null) { intN(*2); }
+```
+
+```text
+error: line 1: this function does nothing: it gives nothing back, runs no SQL and cannot fail
+```
+
+```nl
+model person {
+    intAge;
+    function birthday(null) { self.intAge(+1); }
+}
+```
+
+```text
+error: line 3: self is a copy, so this change would be lost; give the changed one back instead of null
+```
+
+`null` goes last, and there must be something to work on:
+
+```nl
+function check(null, intHours) { fail "no"; }
+```
+
+```text
+error: line 1: null goes last, where the answer would be
+```
+
+```nl
+function check(null) { fail "no"; }
+```
+
+```text
+error: line 1: check needs something to work on, as in check(intAmount, null)
+```
+
+If the last name is never set, you are told about `null`:
+
+```nl
+function check(intHours, intMost) { if(intHoursOver(8)) { fail "that is too long"; } }
+```
+
+```text
+error: line 1: not every path sets intMost; start the function with intMost = ...; or put null last if it gives nothing back
+```
+
 ### What a function may not do
 
 ```nl
@@ -4996,11 +5141,11 @@ typed is never read as SQL:
 target python;
 database shop {
     CREATE TABLE IF NOT EXISTS tools (name TEXT);
-    function add(stringName, intChanged) { INSERT INTO tools VALUES (:stringName); }
+    function add(stringName, null) { INSERT INTO tools VALUES (:stringName); }
     function count(stringName, intCount) { SELECT COUNT(*) FROM tools WHERE name = :stringName; }
 }
 shopMain(":memory:");
-shopMain.add("Drill", intChanged);
+shopMain.add("Drill");
 printLine shopMain.count("Drill");
 printLine shopMain.count("x' OR 1=1 --");
 ```
@@ -5019,6 +5164,7 @@ printLine shopMain.count("x' OR 1=1 --");
 | `intCount`, `stringName` | the one value |
 | `listStringNames` | one value for each row |
 | an `int`, when the SQL gives no rows | how many rows it changed |
+| `null`, when the SQL gives no rows | nothing |
 
 ```nl python
 target python;
@@ -5026,7 +5172,7 @@ enum kind { Mill, Drill }
 model tool { stringName; kindOf; boolSharp; listDoubleFeeds; }
 database shop {
     CREATE TABLE IF NOT EXISTS tools (name TEXT, of TEXT, sharp INTEGER, feeds TEXT);
-    function add(toolNew, intChanged) {
+    function add(toolNew, null) {
         INSERT INTO tools VALUES (:toolNew.stringName, :toolNew.kindOf, :toolNew.boolSharp, :toolNew.listDoubleFeeds);
     }
     function named(stringName, toolOut) { SELECT * FROM tools WHERE name = :stringName; }
@@ -5036,9 +5182,9 @@ database shop {
 shopMain(":memory:");
 listDoubleFeeds(100, 250.5);
 toolNew("Rough", kind.Mill, true, listDoubleFeeds);
-shopMain.add(toolNew, intChanged);
+shopMain.add(toolNew);
 toolNew.stringName = "Finish";
-shopMain.add(toolNew, intChanged);
+shopMain.add(toolNew);
 printLine shopMain.named("Rough");
 printLine shopMain.names();
 printLine shopMain.dull();
@@ -5061,21 +5207,21 @@ its own, so they are kept as 1, as text and as JSON, and come back as they were.
 target python;
 database bank {
     CREATE TABLE IF NOT EXISTS wallets (owner TEXT PRIMARY KEY, amount INTEGER NOT NULL CHECK (amount >= 0));
-    function open(stringOwner, intAmount, intChanged) { INSERT INTO wallets VALUES (:stringOwner, :intAmount); }
-    function change(stringOwner, intBy, intChanged) { UPDATE wallets SET amount = amount + :intBy WHERE owner = :stringOwner; }
+    function open(stringOwner, intAmount, null) { INSERT INTO wallets VALUES (:stringOwner, :intAmount); }
+    function change(stringOwner, intBy, null) { UPDATE wallets SET amount = amount + :intBy WHERE owner = :stringOwner; }
     function amount(stringOwner, intAmount) { SELECT amount FROM wallets WHERE owner = :stringOwner; }
 }
-function pay(bankMain, stringFrom, stringTo, intAmount, intChanged) {
+function pay(bankMain, stringFrom, stringTo, intAmount, null) {
     bankMainTogether {
-        bankMain.change(stringTo, intAmount, intChanged);
-        bankMain.change(stringFrom, -intAmount, intChanged);
+        bankMain.change(stringTo, intAmount);
+        bankMain.change(stringFrom, -intAmount);
     }
 }
 bankMain(":memory:");
-bankMain.open("Ann", 100, intDone);
-bankMain.open("Bob", 0, intDone);
-bankMainPay("Ann", "Bob", 30, intDone);
-bankMainPay("Ann", "Bob", 500, intDone)Failed(stringWhy) { printLine stringWhy; }
+bankMain.open("Ann", 100);
+bankMain.open("Bob", 0);
+bankMainPay("Ann", "Bob", 30);
+bankMainPay("Ann", "Bob", 500)Failed(stringWhy) { printLine stringWhy; }
 printLine bankMain.amount("Ann");
 printLine bankMain.amount("Bob");
 ```
@@ -5092,13 +5238,13 @@ The block can have its own `Failed`:
 target python;
 database notes {
     CREATE TABLE IF NOT EXISTS notes (text TEXT UNIQUE);
-    function add(stringText, intChanged) { INSERT INTO notes VALUES (:stringText); }
+    function add(stringText, null) { INSERT INTO notes VALUES (:stringText); }
     function count(intCount) { SELECT COUNT(*) FROM notes; }
 }
 notesMain(":memory:");
 notesMainTogether {
-    notesMain.add("one", intDone);
-    notesMain.add("one", intDone);
+    notesMain.add("one");
+    notesMain.add("one");
 } Failed(stringWhy) { printLine stringWhy; }
 printLine notesMain.count();
 ```
@@ -5118,20 +5264,20 @@ database shop {
     CREATE TABLE IF NOT EXISTS tools (id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE);
     CREATE TABLE IF NOT EXISTS log (what TEXT NOT NULL);
 
-    private function note(stringWhat, intChanged) { INSERT INTO log VALUES (:stringWhat); }
+    private function note(stringWhat, null) { INSERT INTO log VALUES (:stringWhat); }
 
     function add(stringName, intId) {
         stringNameTrim(stringTidy);
         selfTogether {
             self.sql(intId) { INSERT INTO tools (name) VALUES (:stringTidy) RETURNING id; }
-            self.note("added " + stringTidy, intChanged);
+            self.note("added " + stringTidy);
         }
     }
 
     function remove(intId, intChanged) {
         self.sql(intChanged) { DELETE FROM tools WHERE id = :intId; }
         if(intChangedEquals(0)) { fail "there is no such tool"; }
-        self.note("removed one", intNoted);
+        self.note("removed one");
     }
 
     function history(listStringAll) { SELECT what FROM log; }
@@ -5170,6 +5316,20 @@ printLine shopMain.add("Drill");
 ```text
 added
 UNIQUE constraint failed: tools.name
+```
+
+SQL that gives rows can't end with `null`:
+
+```nl python
+target python;
+database shop {
+    CREATE TABLE IF NOT EXISTS tools (name TEXT);
+    function names(null) { SELECT name FROM tools; }
+}
+```
+
+```text
+error: line 4: names gives rows, so end it with where they go instead of null
 ```
 
 Rows must go somewhere:
@@ -5353,6 +5513,7 @@ existing app can move to NameLang one file at a time, with its own tests still r
 
 ## 27. Not there yet
 
+- A function whose answer may be empty, such as a `string?`. Give `""`, `fail`, or a model with an empty field.
 - Maps with keys that are not text, and maps inside maps or lists.
 - Dates and times, except through .NET or Python.
 - Handling `Failed` for a whole `Each(...)` line. Put the call in a block and handle it there.

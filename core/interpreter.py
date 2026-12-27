@@ -14,7 +14,7 @@ from core.nodes import BY_ZERO, Calculation, COMPARISONS, FAIL_TEXT, broken_rule
 from core import sql
 from core.reading import read_json, write_json
 from core.source import ContractError, LangError
-from core.values import is_map, Map, no_item, no_key, no_text, text_lines, text_lower, text_split, text_upper, round_to, checked, display, element, EnumDef, EnumValue, Fields, holds, Interface, is_list, KINDS, NUMBERS, own, Record, widened
+from core.values import is_map, Map, no_item, no_key, no_text, text_lines, text_lower, text_split, text_upper, round_to, checked, display, element, EnumDef, EnumValue, Fields, holds, Interface, is_list, KINDS, NUMBERS, own, Record, widened, NOTHING
 from core.types import Block, Functions, Node, Value
 
 
@@ -529,7 +529,9 @@ class Interpreter:
 
     def user_call(self, ref: Ref, args: list[Node], this: Any) -> None:
         _, destination = bind_arguments(ref, self.functions[ref.action][0], args)
-        self.put(self.target(destination, ref.line), self.user_answer(ref, args[:-1], this))
+        answer = self.user_answer(ref, args[:-1], this)
+        if destination != ("nothing",):
+            self.put(self.target(destination, ref.line), answer)
 
     def user_answer(self, ref: Ref, args: list[Node], this: Any) -> Value:
         params, body = self.functions[ref.action]
@@ -556,7 +558,9 @@ class Interpreter:
                 missing.add(p.key)
                 value = p.argument_default
             inner.put(p, value)
-        inner.put(result, result.default())
+        silent = result.type == NOTHING
+        if not silent:
+            inner.put(result, result.default())
         inner.self_ref, inner.result_ref = inputs[0], result
         original: dict[str, Any] = {}
 
@@ -579,7 +583,10 @@ class Interpreter:
         try:
             inner.run(body, inputs[0] if inputs[0].type in NUMBERS else None)
         except FunctionReturn as returned:
-            inner.put(result, returned.args[0])
+            if not silent:
+                inner.put(result, returned.args[0])
+        if silent:
+            return None
         validate(result)
         return inner.get(result)
 

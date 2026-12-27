@@ -190,6 +190,7 @@ The compiler checks signatures and argument types. Value checks run at call time
 | [scopes.nl](scopes.nl) | Lazy totals and lists owned by a loop iteration or a function call |
 | [demo.nl](demo.nl) | Lists, ranges, functions and interactive input |
 | [conditions.nl](conditions.nl) | Conditions |
+| [tests/nothing.nl](tests/nothing.nl) | Functions that give nothing back: they only check |
 | [helpers.nl](helpers.nl) | A module with a private function |
 | [tests/methods.nl](tests/methods.nl) | A database whose functions hold statements with SQL between them, and private functions. Python only |
 | [tests/database.nl](tests/database.nl) | A database: SQL in the program, checked before it runs. Python only |

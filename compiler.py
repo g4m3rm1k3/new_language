@@ -23,7 +23,7 @@ from core.nodes import INVERSE, Calculation, FAIL_TEXT, Joined, line_of, located
 from core.parser import Parser
 from core.reading import json_models
 from core.source import LangError, tokenize
-from core.values import element, EnumDef, Fields, Interface, is_group, is_list, is_map, shown, KINDS, NUMBERS
+from core.values import element, EnumDef, Fields, Interface, is_group, is_list, is_map, shown, KINDS, NUMBERS, NOTHING
 from core.types import Block, Functions, Models, Node
 from core.names import ANSWERS, ITEM_TESTS, ONLY_ON, Ref, TEXT_ACTIONS
 
@@ -398,6 +398,9 @@ class Compiler:
             self.failed(s, this)
         elif s[0] == "sql":
             result, _ = self.return_context
+            if result.type == NOTHING:
+                self.emit(self.rows(s[1:5], "int", s[-1]))
+                return
             self.store(result, self.rows(s[1:5], result.type, s[-1]), result.type)
         elif s[0] == "run":
             self.emit(self.rows(s[1][1:5], s[1][6], s[1][5]))
@@ -767,7 +770,10 @@ class Compiler:
     def user_call(self, ref: Ref, args: list[Node], this: Any) -> None:
         _, destination = bind_arguments(ref, self.functions[ref.action][0], args)
         code, kind = self.user_answer(ref, args[:-1], this)
-        self.store(self.target(destination, ref.line), code, kind)
+        if destination == ("nothing",):
+            self.emit(self.to.run(code))
+        else:
+            self.store(self.target(destination, ref.line), code, kind)
 
     def user_answer(self, ref: Ref, args: list[Node], this: Any) -> tuple[str, str]:
         params, body = self.functions[ref.action]
@@ -902,10 +908,11 @@ class Compiler:
         for key in dict.fromkeys(c.bound for c in result.checks if isinstance(c.bound, str)):
             bounds[key] = self.fresh(f"original_{key}")
             self.emit(self.to.local(bounds[key], self.find(key)))
-        out = self.declare(result)
+        silent = result.type == NOTHING
+        out = "" if silent else self.declare(result)
         self.return_context = result, bounds
         self.block(body, Item.of(inputs[0].key, inputs[0].type) if inputs[0].type in NUMBERS else None)
-        if not body or body[-1][0] not in ("return", "fail"):
+        if not silent and (not body or body[-1][0] not in ("return", "fail")):
             self.validate(result, bounds)
             self.emit(self.to.give_back(out))
         name = word.split(".")[1] if "." in word and self.library and self.to is python_target else f"fn_{word.replace('.', '_')}"

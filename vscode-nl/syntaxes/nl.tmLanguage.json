@@ -304,7 +304,7 @@
     },
     {
       "name": "constant.language.nl",
-      "match": "\\b(?:true|false|pi)\\b"
+      "match": "\\b(?:true|false|pi|null)\\b"
     },
     {
       "name": "keyword.control.nl",
@@ -336,7 +336,7 @@
     },
     {
       "name": "entity.name.function.action.nl",
-      "match": "(?<=Each\\()(?!print|loop|this)[a-z]\\w*(?=\\s*,)(?!\\s*,\\s*[a-z]\\w*\\s*\\)\\s*\\{)|(?<=Where\\(|Every\\(|Any\\()(?!this)[a-z]\\w*(?=\\s*[,)])"
+      "match": "(?<=Each\\()(?!print|loop|this)[a-z]\\w*(?=\\s*,|\\s*\\)\\s*;)(?!\\s*,\\s*[a-z]\\w*\\s*\\)\\s*\\{)|(?<=Where\\(|Every\\(|Any\\()(?!this)[a-z]\\w*(?=\\s*[,)])"
     },
     {
       "match": "(\\|)\\s*([A-Z]\\w*)",

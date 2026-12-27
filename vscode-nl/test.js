@@ -27,6 +27,7 @@ const all = `printLine stringFriend; printLine listStringNames; printLine listIn
 printLine sizeShirt; printLine petRex; printLine int?AgeOr(0); printLine boolMember;`;
 
 const PAY = `function pay(intHave, intAmount : > 0, intLeft) { if(intAmountOver(intHave)) { fail "no"; } intLeft = intHave - intAmount; } `;
+const CHECK = `function check(intOne, null) { if(intOneOver(900)) { fail "big"; } } model cup { intSize; function check(null) { if(self.intSizeOver(3)) { fail "big"; } } } `;
 const TOOL = `model tool { stringName; intFlutes : > 0 ? fail "No flutes"; intSlot = 1; } `;
 const SHOP = `
 database shop {
@@ -174,6 +175,14 @@ const PLACES = [
   ["database shop {\nCREATE TABLE IF NOT EXISTS tools (name TEXT);\nfunction f(intB, intC) { self.sql(intGone) { DELETE FROM tools WHERE '}' = ''; } intC = intGo|; }\n}", ["intGone"]],
   ["database shop {\nCREATE TABLE IF NOT EXISTS tools (name TEXT);\nfunction f(intB, intC) { intC = 1; self.sql() { DELETE FROM intB| } } }", [], ["intB"]],
   ["model cup { intSize; private function half(intOut) { intOut = 1; } }\ncupA(1); printLine cupA.ha|;", [], ["half"]],
+  ["function check(intA, nul|) { if(intAOver(3)) { fail \"big\"; } }", ["null"]],
+  [CHECK + "intWalletCh|", ["intWalletCheck"]],
+  [CHECK + "intWalletCheck()|", ["Failed"], ["Or", "Abs"]],
+  [CHECK + "printLine intWalletCh|;", [], ["intWalletCheck"]],
+  [CHECK + "printLine intWallet / 2 | Ch|;", [], ["Check"]],
+  [CHECK + "listIntPricesEach(Ch|);", ["Check"]],
+  [CHECK + "cupA(1); cupA.ch|", ["check"]],
+  [CHECK + "cupA(1); printLine cupA.ch|;", [], ["check"]],
   ["database shop { CREATE TABLE a (b); function f(intB, intC) { SELECT inte| } }", [], ["intWallet"]],
   ["model tool { stringName; intFlutes : > 0 ? f|; }", ["fail"]],
   [TOOL + "toolA(\"x\", 0)|\nprintLine toolA;", ["Failed"], ["Or"]],
