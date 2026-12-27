@@ -12,7 +12,7 @@ from core.types import Models, Value
 ACTIONS = ["HasValue", "Equals", "Not", "Length", "Under",
            "Read", "Over", "Each", "Int", "Add", "Sum", "Max", "Or",
            "DivMod", "AtLeast", "AtMost", "Abs", "Sqrt", "Sin", "Cos", "Tan", "Atan2",
-           "Floor", "Ceiling", "Round", "Near", "Within", "ToDouble", "FromJson", "Where", "Every", "Any", "At", "Split", "Has", "Keys", "Values", "Remove",
+           "Floor", "Ceiling", "Round", "Near", "Within", "ToDouble", "FromJson", "ToJson", "Where", "Every", "Any", "At", "Split", "Has", "Keys", "Values", "Remove",
            "Trim", "Upper", "Lower", "Before", "After", "RemoveStart", "RemoveEnd", "StartsWith", "EndsWith"]
 # The actions on text with one answer, and how many texts each takes.
 TEXT_ACTIONS = {"Trim": 0, "Upper": 0, "Lower": 0, **dict.fromkeys(("Before", "After", "RemoveStart", "RemoveEnd", "StartsWith", "EndsWith"), 1)}
@@ -28,7 +28,7 @@ ITEM_TESTS = ("Where", "Every", "Any")
 BLOCK_ACTIONS = ("Equals", "Not", "HasValue", "Over", "Under", "Near", "Within", "Each")
 # These give back one answer, so a call to them can be used as a value.
 ANSWERS = ("Length", "Sum", "Max", "Or", "AtLeast", "AtMost", "Abs", "Sqrt", "Sin", "Cos", "Tan", "Atan2",
-           "Floor", "Ceiling", "Round", "RoundTo", "At", "Split", "Has", "Keys", "Values", *TEXT_ACTIONS, *ITEM_TESTS)
+           "Floor", "Ceiling", "Round", "RoundTo", "At", "Split", "Has", "Keys", "Values", "ToJson", *TEXT_ACTIONS, *ITEM_TESTS)
 BUILTIN_TYPES = ("string", "int", "double", "bool")
 # comparison -> how many values it takes
 CONDITIONS = {"Equals": 1, "Not": 1, "Over": 1, "Under": 1, "HasValue": 0, "Near": 2, "Within": 2}
@@ -76,7 +76,7 @@ class Ref:
     loop_item = False
     piped = False                   # follows a |, so its answer may be set with =
     owner: str | None = None
-    models: Any = None              # what FromJson may fill
+    models: Any = None              # what FromJson may fill and ToJson may write
 
     def __init__(self, word: str, line: int, actions: Sequence[str] = ACTIONS,
                  models: Models | None = None, functions: Container[str] = ()) -> None:
@@ -126,6 +126,8 @@ class Ref:
         if dot:
             self.member(member, every, models, functions)
         self.path = self.key + (f".{self.field}" if self.field else "")
+        if self.action == "ToJson":
+            self.models = models
 
     def member(self, member: str, actions: Sequence[str], models: Models, functions: Container[str]) -> None:
         """The part after the dot: a field (with any action) or a method."""

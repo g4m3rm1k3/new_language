@@ -4164,6 +4164,78 @@ printLine catNew;
 error: line 3: two fields of cat are called Name, so JSON cannot tell them apart; rename one
 ```
 
+### A model to JSON
+
+`ToJson` is the way back. It writes a model, with everything in it:
+
+```nl
+enum size { Small, Large }
+model item { stringName; double?Weight; }
+model order { intOrderId; stringName; sizeBox = size.Small; boolGift = false; listItemAll; mapIntStock; }
+itemNut("nut", 2.5);
+itemBolt("bolt");
+orderNew(7, 'Ann "A" Lee');
+orderNew.listItemAll(itemNut, itemBolt);
+orderNew.mapIntStock("nut", 4);
+printLine orderNewToJson();
+```
+
+```text
+{"order_id": 7, "name": "Ann \"A\" Lee", "box": "Small", "gift": false, "all": [{"name": "nut", "weight": 2.5}, {"name": "bolt", "weight": null}], "stock": {"nut": 4}}
+```
+
+| In the model | In the JSON |
+| --- | --- |
+| `intOrderId` | `"order_id"`: the name without its type, in small letters |
+| `double?Weight` without a value | `null` |
+| `size.Small` | `"Small"` |
+| `mapIntStock` | an object, with the texts of the map as they are |
+
+A list and a map work too. End with a name to keep the text, or carry on after it:
+
+```nl
+listStringNames("Ann", "Bob");
+printLine listStringNamesToJson();
+listStringNamesToJson(stringBody);
+printLine stringBody;
+mapDoubleSizes("M6", 6.0, "M8", 8.0);
+printLine mapDoubleSizesToJson()Length();
+stringWords = "one two";
+printLine stringWordsSplit(" ")ToJson();
+```
+
+```text
+["Ann", "Bob"]
+["Ann", "Bob"]
+18
+["one", "two"]
+```
+
+What `ToJson` writes, `FromJson` reads back:
+
+```nl
+model order { intOrderId; string?Note; }
+orderNew(7);
+orderNewToJson(stringBody);
+stringBodyFromJson(orderSame);
+if(orderSameEquals(orderNew)) { printLine "the same"; }
+```
+
+```text
+the same
+```
+
+One text or number is not something to send by itself, so put it in a model:
+
+```nl
+intCount = 5;
+printLine intCountToJson();
+```
+
+```text
+error: line 2: ToJson writes a model, a list or a map, not an int
+```
+
 ## 21. Interfaces
 
 An interface says which functions a model must have. A function can then take any of them.

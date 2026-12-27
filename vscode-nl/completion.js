@@ -20,6 +20,8 @@ const real = t => t === "double";
 const numbers = t => t === "listInt" || t === "listDouble";
 const sized = t => text(t) || isList(t) || isMap(t);
 const same = t => (isList(t) || isMap(t) ? element(t) : t);
+/** A model of your own: not an enum, an interface or a database. */
+const isModel = (defs, type) => defs.models[type]?.is === "model";
 const ACTIONS = {
   Each: { on: t => isList(t) || isMap(t), use: "line", doc: "Do something with every item.", example: "listStringNamesEach(printLine);" },
   Add: { on: isList, use: "line", in: ["item"], doc: "Add an item at the end.", example: "listIntPricesAdd(20);" },
@@ -67,6 +69,7 @@ const ACTIONS = {
   Int: { on: text, use: "line", in: ["int?Number"], doc: "Turn text into a whole number. Empty when it is not one.", example: "stringAgeInt(int?Age);" },
   ToDouble: { on: text, use: "line", in: ["double?Number"], doc: "Turn text into a number. Empty when it is not one.", example: "stringSizeToDouble(double?Size);" },
   FromJson: { on: text, use: "line", in: ["Answer"], doc: "Fill a model or a list from JSON. It fails when anything in the JSON is wrong.", example: "stringBodyFromJson(orderNew)Failed(stringWhy) { }" },
+  ToJson: { on: t => isList(t) || isMap(t), models: true, use: "answer", type: () => "string", out: "stringBody", doc: "Write a model, a list or a map as JSON.", example: "printLine orderNewToJson();" },
   Read: { on: text, use: "line", in: ['"Name? "'], doc: "Wait for someone to type.", example: 'stringNameRead("Name? ");' }
 };
 
@@ -190,7 +193,7 @@ function definitions(source, read, loading = []) {
   const heads = [...code.matchAll(/\b(enum|model|interface|database)\s+([a-z]+)\b[^{;]*\{/g)];
   for (const m of heads) if (m[1] !== "enum") {
     const open = m.index + m[0].length - 1;
-    found.models[m[2]] = { fields: [], methods: {}, sql: m[1] === "database", rules: m[1] === "model"
+    found.models[m[2]] = { is: m[1], fields: [], methods: {}, sql: m[1] === "database", rules: m[1] === "model"
       ? [...code.slice(open, closing(code, open)).matchAll(/[;{]\s*([a-z][\w?]*)\s*(?:=[^:;(]*)?:/g)].map(f => f[1]) : [] };
   }
   for (const m of heads) if (m[1] === "enum") found.enums[m[2]] = [];
@@ -513,7 +516,7 @@ function suggest(source, offset, read = () => "", auto = "") {
         doc: `Your function ${small(name)}.` }, 1);
     let order = 2;
     for (const [name, how] of Object.entries(ACTIONS))
-      if (how.on(on.type, on.empty) && (checked || !how.on(on.type, false)) && (!/^(Equals|Not)$/.test(name) || exact(on.type))) add(name, how, order++);
+      if ((how.on(on.type, on.empty) || how.models && isModel(defs, on.type)) && (checked || !how.on(on.type, false)) && (!/^(Equals|Not)$/.test(name) || exact(on.type))) add(name, how, order++);
   };
   const sample = type => defs.enums[type] ? `${type}.${defs.enums[type][0]}`
     : { int: "0", double: "0.0", string: '"text"', bool: "true" }[type] ?? known.find(v => v.type === type)?.name ?? `${type}Name`;
@@ -795,4 +798,4 @@ function say({ type, empty }) {
   return (isList(type) ? `list of ${element(type)}` : isMap(type) ? `map of ${element(type)}` : type) + (empty ? ", may be empty" : "");
 }
 
-module.exports = { suggest, definitions, variables, mask, insideText, closing, bodyEnd, split, say, ACTIONS };
+module.exports = { suggest, isModel, definitions, variables, mask, insideText, closing, bodyEnd, split, say, ACTIONS };

@@ -5,7 +5,7 @@ from typing import Any
 
 from core.nodes import broken_rule
 from core.source import ContractError as Failure, LangError
-from core.values import element, EnumDef, EnumValue, Fields, is_group, is_list, is_map, label, Map, Record
+from core.values import display as text, element, EnumDef, EnumValue, Fields, is_group, is_list, is_map, label, Map, Record, snake
 
 
 def json_value(text):
@@ -103,15 +103,24 @@ def json_rule(at, why):
     return Failure(f'"{at}": {why}')
 
 
-FUNCTIONS = (json_rule, json_value, json_wrong, json_word, json_text, json_bool, json_int, json_double, json_enum, json_list,
+def json_write(value):
+    if isinstance(value, dict):
+        return "{" + ", ".join(f"{json_write(key)}: {json_write(inside)}" for key, inside in value.items()) + "}"
+    if isinstance(value, list):
+        return f"[{', '.join(map(json_write, value))}]"
+    return text(value) if value is None or isinstance(value, (bool, int, float)) else json.dumps(str(value), ensure_ascii=False)
+
+
+FUNCTIONS = (json_write, json_rule, json_value, json_wrong, json_word, json_text, json_bool, json_int, json_double, json_enum, json_list,
              json_map, json_or_null, json_fields)
 PLAIN = {"string": "text", "bool": "bool", "int": "int", "double": "double"}
 
 
-def json_models(kind: str, models: dict[str, Any], line: int) -> list[str]:
-    """The models needed to read this type, or an error when JSON cannot fill it."""
-    if not is_group(kind) and not isinstance(models.get(kind), Fields):
-        raise LangError(f"line {line}: FromJson fills a model, a list or a map, not {'an' if kind[0] in 'aeiou' else 'a'} {kind}", token=line)
+def json_models(kind: str, models: dict[str, Any], line: int, does: str = "FromJson fills") -> list[str]:
+    """The models inside this type, or an error when it cannot be JSON."""
+    definition = models.get(kind)
+    if not is_group(kind) and (not isinstance(definition, Fields) or definition.sql):
+        raise LangError(f"line {line}: {does} a model, a list or a map, not {'an' if kind[0] in 'aeiou' else 'a'} {kind}", token=line)
     found: list[str] = []
 
     def add(kind: str) -> None:
@@ -130,6 +139,18 @@ def json_models(kind: str, models: dict[str, Any], line: int) -> list[str]:
 
     add(kind)
     return found
+
+
+def write_json(value: Any) -> str:
+    """The JSON of a value, for the interpreter."""
+    def plain(value: Any) -> Any:
+        if isinstance(value, list):
+            return [plain(v) for v in value]
+        if isinstance(value, dict):
+            return {snake(label(key)) if isinstance(value, Record) else key: plain(v) for key, v in value.items()}
+        return str(value) if isinstance(value, EnumValue) else value
+
+    return json_write(plain(value))
 
 
 def read_json(text: str, kind: str, models: dict[str, Any]) -> Any:

@@ -178,6 +178,11 @@ def label(key: str) -> str:
     return re.sub(r"^((list|map)[A-Z])?[a-z]+\??", "", key)
 
 
+def snake(name: str) -> str:
+    """diffLines is diff_lines, and OldNo is old_no."""
+    return re.sub(r"(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])", "_", name).lower()
+
+
 def holds(value: Value, kind: str) -> bool:
     """Whether a value has exactly this type."""
     if is_list(kind):

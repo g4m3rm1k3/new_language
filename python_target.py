@@ -6,7 +6,7 @@ from typing import Any
 from core import reading, sql as database
 from core.helpers import only_used
 from core.nodes import INVERSE
-from core.values import element, EnumDef, EnumValue, Fields, is_group, is_list, is_map, KINDS, label, number_text, Record, round_to as round_to_source
+from core.values import element, EnumDef, EnumValue, Fields, is_group, is_list, is_map, KINDS, label, number_text, Record, round_to as round_to_source, snake
 from core.types import Functions, Models, Value
 
 DEFAULT = {"int": "0", "string": '""', "double": "0.0", "bool": "False"}
@@ -367,6 +367,18 @@ def json_function(kind: str, models: Models) -> str:
         return f"lambda value, at: {json_read(kind, models, 'value, at')}"
     return f"read_{cls(kind)}" if kind in models else f"json_{reading.PLAIN[kind]}"
 def from_json(code: str, kind: str, models: Models) -> str: return json_read(kind, models, f'json_value({code}), ""')
+def json_plain(code: str, kind: str, models: Models) -> str:
+    """The value as dicts and lists."""
+    one = element(kind) if is_group(kind) else kind
+    if not isinstance(models.get(one), Fields):
+        return code
+    return f"{{key: write_{cls(one)}(item) for key, item in {code}.items()}}" if is_map(kind) else \
+        f"[write_{cls(one)}(item) for item in {code}]" if is_list(kind) else f"write_{cls(one)}({code})"
+def to_json(code: str, kind: str, models: Models) -> str: return f"json_write({json_plain(code, kind, models)})"
+def json_writer(name: str, fields: Fields, models: Models) -> list[str]:
+    return [f"def write_{cls(name)}(value):", "    return {",
+            *[f"        {string(snake(label(key)))}: {json_plain('value.' + fields.names[key], fields.types[key], models)}," for key in fields],
+            "    }", "", ""]
 def sql(book: str, path: str, name: str, values: dict[str, str], gives: bool, kind: str, models: Models) -> str:
     """The call that runs a query of a database, and reads what it gives."""
     inside = ", ".join(f'"{key}": {value}' for key, value in values.items())

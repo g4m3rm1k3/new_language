@@ -63,6 +63,7 @@ class Compiler:
         self.depth: int = to.depth
         self.temp = 0
         self.json: dict[str, None] = {}             # the models read from JSON
+        self.json_out: dict[str, None] = {}         # the models written to JSON
         self.scopes: list[dict[str, str]] = [{}]    # NL key -> generated name
         self.used: set[str] = set()
         self.checked_keys: list[str] = []           # nullables proven by HasValue
@@ -791,6 +792,9 @@ class Compiler:
             return getattr(self.to, a.lower() + "_")(items, each, test), ref.type if a == "Where" else "bool"
         if a in TEXT_ACTIONS or a == "Has" and ref.type == "string":
             return self.to.worded(a, self.read(ref), *(self.typed(n, "string", this) for n in args)), answer_type(ref, self.functions)
+        if a == "ToJson":
+            self.json_out |= dict.fromkeys(json_models(ref.type, self.models, ref.line))
+            return self.to.to_json(self.read(ref), ref.type, self.models), "string"
         if a in ("Keys", "Values"):
             return getattr(self.to, f"map_{a.lower()}")(self.read(ref)), answer_type(ref, self.functions)
         if a == "Has" or a == "At" and is_map(ref.type):
@@ -1013,6 +1017,7 @@ def compile_program(parser: Parser, program: Block, target: str, *, library: boo
             inner.library, inner.trace = library, trace
             functions.append(inner.function(word))
             compiler.json |= inner.json
+            compiler.json_out |= inner.json_out
     audit(parser.functions, program)        # last, so type errors are reported first
     types = []
     for name, definition in parser.models.items():
@@ -1028,6 +1033,7 @@ def compile_program(parser: Parser, program: Block, target: str, *, library: boo
                        if word.startswith(name + ".")}
             types.append(to.model(name, definition, api, library, methods))
     types += [to.json_reader(name, parser.models[name], parser.models) for name in compiler.json]
+    types += [to.json_writer(name, parser.models[name], parser.models) for name in compiler.json_out]
     if target == "python":
         return to.wrap(compiler.lines, functions, types, parser.libs, library, shared)
     return to.wrap(compiler.lines, functions, types, library, space, beside() if beside else "", dotnet_names)

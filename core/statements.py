@@ -586,6 +586,7 @@ class StatementParser:
                 earlier.append(self.finish_call(node))
                 following = copy.copy(named)
                 following.action, following.line = self.link(named.type, word, line, last, named=True).action, line
+                following.models = self.models
                 node = ("answer", following, self.call_args(following), None)
                 continue
             check_answer(ref, args, self.functions)

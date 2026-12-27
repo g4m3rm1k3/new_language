@@ -1,7 +1,7 @@
 "use strict";
 // Hover and Ctrl+click: what the name under the cursor is, and where it was made.
 // Nothing here needs VS Code, so test.js can check it.
-const { ACTIONS, mask, insideText, closing, bodyEnd, split, say, definitions, variables } = require("./completion");
+const { ACTIONS, isModel, mask, insideText, closing, bodyEnd, split, say, definitions, variables } = require("./completion");
 const capital = name => name[0].toUpperCase() + name.slice(1);
 
 /** The // lines right above an offset. */
@@ -110,7 +110,7 @@ function find(source, offset, file, readOther) {
   const alone = !variable && !isThis;
   if (alone && !/^[A-Z]/.test(part)) return null;
   const action = names.find(n => rest.endsWith(n) && (alone ? rest === n : isThis || rest.length > n.length)
-    && (all.functions[n] || !variable || ACTIONS[n].on(variable.type, variable.empty)));
+    && (all.functions[n] || !variable || ACTIONS[n].on(variable.type, variable.empty) || ACTIONS[n].models && isModel(all, variable.type)));
   const start = action ? to - action.length : to;
   if (action && (offset >= start)) {
     if (all.functions[action]) return answer(start, to, all.functions[action]);

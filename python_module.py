@@ -15,16 +15,11 @@ import python_target
 from compiler import compile_program
 from core.parser import Parser
 from core.source import LangError
-from core.values import EnumDef, Fields, label
+from core.values import EnumDef, Fields, label, snake
 
 HELPERS = "nl_helpers"
 IN_FIELDS = {"field", "copy", "str", "int", "float", "bool", "list"}
 IN_MODULE = {*dir(builtins), *python_target.FUNCTIONS, *python_target.LIBRARIES, "field", "dataclass", "replace", "Enum", "Protocol", "Failure"}
-
-
-def snake(name: str) -> str:
-    """diffLines is diff_lines, and OldNo is old_no."""
-    return re.sub(r"(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])", "_", name).lower()
 
 
 def free(name: str, taken: set[str]) -> str:
@@ -41,6 +36,7 @@ def new_names(parser: Parser, given: dict[str, str] | None = None) -> tuple[dict
     for kind, definition in parser.models.items():
         names[f"M_{kind}"] = free(kind[0].upper() + kind[1:], IN_MODULE)
         names[f"read_M_{kind}"] = f"_read_{kind}"
+        names[f"write_M_{kind}"] = f"_write_{kind}"
         if isinstance(definition, EnumDef):
             members[f"M_{kind}"] = {m: free(snake(m).upper(), {"NAME", "VALUE"}) for m in definition.members}
         elif isinstance(definition, Fields):

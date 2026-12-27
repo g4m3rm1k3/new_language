@@ -5,7 +5,7 @@ from typing import Any
 from core import reading
 from core.helpers import only_used
 from core.nodes import INVERSE
-from core.values import element, EnumDef, EnumValue, Fields, is_group, is_list, is_map, label
+from core.values import element, EnumDef, EnumValue, Fields, is_group, is_list, is_map, label, snake
 from core.types import Functions, Models
 
 CS_TYPE = {"int": "int", "string": "string", "double": "double", "bool": "bool"}
@@ -75,6 +75,19 @@ HELPERS = r'''    public static List<int> Indexes(int count, (int Start, int End
     public static List<string> Letters(string text) => text.EnumerateRunes().Select(letter => letter.ToString()).ToList();
     public static List<string> Split(string text, string by) =>
         by == "" ? throw new ArgumentException("cannot split on an empty text; leave it out to get the letters") : text == "" ? new List<string>() : new List<string>(text.Split(by));
+    public static string ToJson(object? value) => value switch
+    {
+        string text => JsonQuote(text),
+        Enum choice => JsonQuote(choice.ToString()),
+        System.Collections.IDictionary map => "{" + string.Join(", ", map.Keys.Cast<string>().Select(key => JsonQuote(key) + ": " + ToJson(map[key]))) + "}",
+        System.Collections.IList list => "[" + string.Join(", ", list.Cast<object?>().Select(ToJson)) + "]",
+        _ => Text(value),
+    };
+    static string JsonQuote(string text) => "\"" + string.Concat(text.Select(letter => letter switch
+    {
+        '"' => "\\\"", '\\' => "\\\\", '\n' => "\\n", '\r' => "\\r", '\t' => "\\t", '\b' => "\\b", '\f' => "\\f",
+        < ' ' => $"\\u{(int)letter:x4}", _ => letter.ToString(),
+    })) + "\"";
     public static JsonElement Json(string text)
     {
         try { return JsonDocument.Parse(text).RootElement; } catch (JsonException) { throw new Failure("this is not JSON"); }
@@ -376,6 +389,20 @@ def json_function(kind: str, models: Models) -> str:
         return f"Rt.JsonEnum<{cs_type(kind)}>"
     return f"JsonReader.{cs_type(kind)}" if kind in models else f"Rt.Json{reading.PLAIN[kind].capitalize()}"
 def from_json(code: str, kind: str, models: Models) -> str: return json_read(kind, models, f'Rt.Json({code}), ""')
+def json_plain(code: str, kind: str, models: Models) -> str:
+    """The value as dictionaries and lists."""
+    one = element(kind) if is_group(kind) else kind
+    if not isinstance(models.get(one), Fields):
+        return code
+    write = f"JsonWriter.{cs_type(one)}"
+    return f"{code}.ToDictionary(pair => pair.Key, pair => {write}(pair.Value))" if is_map(kind) else \
+        f"{code}.Select({write}).ToList()" if is_list(kind) else f"{write}({code})"
+def to_json(code: str, kind: str, models: Models) -> str: return f"Rt.ToJson({json_plain(code, kind, models)})"
+def json_writer(name: str, fields: Fields, models: Models) -> list[str]:
+    return ["static partial class JsonWriter", "{",
+            f"    public static Dictionary<string, object?> {cs_type(name)}({cs_type(name)} value) => new()", "    {",
+            *[f"        [{string(snake(label(key)))}] = {json_plain('value.' + fields.names[key], fields.types[key], models)}," for key in fields],
+            "    };", "}"]
 def json_reader(name: str, fields: Fields, models: Models) -> list[str]:
     names = ", ".join(string(label(k)) for k in fields)
     required = ", ".join(string(label(k)) for k, (_, optional) in fields.items() if not optional)
@@ -455,7 +482,7 @@ def wrap(lines: list[str], functions: Functions, types: list[str], library: bool
         usings.append("using System.Text.Json;")
     if "List<" in code or "Dictionary<" in code:
         usings.append("using System.Collections.Generic;")
-    if re.search(r"(?<!Math)\.(Select|SelectMany|Where|All|Any|Sum|Max|Aggregate|SequenceEqual|Count|FirstOrDefault|ToList|ToArray)\(", code):
+    if re.search(r"(?<!Math)\.(Select|SelectMany|Where|All|Any|Sum|Max|Aggregate|SequenceEqual|Count|FirstOrDefault|ToList|ToArray|ToDictionary|Cast)\(", code):
         usings.append("using System.Linq;")
     usings += [line for line in names or [] if line not in usings]
     return "\n".join(["// Generated from a .nl file. Edit that instead.", "#nullable enable", *usings, "", code])

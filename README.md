@@ -295,6 +295,7 @@ writing files. See [resolution rules](specification/semantics.md).
 | `Read` | Read text with an optional prompt |
 | `Int`, `ToDouble`, `HasValue`, `Or` | Parse text, test for a value or choose a fallback |
 | `FromJson` | Fill a model, a list or a map from JSON, and say what is wrong with it |
+| `ToJson` | Write a model, a list or a map as JSON |
 | `Equals`, `Not`, `Over`, `Under` | Compare for equality, not equal, greater than or less than |
 | `Within` | Test from a low value up to a high one, both included |
 | `Add` | Append an item to a list |

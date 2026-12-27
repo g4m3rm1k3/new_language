@@ -8,6 +8,7 @@ from typing import Any, NoReturn
 
 from core.names import ACTIONS, ANSWERS, BLOCK_ACTIONS, Ref, TEXT_ACTIONS
 from core.nodes import Calculation, Joined, refs_in
+from core.reading import json_models
 from core.source import LangError
 from core.values import checked, display, element, EnumDef, Fields, is_group, is_list, is_map, own
 from core.types import Block, Functions, Node
@@ -35,6 +36,7 @@ ACTION_RULES = {
     "DivMod": ActionRule((3,)),
     "ToDouble": ActionRule((1,)),
     "FromJson": ActionRule((1,), ("string",)),
+    "ToJson": ActionRule((1,)),
     **dict.fromkeys(("AtLeast", "AtMost", "Atan2", "RoundTo"), ActionRule((2,))),
     **dict.fromkeys(("Abs", "Sqrt", "Sin", "Cos", "Tan", "Floor", "Ceiling", "Round"), ActionRule((1,))),
     "Or": ActionRule((2,)),
@@ -52,6 +54,8 @@ def check_action(ref: Ref, args: list[Node]) -> None:
         fail(f"{ref.action} needs a block")
     if rule.types and ref.type not in rule.types and not ("list" in rule.types and is_list(ref.type) or "map" in rule.types and is_map(ref.type)):
         fail(f"{ref.action} does not work on {ref.type}")
+    if ref.action == "ToJson":
+        json_models(ref.type, ref.models, ref.line, "ToJson writes")
     if ref.action in ANSWERS and len(args) == rule.counts[0] - 1:
         fail(f"end {'Round(2, ...)' if ref.action == 'RoundTo' else ref.action + '(...)'} with where the answer goes, such as {answer_type(ref, {})}New, or print it")
     if ref.action == "Round" and len(args) == 2:
@@ -73,6 +77,8 @@ def answer_type(ref: Ref, functions: Functions) -> str:
         return "bool"
     if ref.action == "Values":
         return "list" + ref.type[3:]
+    if ref.action == "ToJson":
+        return "string"
     if ref.action in ("Split", "Keys"):
         return "listString"
     if ref.action in ("Length", "Floor", "Ceiling", "Round"):

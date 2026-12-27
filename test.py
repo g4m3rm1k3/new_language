@@ -45,6 +45,7 @@ EXPECTED = {
     "not": (here/"tests/not.txt").read_text(),
     "rules": (here/"tests/rules.txt").read_text(),
     "text": (here/"tests/text.txt").read_text(encoding="utf-8"),
+    "to json": (here/"tests/to_json.txt").read_text(encoding="utf-8"),
     "json": (here/"tests/json.txt").read_text(encoding="utf-8"),
     "failures example": "Could not withdraw: Not enough money\n100\n0\n70\n50\n[Not enough money]\nIt does not split in two\n",
     "reasons": "none\nlots\n4\nfull\nlots\n4\n",
@@ -96,6 +97,7 @@ CASES = {
  "rules": ((here/"tests/rules.nl").read_text(), ""),
  "text": ((here/"tests/text.nl").read_text(encoding="utf-8"), ""),
  "json": ((here/"tests/json.nl").read_text(encoding="utf-8"), ""),
+ "to json": ((here/"tests/to_json.nl").read_text(encoding="utf-8"), ""),
  "failures example": ((here/"examples/failures.nl").read_text(), ""),
  "reasons": ('''
     interface bag { function take(intN : > 0 <= 5 ? fail "ignored", intOut : >= 0); }
@@ -993,6 +995,18 @@ json.loads("x")Failed() { printLine "no"; }""", "[1]\n3\n4\n5\nno\n")
     rejects("JSON into a number", 'stringA = "1"; stringAFromJson(intB); printLine intB;')
     rejects("JSON for two fields with one name", 'model pet { intAge; stringAge; } stringA = "{}"; stringAFromJson(petB); printLine petB;')
     rejects("JSON for a model inside a model", 'model pet { intAge; stringAge; } model home { listPetAll; } stringA = "{}"; stringAFromJson(homeB); printLine homeB;')
+    for label, source in {
+        "JSON of a number": "intA = 1; printLine intAToJson();",
+        "JSON of text": 'stringA = "1"; printLine stringAToJson();',
+        "JSON of an enum": "enum size { Small } sizeA = size.Small; printLine sizeAToJson();",
+        "JSON of two fields with one name": 'model pet { intAge; stringAge; } petA(1, "x"); printLine petAToJson();',
+        "JSON of a list of them": 'model pet { intAge; stringAge; } petA(1, "x"); listPetAll(petA); printLine listPetAllToJson();',
+        "JSON of an interface": "interface bag { function size(intOut); } function f(intA, bagB, stringOut) { bagB.size(intC); bagBToJson(stringOut); }",
+        "JSON with a value": "listIntA(1); printLine listIntAToJson(2);",
+        "JSON that goes nowhere": "listIntA(1); listIntAToJson();",
+        "JSON in an int": "listIntA(1); listIntAToJson(intB); printLine intB;",
+    }.items():
+        rejects(label, source)
     rejects("JSON as a value", 'model pet { intAge; } stringA = "{}"; printLine stringAFromJson();')
     rejects("a model without a value when JSON is wrong", 'model pet { intAge; } stringA = "{}"; stringAFromJson(petB)Failed(stringWhy) { printLine stringWhy; } printLine petB;')
     rejects("text as a place", 'listIntA(1); printLine listIntAAt("a");')
@@ -1007,6 +1021,9 @@ json.loads("x")Failed() { printLine "no"; }""", "[1]\n3\n4\n5\nno\n")
     code = compile_source("enum size { Small } model pet { size?Coat; listStringToys; } "
                           "function readPet(stringRaw, petOut) { stringRawFromJson(petOut); }", "csharp", d, library=True)
     check("JSON in a library", "JsonReader.Pet(" in code and "Rt.JsonEnum<Size>" in code and "class Failure" in code, code)
+
+    code = compile_source("model pet { stringName; } function send(listPetAll, stringOut) { listPetAllToJson(stringOut); }", "csharp", d, library=True)
+    check("writing JSON in a library", "JsonWriter.Pet" in code and "using System.Linq;" in code and "JsonReader" not in code, code)
 
     # A database: the same answers from the interpreter and from Python with its .sql file.
     from compiler import main as compile_file

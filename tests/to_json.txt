@@ -1,0 +1,12 @@
+{"tool_id": 7, "note": "a \"b\" \\ c", "box": null, "bag": "Small", "gift": true, "price": 0, "all": [], "by": {}, "rates": {}, "sizes": []}
+{"tool_id": 7, "note": "a \"b\" \\ c", "box": null, "bag": "Large", "gift": true, "price": 3, "all": [{"name": "nut", "weight": 1e-7}, {"name": "bölt 😀", "weight": null}], "by": {"a b": {"name": "nut", "weight": 1e-7}}, "rates": {"x": 2.5}, "sizes": ["Large"]}
+same
+[1, 2]
+[{"name": "nut", "weight": 1e-7}, {"name": "bölt 😀", "weight": null}]
+40
+{"name": "bölt 😀", "weight": null}
+["one\ttwo"]
+[{"name": "nut", "weight": 1e-7}, {"name": "bölt 😀", "weight": null}]
+{"main": {"name": "nut", "weight": 1e-7}, "code": "x"}
+["a", "b"]
+[a, b]

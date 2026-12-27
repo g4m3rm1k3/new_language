@@ -40,7 +40,7 @@ Resolve a reference in this order.
 3. For an undelimited stem, collect every visible action that is a suffix
    leaving at least one character. Actions comprise `HasValue Equals Not
    Length Under Read Over Each Int Add Sum Max Or DivMod AtLeast AtMost Abs Sqrt
-   Sin Cos Tan Atan2 Floor Ceiling Round Near Within ToDouble FromJson Where Every Any
+   Sin Cos Tan Atan2 Floor Ceiling Round Near Within ToDouble FromJson ToJson Where Every Any
    At Split Has Keys Values Remove Trim Upper Lower
    Before After RemoveStart RemoveEnd StartsWith EndsWith` and top-level
    function names with uppercase initials, including imported names. File-local
@@ -122,6 +122,7 @@ is rejected as a second way to write the same thing. `pi` is a double literal.
 | `Keys(out)`, `Values(out)` | map | A list of the keys (`listString`) or of the values, in the map's order |
 | `Remove(key)` | map | Takes the key out. Nothing happens when it isn't there |
 | `FromJson(out)` | string | A model, a list or a map, filled as described under [JSON](#json) |
+| `ToJson(out)` | model, list, map | The value as JSON text, written as described under [JSON](#json) |
 
 Integers are signed 32-bit. Overflow is an error. Strings have Unicode
 code-point length. Plain defaults are 0, false, empty text and an empty list.
@@ -152,6 +153,12 @@ finite number, and an enum is its member as text, ignoring case and spaces aroun
 converted between text, numbers and bools. Two fields of one model with the same name apart from
 their type are rejected before the program runs. The reason starts with the place, such as
 `"items[1].count"`, and is the same in every target. A broken field rule reads `"items[1].count": ` and its reason.
+
+`ToJson(out)` writes a model, a list or a map as one line of JSON, with a space after `,` and `:`. A model
+becomes an object with every field in order. A key is the field's name without its type, in small letters
+with `_` between the words: `intToolId` is `tool_id`. A map keeps its keys. An empty value is `null`,
+an enum is its member as text, and a number is written as `printLine` writes it. In text only `"`, `\` and
+control characters are escaped. `FromJson` reads all of it back.
 
 `list` followed by any built-in, enum or model type is a list of that type:
 `listInt`, `listDouble`, `listCustomer`. Every item must have exactly that type.
@@ -275,7 +282,7 @@ line that gives its answer nowhere is an error. `this` cannot be an input and th
 destination of one call, unless both are the current item: give the item a name. The
 lambda's name exists only inside the lambda, and hides an outer one with that name.
 
-These actions give one answer: `Length At Has Keys Values Trim Upper Lower
+These actions give one answer: `Length At Has Keys Values ToJson Trim Upper Lower
 Before After RemoveStart RemoveEnd StartsWith EndsWith Split Sum Max Or AtLeast AtMost Abs Sqrt Sin Cos Tan
 Atan2 Floor Ceiling Round Where Every Any`. After a call, `Or` gives the value to use when it
 [fails](#failures), because an answer is never null. `DivMod` gives two answers, `Int` and `ToDouble` may give null, and `FromJson` needs to know what to fill, so they need

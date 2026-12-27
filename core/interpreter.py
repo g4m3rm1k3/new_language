@@ -12,7 +12,7 @@ from core.checks import always_sets, answer_place, bind_arguments, bind_inputs, 
 from core.names import ANSWERS, BLOCK_ACTIONS, ITEM_TESTS, ONLY_ON, Ref, TEXT_ACTIONS
 from core.nodes import BY_ZERO, Calculation, COMPARISONS, FAIL_TEXT, broken_rule, FunctionReturn, Joined, located, LOW_FIRST, NUMBER_IN_TEXT
 from core import sql
-from core.reading import read_json
+from core.reading import read_json, write_json
 from core.source import ContractError, LangError
 from core.values import is_map, Map, no_item, no_key, no_text, text_lines, text_lower, text_split, text_upper, round_to, checked, display, element, EnumDef, EnumValue, Fields, holds, Interface, is_list, KINDS, NUMBERS, own, Record, widened
 from core.types import Block, Functions, Node, Value
@@ -597,6 +597,8 @@ class Interpreter:
                 all(map(passes, found)) if a == "Every" else any(map(passes, found))
         if a in TEXT_ACTIONS or a == "Has" and ref.type == "string":
             return self.worded(ref, [self.fit(self.wanted(n, "string", this), "string") for n in args])
+        if a == "ToJson":
+            return write_json(self.get(ref))
         if a in ("Has", "Keys", "Values") or a == "At" and is_map(ref.type):
             found = self.get(ref)
             if a in ("Keys", "Values"):
