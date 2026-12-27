@@ -72,6 +72,7 @@ class Compiler:
         self.in_handler = False
         self.self_type = ""                     # the model whose function is being compiled
         self.library = False                    # other code calls the result
+        self.private: Collection[str] = ()      # the functions it should not call
         self.at: int | None = None              # the line being compiled
         self.trace = ""                         # the .nl file, when C# must report its lines
         self.outside: list[tuple[Ref | str, str]] | None = None    # variables that must be made before a try
@@ -278,6 +279,8 @@ class Compiler:
             found.append((otherwise, *self.expr(otherwise, this)))
             wanted = one_type([given for _, _, given in found])
             return self.to.pick(tests, [self.widen(value, code, given, wanted)[0] for value, code, given in found]), wanted
+        if kind == "rows":
+            return self.rows(node[1:5], node[6], node[5]), node[6]
         if kind == "is":
             return self.condition(node[1], node[2], this)[0], "bool"
         raise LangError(f"'{kind}' cannot be used as a value")
@@ -394,19 +397,14 @@ class Compiler:
         elif s[0] == "failed":
             self.failed(s, this)
         elif s[0] == "sql":
-            _, name, gives, keys, nodes, _ = s
             result, _ = self.return_context
-            values = {key: self.place(node[1]) for key, node in zip(keys, nodes)}
-            own = self.models[self.self_type]
-            kind = element(result.type) if is_list(result.type) else result.type
-            if isinstance(self.models.get(kind), Fields):
-                self.json |= dict.fromkeys(json_models(kind, self.models, s[-1]))
-            self.store(result, self.to.sql(self.self_type, f"{self.find('self')}." + own.names["stringFile"], name, values, gives,
-                                           result.type, self.models), result.type)
+            self.store(result, self.rows(s[1:5], result.type, s[-1]), result.type)
+        elif s[0] == "run":
+            self.emit(self.rows(s[1][1:5], s[1][6], s[1][5]))
         elif s[0] == "together":
             _, ref, body, _ = s
             outside, self.outside = self.outside, None
-            self.open(self.to.together(ref.type, self.read(ref) + "." + ref.fields.names["stringFile"]))
+            self.open(self.to.together(ref.type, self.read(ref), ref.fields.names["stringFile"], self.library))
             self.scoped(body, this)
             self.close()
             self.outside = outside
@@ -461,6 +459,20 @@ class Compiler:
             self.py_set(s, this)
         else:
             raise LangError("this line does nothing")
+
+    def rows(self, query: Node, kind: str, line: int) -> str:
+        """The call that runs the SQL of a database."""
+        name, gives, keys, nodes = query
+        values = {}
+        for key, (_, ref) in zip(keys, nodes):
+            found = values[key] = self.place(ref)
+            if found is None:
+                self.fail(ref, f"{ref.key} does not exist here")
+        one = element(kind) if is_list(kind) else kind
+        if isinstance(self.models.get(one), Fields):
+            self.json |= dict.fromkeys(json_models(one, self.models, line))
+        own = self.models[self.self_type]
+        return str(self.to.sql(self.self_type, f"{self.find('self')}." + own.names["stringFile"], name, values, gives, kind, self.models))
 
     def failed(self, s: Node, this: Any) -> None:
         """A call, and what to do when it fails."""
@@ -762,7 +774,11 @@ class Compiler:
         *inputs, result = params
         nodes = bind_inputs(ref, params, args)
         codes = []
+        method = self.library and self.to is python_target and "." in ref.action       # a method of the class itself
         for p, node in zip(inputs, nodes):
+            if method and p.key == "self":
+                codes.append(self.expr(node, this)[0])
+                continue
             if node is None:
                 codes.append(self.to.null)
                 continue
@@ -782,7 +798,7 @@ class Compiler:
             if kind != p.type:
                 self.fail(ref, f"{p.key} needs a {p.type}, got a {kind}")
             codes.append(self.copied(code, kind))
-        if body is None:
+        if body is None or method:
             callee = f"{codes.pop(0)}.{ref.action.split('.')[1]}"
         else:
             callee = "fn_" + ref.action.replace(".", "_")
@@ -892,7 +908,8 @@ class Compiler:
         if not body or body[-1][0] not in ("return", "fail"):
             self.validate(result, bounds)
             self.emit(self.to.give_back(out))
-        return self.to.function(f"fn_{word.replace('.', '_')}", signature, result.type, self.lines, self.library)
+        name = word.split(".")[1] if "." in word and self.library and self.to is python_target else f"fn_{word.replace('.', '_')}"
+        return self.to.function(name, signature, result.type, self.lines, self.library and (self.to is python_target or word not in self.private))
 
     def call(self, ref: Ref, args: list[Node], this: Any) -> None:
         a = ref.action
@@ -1018,16 +1035,22 @@ def compile_program(parser: Parser, program: Block, target: str, *, library: boo
         if isinstance(definition, Fields):
             method_names = [word.split(".")[1] for word in parser.functions if word.startswith(name + ".")]
             definition.names = to.property_names(name, definition, method_names)
+            definition.whole = library and to is python_target
     # Globals used by the main program; functions never see them.
     compiler = Compiler(parser.globals, to, parser.functions, parser.models)
     compiler.trace = trace
     compiler.block(program)
     functions = []
+    bodies: dict[str, list[list[str]]] = {}         # the functions that go inside a Python class
     for word, (_, body) in parser.functions.items():
         if body is not None and word not in outside:
             inner = Compiler([], to, parser.functions, parser.models)
-            inner.library, inner.trace = library, trace
-            functions.append(inner.function(word))
+            inner.library, inner.trace, inner.private = library, trace, parser.private
+            lines = inner.function(word)
+            if library and to is python_target and "." in word:
+                bodies.setdefault(word.split(".")[0], []).append(lines)
+            else:
+                functions.append(lines)
             compiler.json |= inner.json
             compiler.json_out |= inner.json_out
     audit(parser.functions, program)        # last, so type errors are reported first
@@ -1042,10 +1065,11 @@ def compile_program(parser: Parser, program: Block, target: str, *, library: boo
         else:
             api = parser.models.get(definition.implements)
             methods = {word.split(".")[1]: params for word, (params, body) in parser.functions.items()
-                       if word.startswith(name + ".")}
-            types.append(to.model(name, definition, api, library, methods))
-    types += [to.json_reader(name, parser.models[name], parser.models) for name in compiler.json]
-    types += [to.json_writer(name, parser.models[name], parser.models) for name in compiler.json_out]
+                       if word.startswith(name + ".") and word not in parser.private}
+            types.append(to.model(name, definition, api, library, methods, bodies.get(name, [])) if to is python_target else
+                         to.model(name, definition, api, library, methods))
+    types += [to.json_reader(name, parser.models[name], parser.models) for name in compiler.json if not parser.models[name].whole]
+    types += [to.json_writer(name, parser.models[name], parser.models) for name in compiler.json_out if not parser.models[name].whole]
     if target == "python":
         return to.wrap(compiler.lines, functions, types, parser.libs, library, shared)
     return to.wrap(compiler.lines, functions, types, library, space, beside() if beside else "", dotnet_names)

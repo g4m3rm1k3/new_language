@@ -15,10 +15,10 @@ import python_target
 from compiler import compile_program
 from core.parser import Parser
 from core.source import LangError
-from core.values import EnumDef, Fields, label, snake
+from core.values import EnumDef, Fields, is_group, label, snake
 
 HELPERS = "nl_helpers"
-IN_FIELDS = {"field", "copy", "str", "int", "float", "bool", "list"}
+IN_FIELDS = {"field", "copy", "str", "int", "float", "bool", "list", "dict", "json_names"}
 IN_MODULE = {*dir(builtins), *python_target.FUNCTIONS, *python_target.LIBRARIES, "field", "dataclass", "replace", "Enum", "Protocol", "Failure"}
 
 
@@ -35,8 +35,6 @@ def new_names(parser: Parser, given: dict[str, str] | None = None) -> tuple[dict
     fields: dict[str, tuple[str, str]] = {}
     for kind, definition in parser.models.items():
         names[f"M_{kind}"] = free(kind[0].upper() + kind[1:], IN_MODULE)
-        names[f"read_M_{kind}"] = f"_read_{kind}"
-        names[f"write_M_{kind}"] = f"_write_{kind}"
         if isinstance(definition, EnumDef):
             members[f"M_{kind}"] = {m: free(snake(m).upper(), {"NAME", "VALUE"}) for m in definition.members}
         elif isinstance(definition, Fields):
@@ -53,15 +51,19 @@ def new_names(parser: Parser, given: dict[str, str] | None = None) -> tuple[dict
             short = free(snake(made[2:]), IN_FIELDS)
         names[made] = short
     for word in parser.functions:
-        names[f"fn_{word.replace('.', '_')}"] = "_" + snake(word.replace(".", "_")) if "." in word else free(snake(word), IN_MODULE)
+        if "." not in word:
+            names[f"fn_{word}"] = "_" + snake(word) if word in parser.private else free(snake(word), IN_MODULE)
     inputs = [p for params, _ in parser.functions.values() for p in params[:-1] if p.argument_default is not None]
     for p in inputs:        # a default that breaks its own rule is allowed, so there the given value stays apart
         if not any(q.checks for q in inputs if q.key == p.key):
             names[f"_given_{p.key}"] = p.key
-    for method in {word.split(".")[1] for word in parser.functions if "." in word}:
+    for method in dict.fromkeys(word.split(".")[1] for word in parser.functions if "." in word):
+        hidden = {word in parser.private for word in parser.functions if word.endswith("." + method)}
+        if len(hidden) > 1:
+            raise LangError(f"{method[0].lower()}{method[1:]} is private in one model and not in another, and Python needs one name; rename one")
         kept = {names[python_target.prop(key)] for kind, definition in parser.models.items()
                 if isinstance(definition, Fields) and f"{kind}.{method}" in parser.functions for key in definition}
-        names["." + method] = free(snake(method), kept | {"copy"})
+        names["." + method] = "_" + snake(method) if True in hidden else free(snake(method), kept | IN_FIELDS)
     names |= {made: name for made, name in given.items() if made in names}
     for kind, definition in parser.models.items():
         own = [names[python_target.prop(key)] for key in definition] if isinstance(definition, Fields) else []
@@ -91,7 +93,7 @@ def names_from(parser: Parser, load: Callable[[str], Parser]) -> dict[str, str]:
             if given.setdefault(one, theirs[one]) != theirs[one]:
                 raise LangError(f"{new} in {source}.nl has a field that another model here has too, "
                                 f"and Python would call it {theirs[one]} and {given[one]}; rename one")
-        if new == old:
+        if new == old and "." not in new:
             given[generated(parser, new)] = theirs[generated(parser, new)]
     return given
 
@@ -132,7 +134,7 @@ def write_module(parser: Parser, name: str, dot: str, load: Callable[[str], Pars
     names, members = new_names(parser, names_from(parser, load))
     taken: dict[str, list[str]] = {}        # the file, and what comes from it
     for new, (source, old) in parser.origin.items():
-        if re.search(rf"\b{generated(parser, new)}\b", code):
+        if "." not in new and re.search(rf"\b{generated(parser, new)}\b", code):
             other = load(source)
             there, here = names_of(other, load)[generated(other, old)], names[generated(parser, new)]
             taken.setdefault(source, []).append(there if here == there else f"{there} as {here}")
@@ -149,6 +151,15 @@ def write_module(parser: Parser, name: str, dot: str, load: Callable[[str], Pars
             body = re.sub(rf"(?m)^    {member} = ", f"    {new} = ", body)
         code = f"{head}class {kind}(str, Enum):\n{body}{end}{rest}"
     code = renamed(code, names, members)
+    for kind, definition in parser.models.items():       # most classes say it themselves
+        if isinstance(definition, Fields) and not definition.sql:
+            plain = [snake(label(key)) for key in definition]
+            told = [names[python_target.prop(key)] for key in definition] == plain and all(
+                optional == ("?" in key or is_group(definition.types[key])) for key, (_, optional) in definition.items()) and all(
+                "".join(part[:1].upper() + part[1:] for part in name.split("_")) == label(key) for name, key in zip(plain, definition))
+            if told:
+                head, here, rest = code.partition(f"\nclass {names[f'M_{kind}']}:\n")
+                code = head + here + re.sub(r'    json_names = "[^"]*"\n', "", rest, count=1) if here else code
     lines = code.split("\n")
     code = "\n".join(line for above, line in zip(["", *lines], lines)       # only an empty block needs pass
                      if line.strip() != "pass" or above.endswith(":"))

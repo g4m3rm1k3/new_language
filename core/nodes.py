@@ -97,6 +97,8 @@ def line_of(node: Any) -> int | None:
 
     if node[0] in ("print", "return", "fail"):
         return int(node[2])
+    if node[0] == "run":
+        return int(node[1][5])
     if node[0] in ("pyset", "netset", "pycall", "net"):
         return next(places(node[-1:]), None) or next(places(node), None)
     return next((ref.line for ref in refs_in(node)), None) or next(places(node), None)

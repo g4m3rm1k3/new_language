@@ -190,7 +190,7 @@ def indexes(count, bounds):
 
 HELPERS = HELPERS.replace("ROUND_TO", inspect.getsource(round_to_source).strip())
 HELPERS = HELPERS.replace("NUMBER_TEXT", inspect.getsource(number_text).strip())
-HELPERS += "\n\n".join("\n" + inspect.getsource(helper) for helper in reading.FUNCTIONS)
+HELPERS += "\n\n".join("\n" + inspect.getsource(helper) for helper in (*reading.SHARED, *reading.FUNCTIONS))
 HELPERS += '''
 
 
@@ -199,7 +199,7 @@ def sql_text(file):
 
 
 ''' + "\n\n".join("\n" + inspect.getsource(helper) for helper in database.FUNCTIONS)
-LIBRARIES = ("contextlib", "decimal", "json", "math", "pathlib", "re", "sqlite3", "threading")
+LIBRARIES = ("contextlib", "dataclasses", "decimal", "json", "math", "pathlib", "re", "sqlite3", "threading", "typing")
 FUNCTIONS = {part[4:part.index("(")]: part.strip() + "\n\n\n" for part in re.split(r"\n+(?=def )", HELPERS)}
 
 depth, pass_line = 1, ["pass"]
@@ -216,7 +216,7 @@ def declare(name: str, kind: str, nullable: bool) -> str:
     return f"{name} = {'None' if nullable else default(kind)}"
 
 
-def start(name: str, kind: str, nullable: bool, code: str) -> str: return f"{name} = {code}"
+def start(name: str, kind: str, nullable: bool, code: str) -> str: return f"{name} = {bare(code)}"
 
 
 def create(model: str, values: list[Any]) -> str:
@@ -239,35 +239,54 @@ def interface(name: str, methods: Any, library: bool = False) -> list[str]:
               for m, ps in methods.items()], ""]
 
 
-def model(name: str, fields: Fields, api: Any, library: bool, methods: dict[str, Any]) -> list[str]:
+class Joined(str):
+    """Text made with +, in brackets. More text may be added inside them."""
+
+
+def bare(code: str) -> str:
+    """Code that stands alone, so text needs no brackets around it."""
+    return code[1:-1] if isinstance(code, Joined) else code
+
+
+def json_names(fields: Fields) -> str:
+    return " ".join(label(key) + "?" * optional for key, (_, optional) in fields.items())
+
+
+def model(name: str, fields: Fields, api: Any, library: bool, methods: dict[str, Any], bodies: list[list[str]]) -> list[str]:
+    """bodies holds the functions of the model, when the class has them itself."""
     lines, shown, copies = [], [], []
     for key, (default, _) in fields.items():
         kind, own = fields.types[key], fields.names[key]
+        empty = " | None" if "?" in key or default is None else ""
         if is_list(kind):
-            lines.append(f"    {own}: list = field(default_factory=list)")
+            lines.append(f"    {own}: {hint(kind) if library else 'list'} = field(default_factory=list)")
         elif is_map(kind):
-            lines.append(f"    {own}: dict = field(default_factory=dict)")
+            lines.append(f"    {own}: {hint(kind) if library else 'dict'} = field(default_factory=dict)")
         elif isinstance(default, Record):
-            lines.append(f"    {own}: {cls(kind)} = field(default_factory={cls(kind)})")
+            lines.append(f"    {own}: {cls(kind)}{empty} = field(default_factory={cls(kind)})")
         elif isinstance(default, EnumValue):
-            lines.append(f"    {own}: {cls(kind)} = {enum_value(kind, default.name)}")
+            lines.append(f"    {own}: {cls(kind)}{empty} = {enum_value(kind, default.name)}")
         else:
-            lines.append(f"    {own}: {hint(kind)}{' | None' if default is None else ''} = {default!r}")
+            lines.append(f"    {own}: {hint(kind)}{empty} = {default!r}")
         if is_group(kind) or isinstance(default, Record):
             copies.append(copy("self." + own, kind))
         else:
             copies.append("self." + own)
         shown.append(f"{label(key)}={{{'show_list' if is_list(kind) else 'show_map' if is_map(kind) else 'text'}(self.{own})}}")
     title = name[0].upper() + name[1:]
-    if library or api:
-        for method, params in methods.items() if library else api.methods.items():
-            params = params[1:] if library else params
+    if library and not fields.sql:
+        lines.append(f'    json_names = "{json_names(fields)}"')
+    if api and not library:
+        for method, params in api.methods.items():
             args = "".join(", " + p.key for p in params[:-1])
             lines.append(f"    def {method}(self{args}):")
             lines.append(f"        return fn_{name}_{method}(self.copy(){args})")
     if fields.sql:
         path = f'"{name}.sql", self.{fields.names["stringFile"]}'
-        lines += ["    def together(self):", f"        return sql_together({path})", "    def close(self):", f"        sql_book({path}, close=True)"]
+        lines += [*([""] if library else []), "    def together(self):", f"        return sql_together({path})", *([""] if library else []),
+                  "    def close(self):", f"        sql_book({path}, close=True)"]
+    if library:
+        lines += [line for body in bodies for line in ("", *("    " + line if line else line for line in body))]
     if fields.rules:
         lines += ["", "    def __setattr__(self, name, value):"]
         for key, rules in fields.rules.items():
@@ -282,8 +301,8 @@ def prompt(code: str) -> str: return f'print({code}, end="", flush=True)'
 def handler(name: str) -> str: return f"def {name}(*_):"
 def shared(names: list[str]) -> str: return "nonlocal " + ", ".join(names)
 def from_library(code: str, kind: str) -> Value: return f"from_library({code}, {KINDS[kind].__name__})"
-def local(name: str, code: str) -> str: return f"{name} = {code}"
-def assign(name: str, code: str) -> str: return f"{name} = {code}"
+def local(name: str, code: str) -> str: return f"{name} = {bare(code)}"
+def assign(name: str, code: str) -> str: return f"{name} = {bare(code)}"
 def initialize(name: str, kind: str) -> str:
     return f"if {name} is None: {name} = {default(kind)}"
 def append(name: str, code: str) -> str: return f"{name}.append({code})"
@@ -323,6 +342,8 @@ def entries(items: str, key: str, item: str, pair: str) -> tuple[str, str, str]:
     return f"for {key}, {item} in list({items}.items()):", key, item
 def list_of(items: str, kind: str) -> str: return "[" + ", ".join(items) + "]"
 def math(op: str, a: str, b: str, kind: str) -> str:
+    if kind == "string":
+        return b if a == "''" else Joined(f"({bare(a)} + {b})")
     if op in ("/", "%"):
         return f"{'divide' if op == '/' else 'remainder'}({a}, {b})"
     return f"int32({a} {op} {b})" if kind == "int" else f"fin({a} {op} {b})" if kind == "double" else f"({a} {op} {b})"
@@ -365,6 +386,8 @@ def json_read(kind: str, models: Models, value: str) -> str:
 def json_function(kind: str, models: Models) -> str:
     if is_group(kind) or isinstance(models.get(kind), EnumDef):
         return f"lambda value, at: {json_read(kind, models, 'value, at')}"
+    if kind in models and models[kind].whole:
+        return f"json_model({cls(kind)})"
     return f"read_{cls(kind)}" if kind in models else f"json_{reading.PLAIN[kind]}"
 def from_json(code: str, kind: str, models: Models) -> str: return json_read(kind, models, f'json_value({code}), ""')
 def json_plain(code: str, kind: str, models: Models) -> str:
@@ -372,6 +395,8 @@ def json_plain(code: str, kind: str, models: Models) -> str:
     one = element(kind) if is_group(kind) else kind
     if not isinstance(models.get(one), Fields):
         return code
+    if models[one].whole:
+        return f"json_plain({code})"
     return f"{{key: write_{cls(one)}(item) for key, item in {code}.items()}}" if is_map(kind) else \
         f"[write_{cls(one)}(item) for item in {code}]" if is_list(kind) else f"write_{cls(one)}({code})"
 def to_json(code: str, kind: str, models: Models) -> str: return f"json_write({json_plain(code, kind, models)})"
@@ -389,7 +414,8 @@ def sql(book: str, path: str, name: str, values: dict[str, str], gives: bool, ki
     if isinstance(models.get(one), Fields):
         return f'json_list({json_function(one, models)}, {rows}, "")' if is_list(kind) else f'{json_function(one, models)}(sql_one({rows}), "")'
     return f"[{json_read(one, models, '*sql_cell(row)')} for row in {rows}]" if is_list(kind) else json_read(one, models, f"*sql_cell(sql_one({rows}))")
-def together(book: str, path: str) -> str: return f'with sql_together("{book}.sql", {path}):'
+def together(book: str, owner: str, path: str, library: bool) -> str:
+    return f"with {owner}.together():" if library else f'with sql_together("{book}.sql", {owner}.{path}):'
 def start_value(fields: Fields, key: str) -> str:
     """What a field that may be left out starts with."""
     first, kind = fields[key][0], fields.types[key]
@@ -439,7 +465,7 @@ def caught(name: str, anything: bool = False) -> str:
     kind = "Exception" if anything else "Failure"
     return f"except {kind} as {name}:" if name else f"except {kind}:"
 def reason(name: str) -> str: return f"str({name})"
-def fail(why: str, line: int = 0) -> str: return f"raise Failure({why})" + (f"  # line {line}" if line else "")
+def fail(why: str, line: int = 0) -> str: return f"raise Failure({bare(why)})" + (f"  # line {line}" if line else "")
 def or_failed(call: str, fallback: str, anything: bool = False) -> str:
     return f"or_{'any' if anything else 'else'}(lambda: {call}, lambda: {fallback})"
 def joined(word: str, tests: list[str]) -> str: return f" {word} ".join(tests)
@@ -448,8 +474,8 @@ def any_failed(tests: list[str]) -> str: return " or ".join(tests)
 
 def function(name: str, params: list[tuple[str, str, bool]], result: Any, lines: list[str], library: bool = False) -> list[str]:
     if library:         # other Python calls it, so say what goes in and out
-        head = ", ".join(f"{p}: {hint(kind)}{' | None = None' if optional else ''}" for p, kind, optional in params)
-        return [f"def {name}({head}) -> {hint(result)}:", *lines, "", ""]
+        head = ", ".join(p if p == "self" else f"{p}: {hint(kind)}{' | None = None' if optional else ''}" for p, kind, optional in params)
+        return [f"def {name}({head}) -> {hint(result)}:", *lines, *([] if params and params[0][0] == "self" else ["", ""])]
     return [f"def {name}({', '.join(p for p, _, _ in params)}):", *lines, ""]
 def hint(kind: str) -> str:
     return f"dict[str, {hint(element(kind))}]" if is_map(kind) else f"list[{hint(element(kind))}]" if is_list(kind) else KINDS[kind].__name__ if kind in KINDS else cls(kind)
@@ -491,5 +517,6 @@ def wrap(lines: list[str], functions: Functions, types: list[str], libs: dict[st
     if "@dataclass" in code:
         used = [name for name in ("dataclass", "field") if re.search(rf"(?<![\w.]){name}\b", code)]
         needed.append(f"from dataclasses import {', '.join(used)}")
-    top = "\n".join(["# Generated from a .nl file. Edit that instead.", *needed, *imports])
+    later = ["from __future__ import annotations"] if library and "\n    def " in code else []     # a class may name itself
+    top = "\n".join(["# Generated from a .nl file. Edit that instead.", *later, *needed, *imports])
     return top + "\n\n\n" + helpers + code

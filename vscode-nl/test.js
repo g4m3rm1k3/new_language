@@ -33,6 +33,7 @@ database shop {
   CREATE TABLE IF NOT EXISTS tools (name TEXT); // it's } here
   function add(stringName, intChanged) { INSERT INTO tools VALUES (:stringName), ('}'); }
   function count(intCount) { SELECT COUNT(*) FROM tools; }
+  private function wipe(intChanged) { DELETE FROM tools; }
 }
 shopMain(":memory:"); printLine shopMain; `;
 // [the line, the first offers, labels that must not be there]
@@ -168,6 +169,11 @@ const PLACES = [
   [SHOP + "intDone = 0; printLine intDone; shopMain.add(\"x\", intDone)|", ["Failed"], ["Or"]],
   [SHOP + "printLine shopMain.count()|;", ["Or"], ["Failed"]],
   [SHOP + "shopMainT|", ["shopMainTogether { }"]],
+  [SHOP + "printLine shopMain.w|;", [], ["wipe"]],
+  ["database shop {\nCREATE TABLE IF NOT EXISTS tools (name TEXT);\nprivate function wipe(intChanged) { DELETE FROM tools; }\nfunction f(intB, intC) { intC = 1;\nself.w|\n}\n}", ["wipe"]],
+  ["database shop {\nCREATE TABLE IF NOT EXISTS tools (name TEXT);\nfunction f(intB, intC) { self.sql(intGone) { DELETE FROM tools WHERE '}' = ''; } intC = intGo|; }\n}", ["intGone"]],
+  ["database shop {\nCREATE TABLE IF NOT EXISTS tools (name TEXT);\nfunction f(intB, intC) { intC = 1; self.sql() { DELETE FROM intB| } } }", [], ["intB"]],
+  ["model cup { intSize; private function half(intOut) { intOut = 1; } }\ncupA(1); printLine cupA.ha|;", [], ["half"]],
   ["database shop { CREATE TABLE a (b); function f(intB, intC) { SELECT inte| } }", [], ["intWallet"]],
   ["model tool { stringName; intFlutes : > 0 ? f|; }", ["fail"]],
   [TOOL + "toolA(\"x\", 0)|\nprintLine toolA;", ["Failed"], ["Or"]],

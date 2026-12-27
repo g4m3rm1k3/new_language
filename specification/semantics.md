@@ -20,7 +20,7 @@ capitalized name belongs to the word. In `int?Age` it denotes nullability.
 After a requirement, `?`, `??` and `???` introduce defaults.
 
 Keywords are contextual. Declaration heads are `target using from as enum
-interface implements model function example`. Control and expression words include
+interface implements model function example private`. Control and expression words include
 `if elseIf else ElseIf Else loop untilMax return this self print printLine and or end global`. Python additionally
 uses `handler` and the `py` prefix. Type names use lowercase ASCII letters.
 The built-in types and `list map this self end global if else loop function return enum interface
@@ -491,13 +491,24 @@ in one type. These rules hold:
 - Not there: types in `< >`, events, `ref` and `out` inputs, operators on objects, lists of objects,
   packages from NuGet, and .NET names in WinUI windows.
 
+### Private functions
+
+`private function f(...)` can only be used where it is written: by the functions of the same model or database, or at the
+top level by its own file, whose other functions may still need it after an import. Every other function is public, and `public` and `protected`
+are rejected. A function that an interface needs cannot be private, and fields cannot be private. Python modules of a project start its
+name with `_`. A C# library makes it `internal`, or leaves the method out of the record.
+
+### Databases
+
 `database book { }` holds SQLite SQL and needs `target python;` alone. Its text up to the first function makes the
-tables, and runs each time the file is opened. Each function holds one statement. These rules hold:
+tables, and runs each time the file is opened. A function holds one piece of SQL, or statements as in a model. These rules hold:
 
 - `bookMain("file.db")` names the file; the first use opens it. Variables with the same file share one connection.
   Foreign keys are checked. A function that is not in the database may take one as its first input.
+- Between statements, `self.sql(name) { }` runs one piece of SQL. `:x` in it is any variable that exists there, also an empty one.
+  `self.sql() { }` is for SQL that gives no rows. `Failed` may follow the `}`. A block that starts with a NameLang name or word holds statements.
 - `:name` is an input or, with a dot, a field of an input. Every input is used. A list or map of plain values goes in as JSON, a bool as
-  1 or 0 and an enum as its member. Inputs have no requirements or defaults here.
+  1 or 0 and an enum as its member. Inputs have no requirements or defaults when the function is one piece of SQL.
 - Rows fill the last name: a model by the [JSON](#json) rules, one plain value, or a list of either. Not a list
   needs exactly one row. A statement without rows answers with how many rows it changed, as an int.
 - The checker makes the tables twice in an empty database and tries every statement on them. Column types are
@@ -505,7 +516,7 @@ tables, and runs each time the file is opened. Each function holds one statement
 - `bookMainTogether { }` is one transaction. It is kept when the block ends or returns, and undone when a failure leaves
   it. One inside another can be undone by itself. Other threads wait for it.
 - Any use of a database can fail, so `Failed` and `Or` are allowed, also after the block of `Together`.
-- `close`, `together` and `copy` cannot be names of its functions. The Python class has the first two.
+- `close`, `together`, `sql` and `copy` cannot be names of its functions. The Python class has the first two.
 
 The generated Python reads the SQL from `book.sql` beside it, which the compiler writes. It refuses to replace a
 file with that name that it did not write.
@@ -521,7 +532,7 @@ gives one list. `newLine` has no other use.
 
 `python nl.py build folder` builds a folder with a `project.nl` that holds one line,
 `target python;`. Each `.nl` file of definitions becomes a module beside the copied files.
-Functions, fields and methods get lowercase names with `_`, models and enums a capital, and enum
+The functions of a model or a database are methods of its class. Functions, fields and methods get lowercase names with `_`, models and enums a capital, and enum
 members capitals with their NL name as value. A member is also a Python string. A name Python or the file already uses gets a `_`
 at its end. A `.nl` file may use another in the same folder, which becomes an import. The functions all
 of them need are written to `nl_helpers.py` in that folder. A `.py` file or folder beside a `.nl` file is found before an installed library.

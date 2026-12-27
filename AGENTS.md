@@ -23,6 +23,8 @@ Read [the portable semantics](specification/semantics.md) and
   normal Python names. Its files share `nl_helpers.py`, which every build writes.
 - `core/sql.py` checks the SQL of a `database` and runs it. Generated Python gets a copy of its functions, and the SQL goes in a `.sql` file.
 - `core/reading.py` reads JSON. The interpreter uses it, and generated Python gets a copy of its functions.
+- Look for an existing function before writing one, and put what repeats in one place. Keep functions that work on a model or a database inside it,
+  and mark the ones only it uses `private`.
 - When changing semantics, update the interpreter and both targets. Add expected
   output and rejection cases to `test.py`. Run `python test.py`. Preserve tests
   for invalid versus missing defaults, aliases, scoped values and ambiguous names.

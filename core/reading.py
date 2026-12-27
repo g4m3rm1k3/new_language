@@ -1,6 +1,8 @@
 """Reading JSON into models and lists. The generated Python gets a copy of these functions."""
+import dataclasses
 import json
 import math
+import typing
 from typing import Any
 
 from core.nodes import broken_rule
@@ -111,6 +113,72 @@ def json_write(value):
     return text(value) if value is None or isinstance(value, (bool, int, float)) else json.dumps(str(value), ensure_ascii=False)
 
 
+def json_names(kind):
+    """The names of a model's fields in JSON. One that may be left out ends with ?."""
+    own = getattr(kind, "json_names", "")
+    if own:
+        return own.split()
+    found = []
+    for name, hint in typing.get_type_hints(kind).items():
+        empty = type(None) in typing.get_args(hint) or typing.get_origin(hint) in (list, dict)
+        found.append("".join(part[:1].upper() + part[1:] for part in name.split("_")) + "?" * empty)
+    return found
+
+
+def json_reader(hint):
+    """What reads a value of this Python type, given the value and where it stands."""
+    inside = [json_reader(part) for part in typing.get_args(hint) if part is not type(None)]
+    if dataclasses.is_dataclass(hint):
+        return json_model(hint)
+    if typing.get_origin(hint) is list:
+        return lambda value, at: json_list(inside[-1], value, at)
+    if typing.get_origin(hint) is dict:
+        return lambda value, at: json_map(inside[-1], value, at)
+    if type(None) in typing.get_args(hint):
+        return lambda value, at: json_or_null(inside[-1], value, at)
+    if hasattr(hint, "__members__"):
+        return lambda value, at: json_enum(hint, value, at)
+    if hint is str:
+        return lambda value, at: json_text(value, at)
+    if hint is bool:
+        return lambda value, at: json_bool(value, at)
+    return lambda value, at: json_int(value, at) if hint is int else json_double(value, at)
+
+
+def json_model(kind):
+    """What reads a model from JSON, or from a row of a database."""
+    hints, parts = typing.get_type_hints(kind), dataclasses.fields(kind)
+    names = dict(zip(json_names(kind), parts))
+    readers = {f.name: json_reader(hints[f.name]) for f in parts}
+
+    def read(value, at):
+        found = json_fields(value, at, kind.__name__.rstrip("_").lower(), [n.rstrip("?") for n in names], [n for n in names if n[-1] != "?"])
+        made = kind.__new__(kind)
+        for name, part in names.items():
+            if name.rstrip("?") not in found:
+                setattr(made, part.name, part.default if part.default_factory is dataclasses.MISSING else part.default_factory())
+                continue
+            inside, path = found[name.rstrip("?")]
+            ready = readers[part.name](inside, path)
+            try:
+                setattr(made, part.name, ready)
+            except Failure as why:
+                raise json_rule(path, why) from None
+        return made
+
+    return read
+
+
+def json_plain(value):
+    """A value with models in it as dicts and lists."""
+    if dataclasses.is_dataclass(value):
+        return {snake(name.rstrip("?")): json_plain(getattr(value, part.name)) for name, part in zip(json_names(type(value)), dataclasses.fields(value))}
+    if isinstance(value, dict):
+        return {key: json_plain(inside) for key, inside in value.items()}
+    return [json_plain(inside) for inside in value] if isinstance(value, list) else value
+
+
+SHARED = (snake, json_names, json_reader, json_model, json_plain)      # only the modules of a project use these
 FUNCTIONS = (json_write, json_rule, json_value, json_wrong, json_word, json_text, json_bool, json_int, json_double, json_enum, json_list,
              json_map, json_or_null, json_fields)
 PLAIN = {"string": "text", "bool": "bool", "int": "int", "double": "double"}

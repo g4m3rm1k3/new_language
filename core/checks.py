@@ -435,7 +435,7 @@ def check_failures(functions: Functions, code: object) -> None:
             return node.action in ("FromJson", "Before", "After") or node.action == "At" and is_map(node.type) or node.action in functions and function_fails(node.action)
         if not isinstance(node, (list, tuple)):
             return False
-        if node[:1] in (("fail",), ("sql",), ("together",), ("ext",), ("net",), ("netset",)):
+        if node[:1] in (("fail",), ("sql",), ("rows",), ("together",), ("ext",), ("net",), ("netset",)):
             return True
         if node[:1] == ("failed",):
             return fails(node[3])

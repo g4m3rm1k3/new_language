@@ -6,6 +6,7 @@ import re
 import sqlite3
 import textwrap
 import threading
+from collections.abc import Callable
 from typing import Any
 
 from core.names import Ref
@@ -14,7 +15,7 @@ from core.source import ContractError as Failure, LangError
 from core.values import element, Fields, is_group, is_list, KINDS, label
 
 SKIP = r"'(?:[^']|'')*'|\"[^\"]*\"|--[^\n]*|/\*[\s\S]*?\*/"
-VALUE = re.compile(SKIP + r"|(?<!:):([A-Za-z_]\w*(?:\.[A-Za-z_]\w*(?:\?\w+)?)*)")
+VALUE = re.compile(SKIP + r"|(?<!:):([A-Za-z_]\w*(?:\?\w+)?(?:\.[A-Za-z_]\w*(?:\?\w+)?)*)")
 
 
 class SqlFile:
@@ -68,9 +69,45 @@ def check_tables(sql: str, line: int) -> SqlFile:
 
 
 def check_query(book: SqlFile, name: str, params: list[Ref], sql: str, line: int, models: dict[str, Any], actions: Any) -> tuple[Any, ...]:
-    """Try a query on the empty tables. Gives the piece of program that runs it."""
+    """The one query that is a whole function. Gives the piece of program that runs it."""
+    inputs = {p.key: p for p in params[1:-1]}
+
+    def named(word: str, at: int) -> Ref:
+        if word.split(".")[0] not in inputs:
+            known = ", ".join(":" + key for key in inputs) or "none"
+            raise LangError(f"line {at}: :{word} is not an input of {name}; it has {known}", token=at)
+        return Ref(word, at, actions, models)
+
+    key = free_name(book, name)
+    gives, values = try_query(book, key, f"{key}({', '.join(p.key for p in params[1:])})", named, params[-1], sql, line, models)
+    used = {ref.key for ref in values.values()}
+    unused = next((key for key in inputs if key not in used), None)
+    if unused:
+        raise LangError(f"line {first_line(sql, line)}: {name} does not use {unused}; write it in the SQL as :{unused}", token=first_line(sql, line))
+    return ("sql", key, gives, list(values), [("ref", ref) for ref in values.values()], first_line(sql, line))
+
+
+def free_name(book: SqlFile, name: str) -> str:
+    """What this SQL is called in the .sql file: the second in one function is name_2."""
+    key, count = name, 1
+    while key in book.queries:
+        count += 1
+        key = f"{name}_{count}"
+    return key
+
+
+def inline_query(book: SqlFile, name: str, named: Callable[[str, int], Ref], result: Ref | None, sql: str, at: int, line: int,
+                 models: dict[str, Any], me: Ref) -> tuple[Any, ...]:
+    """A query between the statements of a function. Gives the value that runs it."""
+    key = free_name(book, name)
+    gives, values = try_query(book, key, "", named, result, sql, at, models)
+    return ("rows", key, gives, list(values), [("ref", ref) for ref in values.values()], line, result.type if result else "int", me)
+
+
+def try_query(book: SqlFile, name: str, head: str, named: Callable[[str, int], Ref], result: Ref | None, sql: str, line: int,
+              models: dict[str, Any]) -> tuple[bool, dict[str, Ref]]:
+    """Try a query on the empty tables. Gives whether it has rows, and the values it takes."""
     line = first_line(sql, line)
-    inputs, result = {p.key: p for p in params[1:-1]}, params[-1]
     values: dict[str, Ref] = {}
 
     def wrong(why: object) -> LangError:
@@ -80,10 +117,7 @@ def check_query(book: SqlFile, name: str, params: list[Ref], sql: str, line: int
         if m[1] is None:
             return m[0]
         at = line + sql[:m.start()].count("\n") - sql[:len(sql) - len(sql.lstrip())].count("\n")
-        if m[1].split(".")[0] not in inputs:
-            known = ", ".join(":" + key for key in inputs) or "none"
-            raise LangError(f"line {at}: :{m[1]} is not an input of {name}; it has {known}", token=at)
-        ref = Ref(m[1], at, actions, models)
+        ref = named(m[1], at)
         if ref.action or isinstance(ref.fields, Fields) or is_group(ref.type) and element(ref.type) not in KINDS:
             raise LangError(f"line {at}: SQL can hold numbers, text, true, false and a list or map of those, "
                             f"so say which field, as in :{m[1]}.stringName", token=at)
@@ -94,10 +128,7 @@ def check_query(book: SqlFile, name: str, params: list[Ref], sql: str, line: int
     ready = tidy(VALUE.sub(value, sql))
     if not bare(ready):
         raise wrong(f"{name} has no SQL")
-    unused = next((key for key in inputs if key not in {ref.key for ref in values.values()}), None)
-    if unused:
-        raise wrong(f"{name} does not use {unused}; write it in the SQL as :{unused}")
-    book.queries[name] = (f"{name}({', '.join(p.key for p in params[1:])})", ready)
+    book.queries[name] = (head or f"{name}({', '.join(ref.path for ref in values.values())})", ready)
     samples = {short: "[]" if is_list(ref.type) else "{}" if is_group(ref.type) else {"int": 1, "double": 1.0, "bool": 0}.get(ref.type, "")
                for short, ref in values.items()}
     try:
@@ -112,6 +143,10 @@ def check_query(book: SqlFile, name: str, params: list[Ref], sql: str, line: int
         pass                    # the tables refuse the made-up values, which says nothing about the query
     book.test.execute("ROLLBACK")
     gives = bool(columns) if columns is not None else re.search(r"(?i)\breturning\b", re.sub(SKIP, "", ready)) is not None
+    if result is None:
+        if gives:
+            raise wrong("this SQL gives rows, so say where they go, as in self.sql(listRowAll) { ... }")
+        return gives, values
     kind = element(result.type) if is_list(result.type) else result.type
     definition = models.get(kind)
     if not gives:
@@ -131,7 +166,7 @@ def check_query(book: SqlFile, name: str, params: list[Ref], sql: str, line: int
             raise wrong(f"{name} has no {missing[1].lower()} column, and every {kind} needs one" if missing else why) from None
     elif columns and len(columns) != 1:
         raise wrong(f"{result.key} holds one value for each row, and this gives {len(columns)}: {', '.join(columns)}")
-    return ("sql", name, gives, list(values), [("ref", ref) for ref in values.values()], line)
+    return gives, values
 
 
 def special(kind: str, models: dict[str, Any]) -> dict[str, str]:

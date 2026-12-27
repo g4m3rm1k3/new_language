@@ -12,7 +12,11 @@ TOKEN = re.compile(r"""
 
 
 NOTE = r"""'(?:[^']|'')*'|"[^"]*"|--[^\n]*|//[^\n]*|/\*(?s:.*?)\*/"""
-SQL = {"query": re.compile(rf"(?:{NOTE}|[^}}])*"), "tables": re.compile(rf"(?:{NOTE}|(?!\bfunction\s+\w+\s*\()[^}}])*")}
+ACCESS = "(?:private|public|protected)"
+SQL = {"query": re.compile(rf"(?:{NOTE}|[^}}])*"), "tables": re.compile(rf"(?:{NOTE}|(?!\b(?:{ACCESS}\s+)?function\s+\w+\s*\()[^}}])*")}
+SQL["inline"] = SQL["query"]
+# How the block of a database's function starts when it holds statements, not one piece of SQL.
+STATEMENT = re.compile(r"(?:\s|//[^\n]*|/\*(?s:.*?)\*/)*(?:(?:self|this|if|loop|return|fail|print|printLine)(?![a-z0-9_])|[a-z]+\??[A-Z]|[a-z]\w*::)")
 
 
 class LangError(Exception):
@@ -54,7 +58,8 @@ class ContractError(LangError):
 def tokenize(src: str, file: Any = None) -> list[Token]:
     tokens: list[Token] = []
     line, start, at = 1, 0, 0
-    inside = ""         # a database holds "tables", with a function's "head" and "query" in between
+    inside = ""         # a database holds "tables", with a function's "head" and "query" or "code" in between, and "inline" in code
+    depth, asks = 0, False      # the open { in "code", and whether the next one holds SQL
     while m := TOKEN.match(src, at):
         kind, text = str(m.lastgroup), m.group()
         at = m.end()
@@ -83,10 +88,19 @@ def tokenize(src: str, file: Any = None) -> list[Token]:
                 continue
             tokens.append((kind, text, SourceLine(line, m.start() - start + 1, len(text), file)))
             if text == "{" and (inside == "head" or [t[1] for t in tokens[-3:-1]][:1] == ["database"] and tokens[-2][0] == "word"):
-                inside = "query" if inside == "head" else "tables"
+                inside = "tables" if inside != "head" else "code" if STATEMENT.match(src, at) else "query"
+                depth, asks = 1, False
+            elif inside == "code":
+                asks = asks and text != ";" or text == "self.sql"
+                if text == "{" and asks:
+                    inside, asks = "inline", False
+                else:
+                    depth += (text == "{") - (text == "}")
+                    if depth == 0:
+                        inside = "tables"
             elif text == "}" and inside:
-                inside = "tables" if inside == "query" else ""
-            if inside in ("tables", "query"):       # up to the } or the next function, this is SQL
+                inside = "code" if inside == "inline" else "tables" if inside == "query" else ""
+            if inside in SQL:       # up to the } or the next function, this is SQL
                 sql = str(SQL[inside].match(src, at)[0])        # type: ignore[index]
                 tokens.append(("sql", sql, SourceLine(line, at - start + 1, 1, file)))
                 at += len(sql)

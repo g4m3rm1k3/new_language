@@ -14,10 +14,10 @@ enum         = "enum", lowerName, "{", capitalName, { ",", capitalName }, [ "," 
 interface    = "interface", lowerName, "{", signature, ";", { signature, ";" }, "}" ;
 model        = "model", lowerName, [ "implements", lowerName ], "{",
                { field }, { function }, "}" ;
-database     = "database", lowerName, "{", sql, { signature, "{", sql, "}" }, "}" ;
+database     = "database", lowerName, "{", sql, { [ "private" ], signature, "{", sql, "}" | function }, "}" ;
                (* sql is text up to } or, for the tables, up to a function. :name in it is an input. Python only *)
 field        = typedName, [ "=", ( signed | string | bool | enumValue ) ], [ requirement ], ";" ;   (* a rule needs a number field and compares with literals *)
-function     = signature, block ;
+function     = [ "private" ], signature, block ;
 signature    = "function", identifier, "(", [ params ], ")" ;
 params       = param, { ",", param }, [ "," ] ;
 param        = typedName, [ requirement ], [ fallback ] ;
@@ -31,6 +31,7 @@ bool         = "true" | "false" ;
 block        = "{", { statement }, "}" ;
 statement    = ref, [ "=", ( expr | tests ) | arguments ], ";"
              | call, ( ";" | failed )     (* the last argument is the destination; earlier calls may end with one too *)
+             | "self.sql", "(", [ ref ], ")", "{", sql, "}", [ failed ]     (* only in a function of a database *)
              | change, ";"
              | ref, arguments, [ "untilMax", "(", expr, ")" ], block
              | each

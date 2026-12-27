@@ -176,6 +176,8 @@ class Interpreter:
                 if self.test(ref, args, this):
                     return self.wanted(value, wanted, this)
             return self.wanted(otherwise, wanted, this)
+        if kind == "rows":
+            return self.rows(node[1:5], node[6], node[7])
         if kind == "is":
             return self.test(node[1], node[2], this)
         raise LangError(f"'{kind}' cannot be used as a value")
@@ -233,8 +235,10 @@ class Interpreter:
             raise ContractError(f"line {s[2]}: {why}", token=s[2])
         elif s[0] == "failed":
             self.failed(s, this)
-        elif s[0] == "sql":
-            self.query(s)
+        elif s[0] == "sql":         # the whole function: the answer leaves it
+            raise FunctionReturn(self.rows(s[1:5], self.result_ref.type, self.self_ref))
+        elif s[0] == "run":
+            self.eval(s[1], this)
         elif s[0] == "together":
             self.together(s, this)
         elif s[0] == "lazy":
@@ -287,16 +291,16 @@ class Interpreter:
         else:
             raise LangError("this line does nothing")
 
-    def query(self, s: Node) -> None:
-        """The SQL of a database's function. The answer leaves the function."""
-        _, name, gives, keys, nodes, _ = s
-        own, result = self.get(self.self_ref), self.result_ref
-        fields = self.self_ref.fields
+    def rows(self, query: Node, kind: str, me: Ref) -> Value:
+        """What the SQL of a database gives, or how many rows it changed."""
+        name, gives, keys, nodes = query
+        fields: Any = me.fields
+        path = self.get(me)["stringFile"]
         values = {key: self.get(node[1], allow_null=True) for key, node in zip(keys, nodes)}
         if not gives:
-            raise FunctionReturn(sql.sql_change(fields.sql, own["stringFile"], name, values))
-        rows = sql.sql_rows(fields.sql, own["stringFile"], name, values, sql.special(result.type, fields.models))
-        raise FunctionReturn(sql.read_rows(rows, result.type, fields.models))
+            return sql.sql_change(fields.sql, path, name, values)
+        rows = sql.sql_rows(fields.sql, path, name, values, sql.special(kind, fields.models))
+        return sql.read_rows(rows, kind, fields.models)
 
     def together(self, s: Node, this: Any) -> None:
         _, ref, block, _ = s

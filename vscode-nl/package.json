@@ -2,7 +2,7 @@
   "name": "nl-syntax",
   "displayName": "NL Language",
   "description": "Highlights, completes, checks and runs .nl files.",
-  "version": "0.36.1",
+  "version": "0.37.0",
   "publisher": "local",
   "private": true,
   "engines": {

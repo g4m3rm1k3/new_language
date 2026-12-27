@@ -1084,6 +1084,55 @@ json.loads("x")Failed() { printLine "no"; }""", "[1]\n3\n4\n5\nno\n")
         except LangError as e:
             check("rejects " + label, why in str(e), e)
     rejects("a database in C#", question(good), "csharp")
+    program = (here/"tests/methods.nl").read_text(encoding="utf-8")
+    (d/"methods.nl").write_text(program, encoding="utf-8")
+    (d/"shop.sql").unlink()
+    x = sh([sys.executable, str(here/"namelang.py"), str(d/"methods.nl")])
+    compile_file(d/"methods.nl")
+    y = sh([sys.executable, str(d/"methods_out.py")])
+    check("statements and SQL in one function", x.stdout == (here/"tests/methods.txt").read_text(encoding="utf-8") == y.stdout, (x, y))
+    check("SQL between statements has its own name", "-- function add(stringName, double?Size)\n" in (d/"shop.sql").read_text(encoding="utf-8")
+          and "-- function add_2()\n" in (d/"shop.sql").read_text(encoding="utf-8"))
+    def inside(body, after="", head="f(stringName, listToolAll)", more=""):
+        return question(good, after, head="g(stringName, listToolAll)").replace("\n}\n}\n", f"\n}}\n{more}function {head} {{\n{body}\n}}\n}}\n")
+    ask = "self.sql(listToolAll) { SELECT * FROM tools WHERE name = :stringName; }"
+    compile_source(inside(ask), "python", d)
+    for label, source, why in [
+        ("a name SQL cannot see", inside("self.sql(listToolAll) { SELECT * FROM tools WHERE name = :stringOther; }"), "stringOther does not exist here"),
+        ("a wrong column between statements", inside("intA = 1;\nself.sql(listToolAll) {\n SELECT nme FROM tools WHERE id = :intA; }"), "line 11: no such column: nme"),
+        ("rows that go nowhere", inside(ask + " self.sql() { SELECT 1; }"), "say where they go"),
+        ("a change into a list", inside("self.sql(listToolAll) { DELETE FROM tools; }"), "end it with an int"),
+        ("SQL into an empty name", inside(ask + " self.sql(int?A) { SELECT 1; }"), "in a plain name"),
+        ("self.sql in a model", "model pet { stringName; function f(intOut) { self.sql(intOut) { } } }", "for the functions of a database"),
+        ("a function called sql", inside(ask, head="sql(stringName, listToolAll)"), "its own sql"),
+        ("a private function of a database", inside("self.g(stringName, listToolAll);", 'shopA("x"); printLine shopA.h("a");', more="private function h(stringName, intA) { stringNameLength(intA); }\n"),
+         "h is private, so only the functions of shop can use it"),
+        ("a private function of a model", "model pet { stringName; private function f(intOut) { intOut = 1; } }\npetA(\"x\"); printLine petA.f();", "f is private"),
+        ("a private function in a chain", "model pet { stringName; private function f(petOut) { petOut = self; } function g(petOut) { petOut = self; } }\npetA(\"x\"); printLine petA.g().f();", "f is private"),
+        ("a private function in Each", "model pet { stringName; private function f(intOut) { intOut = 1; } }\nlistPetA(); listPetAEach(f, printLine);", "f is private"),
+        ("public", "public function f(intA, intB) { intB = intA; }", "leave out public"),
+        ("protected", "model pet { stringName; protected function f(intOut) { intOut = 1; } }", "write private"),
+        ("a private field", "model pet { private stringName; }", "only a function can be private"),
+        ("a private function an interface needs", "interface shape { function f(intOut); }\nmodel pet implements shape { stringName; private function f(intOut) { intOut = 1; } }", "cannot be private"),
+    ]:
+        try:
+            compile_source(source, "python", d)
+            check("rejects " + label, False)
+        except LangError as e:
+            check("rejects " + label, why in str(e), e)
+    (d/"helped.nl").write_text("private function half(intA, intB) { intB = intA / 2 | Floor; }\nfunction quarter(intA, intB) { intAHalf()Half(intB); }")
+    for line, why in [("using helped;\nintA = 8;\nprintLine intAHalf();", "half is private to helped.nl"), ("from helped using half;", "half is private to helped.nl")]:
+        try:
+            compile_source(line, "python", d)
+            check("rejects " + line, False)
+        except LangError as e:
+            check("rejects " + line, why in str(e), e)
+    for target in ("python", "csharp"):
+        compile_source("using helped;\nintA = 8;\nprintLine intAQuarter();", target, d)
+    code = compile_source("private function half(intA, intB) { intB = intA; }\nfunction f(intA, intB) { intAHalf(intB); }\n"
+                          "model pet { stringName; private function g(intOut) { intOut = 1; } function h(intOut) { self.g(intOut); } }", "csharp", d, library=True)
+    check("private in a C# library", "internal static int fn_Half(" in code and "public static int fn_F(" in code
+          and "internal static int fn_pet_G(" in code and "public int H()" in code and "public int G()" not in code, code)
 
     # A folder with a project.nl becomes a Python project.
     import project
@@ -1098,13 +1147,19 @@ function addOne(listIntAll, listIntOut) { listIntAllAdd(1); listIntOut = listInt
 function rename(orderOne, orderOut) { orderOne.stringText = "new"; orderOut = orderOne; }
 function text(intA, intB) { intB = intA; }
 model tool { intFluteCount : > 0 ? fail "No flutes"; int?Life = 9 : > 5; function dull(toolOut) { toolOut = self; toolOut.intFluteCount(-1); } }
-function readTool(stringRaw, toolOut) { stringRawFromJson(toolOut); }""")
+function readTool(stringRaw, toolOut) { stringRawFromJson(toolOut); }
+private function hiddenOne(intA, intB) { intB = intA; }
+function seen(intA, intB) { intAHiddenOne(intB); }""")
     (shop/"core/stock.nl").write_text("""model page { stringName; listStringTags; }
 database shelf {
     CREATE TABLE IF NOT EXISTS pages (name TEXT, tags TEXT);
     function add(pageNew, intChanged) { INSERT INTO pages VALUES (:pageNew.stringName, :pageNew.listStringTags); }
     function all(listPageAll) { SELECT * FROM pages; }
     function rename(stringName, intChanged) { UPDATE pages SET name = :stringName; }
+    private function count(intOut) { SELECT COUNT(*) FROM pages; }
+    function twice(stringName, intOut) {
+        selfTogether { self.sql() { INSERT INTO pages VALUES (:stringName, '[]'); } self.count(intOut); intOut(*2); }
+    }
 }
 function renameAll(shelfMain, stringName, intChanged) { shelfMainTogether { shelfMain.rename(stringName, intChanged); } }""")
     (shop/"app.py").write_text("""from core.price_list import Order, Status, Tool, add_one, read_tool, rename, text_, with_discount

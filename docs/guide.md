@@ -4039,6 +4039,109 @@ printLine self.stringName;
 error: line 1: self only works in a function of a model
 ```
 
+### Private functions
+
+A function that only helps the others is `private`:
+
+```nl
+model wallet {
+    intAmount;
+
+    private function fee(intOut) { intOut = self.intAmount / 100 | Floor; }
+
+    function pay(intPrice, walletOut) {
+        walletOut = self;
+        walletOut.intAmount = self.intAmount - intPrice - self.fee();
+    }
+}
+walletAnn(500);
+printLine walletAnn.pay(100);
+```
+
+```text
+Wallet(Amount=395)
+```
+
+Only the model itself can use it, so you can change it later without breaking anything else:
+
+```nl
+model wallet {
+    intAmount;
+    private function fee(intOut) { intOut = self.intAmount / 100 | Floor; }
+}
+walletAnn(500);
+printLine walletAnn.fee();
+```
+
+```text
+error: line 6: fee is private, so only the functions of wallet can use it
+```
+
+At the top of a file it is for that file only. Another file that says `using` gets the rest:
+
+```nl
+using helpers;
+intAll = 8;
+printLine intAllQuarter();
+```
+
+```text
+2
+```
+ Here `half` is private to
+[helpers.nl](../helpers.nl):
+
+```nl
+using helpers;
+intAll = 8;
+printLine intAllHalf();
+```
+
+```text
+error: line 3: half is private to helpers.nl
+```
+
+Everything else is public, so there is no word for that:
+
+```nl
+public function twice(intOne, intOut) { intOut = intOne * 2; }
+```
+
+```text
+error: line 1: leave out public; a function is public unless it says private
+```
+
+And NameLang has no models that build on another, which is what `protected` is for:
+
+```nl
+protected function twice(intOne, intOut) { intOut = intOne * 2; }
+```
+
+```text
+error: line 1: write private; protected is for models that build on another, and NL has none
+```
+
+A field can't be private:
+
+```nl
+model wallet { private intAmount; }
+```
+
+```text
+error: line 1: only a function can be private
+```
+
+And a function that an [interface](#21-interfaces) needs can't be either:
+
+```nl
+interface priced { function price(intOut); }
+model tool implements priced { intCost; private function price(intOut) { intOut = self.intCost; } }
+```
+
+```text
+error: line 2: priced needs price, so it cannot be private
+```
+
 ### Models in models, and lists of them
 
 ```nl
@@ -5005,6 +5108,104 @@ UNIQUE constraint failed: notes.text
 0
 ```
 
+**SQL between other lines.** A function can also hold normal lines, as in a model. Then `self.sql(...) { }`
+runs one piece of SQL, and the name in the brackets is where the answer goes. `:intId` is any variable
+you have there. `self` is the database, so `self.note(...)` calls another of its functions:
+
+```nl python
+target python;
+database shop {
+    CREATE TABLE IF NOT EXISTS tools (id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE);
+    CREATE TABLE IF NOT EXISTS log (what TEXT NOT NULL);
+
+    private function note(stringWhat, intChanged) { INSERT INTO log VALUES (:stringWhat); }
+
+    function add(stringName, intId) {
+        stringNameTrim(stringTidy);
+        selfTogether {
+            self.sql(intId) { INSERT INTO tools (name) VALUES (:stringTidy) RETURNING id; }
+            self.note("added " + stringTidy, intChanged);
+        }
+    }
+
+    function remove(intId, intChanged) {
+        self.sql(intChanged) { DELETE FROM tools WHERE id = :intId; }
+        if(intChangedEquals(0)) { fail "there is no such tool"; }
+        self.note("removed one", intNoted);
+    }
+
+    function history(listStringAll) { SELECT what FROM log; }
+}
+shopMain(":memory:");
+printLine shopMain.add("  Drill ");
+printLine shopMain.remove(1);
+printLine shopMain.remove(1)Or(0);
+printLine shopMain.history();
+```
+
+```text
+1
+1
+0
+[added Drill, removed one]
+```
+
+SQL that gives nothing back can leave the brackets empty, and `Failed` can come straight after the `}`:
+
+```nl python
+target python;
+database shop {
+    CREATE TABLE IF NOT EXISTS tools (name TEXT UNIQUE, size REAL);
+    function add(stringName, stringOut) {
+        double?Size;
+        stringOut = "added";
+        self.sql() { INSERT INTO tools VALUES (:stringName, :double?Size); } Failed(stringWhy) { stringOut = stringWhy; }
+    }
+}
+shopMain(":memory:");
+printLine shopMain.add("Drill");
+printLine shopMain.add("Drill");
+```
+
+```text
+added
+UNIQUE constraint failed: tools.name
+```
+
+Rows must go somewhere:
+
+```nl python
+target python;
+database shop {
+    CREATE TABLE IF NOT EXISTS tools (name TEXT);
+    function count(intOut) {
+        self.sql() { SELECT COUNT(*) FROM tools; }
+        intOut = 1;
+    }
+}
+```
+
+```text
+error: line 5: this SQL gives rows, so say where they go, as in self.sql(listRowAll) { ... }
+```
+
+And the names in it must exist:
+
+```nl python
+target python;
+database shop {
+    CREATE TABLE IF NOT EXISTS tools (name TEXT);
+    function has(stringName, boolOut) {
+        self.sql(intCount) { SELECT COUNT(*) FROM tools WHERE name = :stringNam; }
+        boolOut = intCountOver(0);
+    }
+}
+```
+
+```text
+error: line 5: stringNam does not exist here
+```
+
 **The SQL is tried on your tables before the program runs**, so a mistake shows while you write it:
 
 ```nl python
@@ -5134,6 +5335,8 @@ has become `pricing.py`, with the names Python people use:
 | `model orderline { int?OldPrice; }` | `class Orderline`, with `old_price` |
 | `enum status { Open }` | `Status.OPEN`, which also works as the text `"Open"` |
 | `database shop { }` | `class Shop`, and its SQL in `shop.sql` |
+| a function in a model or database | a method of that class |
+| `private function check(...)` | `_check` |
 | `fail "No price";` | a `Failure`, which is a `ValueError` |
 
 So your Python uses it like any other file: `from pricing import with_discount`. This way an

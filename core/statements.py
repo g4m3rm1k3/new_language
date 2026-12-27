@@ -14,6 +14,7 @@ from core.names import ACTIONS, AFTER_CALL, ANSWERS, BLOCK_ACTIONS, CONDITIONS, 
 from core.nodes import BY_ZERO, Calculation, Example, Joined, LOW_FIRST, refs_in, STEPS
 from core.reading import json_models
 from core.source import LangError
+from core.sql import inline_query
 from core.values import checked, display, element, EnumDef, EnumValue, Fields, Interface, is_list, is_map, shown
 from core.types import Block, Functions, Models, Node, Token
 
@@ -54,6 +55,7 @@ class StatementParser:
         self.receiver: Ref | None = None
         self.self_type: str | None = None     # the model whose function is being read
         self.has_return = False
+        self.private: dict[str, str] = {}     # Word -> the file it came from, "" for this one
         self.serial = 0
         self.each_inside = False        # reading an Each in the brackets of another
         self.links = 0                  # numbers the hidden values between chained calls
@@ -440,6 +442,8 @@ class StatementParser:
             node = self.expr()
             self.expect(";")
             return node
+        if self.self_type and word == f"{self.self_type}Self.sql" and self.peek(1) == "(":
+            return self.inline_sql()
         if word.endswith("Together") and self.peek(1) == "{":
             return self.together(word, line)
         if word == "loop" and self.peek(1) == "(":
@@ -526,6 +530,37 @@ class StatementParser:
         node = ("together", ref, block, line)
         return self.call_end(node, line) if self.peek() in AFTER_CALL else node
 
+    def inline_sql(self) -> Node:
+        """self.sql(listToolAll) { SELECT ... }   or, without an answer,   self.sql() { INSERT ... }"""
+        line = self.next()[2]
+        me = self.receiver
+        if me is None or me.key != "self" or not isinstance(me.fields, Fields) or me.fields.sql is None:
+            raise LangError(f"line {line}: self.sql is for the functions of a database", token=line)
+        self.expect("(")
+        out = None
+        if self.peek() != ")":
+            _, word, at = self.next()
+            out = self.ref(word, at)
+            if out.action or out.nullable:
+                raise LangError(f"line {at}: self.sql puts its answer in a plain name, as in self.sql(listToolAll) {{ ... }}", token=at)
+        self.expect(")")
+        self.expect("{")
+        _, text, at = self.next()
+        value = inline_query(me.fields.sql, self.owners[0][0], self.ref, out, text, at, line, self.models, me)
+        self.expect("}")
+        node = ("stmt", out, None, value, None, None) if out else ("run", value)
+        return self.call_end(node, line) if self.peek() in AFTER_CALL else node
+
+    def visible(self, word: str, line: int) -> None:
+        """Whether a function may be used here, when it is private."""
+        if word not in self.private:
+            return
+        owner, dot, name = word.partition(".")
+        if dot and self.self_type != owner:
+            raise LangError(f"line {line}: {name[0].lower()}{name[1:]} is private, so only the functions of {owner} can use it", token=line)
+        if not dot and self.private[word]:
+            raise LangError(f"line {line}: {word[0].lower()}{word[1:]} is private to {self.private[word]}.nl", token=line)
+
     def linked(self) -> bool:
         """Whether another call follows directly, as in intWalletWithdraw(30)Withdraw(20)
         or, for a model's own function, petRex.older(2).label()."""
@@ -564,6 +599,7 @@ class StatementParser:
             raise LangError(f"line {line}: {'an' if kind[0] in 'aeiou' else 'a'} {kind} has no {name}", token=line)
         if not method and word not in ACTIONS and word not in self.functions:
             raise LangError(f"line {line}: define {word} above this line before using it here", token=line)
+        self.visible(f"{kind}.{word}" if method else word, line)
         effect = last and word in ("DivMod", "Int", "ToDouble", "FromJson") or named and word in ("Add", "Remove")
         if not effect and word not in ANSWERS and word not in self.functions and not method:
             raise LangError(f"line {line}: {word} does not work on an answer; name the answer first", token=line)
@@ -1345,6 +1381,8 @@ class StatementParser:
         if self.self_type and ref.key == f"{self.self_type}Self":
             ref.key = "self"
             ref.path = ref.key + (f".{ref.field}" if ref.field else "")
+        if ref.action:
+            self.visible(ref.action, line)
         ref.loop_item = not owner and ref.key in [item.key for item in self.each_items]
         if owner:
             for name, reserved, declarations, _ in reversed(self.owners):

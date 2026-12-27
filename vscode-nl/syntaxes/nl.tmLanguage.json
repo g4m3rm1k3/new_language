@@ -44,6 +44,10 @@
           "match": "//.*$"
         },
         {
+          "name": "keyword.control.nl",
+          "match": "\\bprivate\\b(?=\\s+function\\b)"
+        },
+        {
           "begin": "\\b(function)\\s+(\\w+)",
           "beginCaptures": {
             "1": {
@@ -58,18 +62,51 @@
             {
               "begin": "\\{",
               "end": "(?=\\})",
-              "contentName": "meta.embedded.sql.nl",
               "patterns": [
                 {
                   "name": "comment.line.double-slash.nl",
                   "match": "//.*$"
                 },
                 {
-                  "name": "variable.parameter.nl",
-                  "match": "(?<!:):[A-Za-z_][\\w.?]*"
+                  "name": "comment.block.nl",
+                  "begin": "/\\*",
+                  "end": "\\*/"
                 },
                 {
-                  "include": "source.sql"
+                  "begin": "(?=(?:(?:self|this|if|loop|return|fail|print|printLine)(?![a-z0-9_])|[a-z]+\\??[A-Z]|[a-z]\\w*::))",
+                  "end": "(?=\\})",
+                  "patterns": [
+                    {
+                      "include": "#code"
+                    }
+                  ]
+                },
+                {
+                  "begin": "(?=\\S)(?!\\})",
+                  "end": "(?=\\})",
+                  "contentName": "meta.embedded.sql.nl",
+                  "patterns": [
+                    {
+                      "name": "comment.line.double-dash.sql",
+                      "match": "--.*$"
+                    },
+                    {
+                      "name": "string.quoted.single.sql",
+                      "begin": "'",
+                      "end": "'"
+                    },
+                    {
+                      "name": "comment.line.double-slash.nl",
+                      "match": "//.*$"
+                    },
+                    {
+                      "name": "variable.parameter.nl",
+                      "match": "(?<!:):[A-Za-z_][\\w.?]*"
+                    },
+                    {
+                      "include": "source.sql"
+                    }
+                  ]
                 }
               ]
             },
@@ -268,6 +305,10 @@
     {
       "name": "constant.language.nl",
       "match": "\\b(?:true|false|pi)\\b"
+    },
+    {
+      "name": "keyword.control.nl",
+      "match": "\\bprivate\\b(?=\\s+function\\b)"
     },
     {
       "name": "keyword.control.nl",
@@ -842,5 +883,76 @@
       "name": "keyword.operator.nl",
       "match": "=>|<=|>=|==|!=|\\?{1,3}|[-+*/%=:<>]"
     }
-  ]
+  ],
+  "repository": {
+    "code": {
+      "patterns": [
+        {
+          "name": "comment.line.double-slash.nl",
+          "match": "//.*$"
+        },
+        {
+          "name": "comment.block.nl",
+          "begin": "/\\*",
+          "end": "\\*/"
+        },
+        {
+          "begin": "\\b(self)\\.(sql)\\s*(?=\\()",
+          "beginCaptures": {
+            "1": {
+              "name": "variable.language.nl"
+            },
+            "2": {
+              "name": "keyword.control.nl"
+            }
+          },
+          "end": "\\}",
+          "patterns": [
+            {
+              "begin": "\\{",
+              "end": "(?=\\})",
+              "contentName": "meta.embedded.sql.nl",
+              "patterns": [
+                {
+                  "name": "comment.line.double-dash.sql",
+                  "match": "--.*$"
+                },
+                {
+                  "name": "string.quoted.single.sql",
+                  "begin": "'",
+                  "end": "'"
+                },
+                {
+                  "name": "comment.line.double-slash.nl",
+                  "match": "//.*$"
+                },
+                {
+                  "name": "variable.parameter.nl",
+                  "match": "(?<!:):[A-Za-z_][\\w.?]*"
+                },
+                {
+                  "include": "source.sql"
+                }
+              ]
+            },
+            {
+              "include": "$self"
+            }
+          ]
+        },
+        {
+          "begin": "\\{",
+          "end": "\\}",
+          "patterns": [
+            {
+              "include": "#code"
+            }
+          ]
+        },
+        {
+          "include": "$self"
+        }
+      ]
+    }
+  }
 }

@@ -149,6 +149,7 @@ class Fields(dict):
         self.rules: dict[str, tuple[Any, ...]] = {}     # name -> what its value must be, as Checks
         self.sql: Any = None                # for a database, its SqlFile
         self.models: dict[str, Any] = {}    # for a database, the types its rows may fill
+        self.whole = False                  # whether Python reads and writes its JSON with the shared helpers
         self.needs = ""                     # the rule that an empty one would break, as in intFlutes > 0
 
 

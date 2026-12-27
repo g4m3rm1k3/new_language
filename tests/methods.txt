@@ -1,0 +1,10 @@
+1
+UNIQUE constraint failed: tools.name
+0
+2
+[Tool(Id=1, Name=Drill, Size=2.5), Tool(Id=2, Name=Mill, Size=2.5)]
+["Drill", "Mill"]
+no such tool
+-1
+1
+[add, twice }, add, twice }, trying, trying]

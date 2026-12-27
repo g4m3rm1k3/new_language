@@ -16,6 +16,9 @@ from core.values import element, EnumDef, EnumValue, Fields, holds, Interface, i
 from core.types import Block, Value, Node
 
 
+ACCESS_WORDS = ("private", "public", "protected")
+
+
 class Parser(StatementParser):
     """A whole file: imports, definitions, examples and statements."""
 
@@ -48,8 +51,8 @@ class Parser(StatementParser):
                 raise LangError(f"line {self.t[self.i][2]}: put using lines at the top")
             if self.peek() == "handler":
                 out.append(self.handler())
-            elif self.peek() == "function":
-                self.function()
+            elif self.function_next():
+                self.function(private=self.access())
             elif self.peek() == "example" and self.t[self.i + 1][0] == "word":
                 self.example()
             elif self.peek() == "model":
@@ -170,6 +173,8 @@ class Parser(StatementParser):
         if member is not None:
             word = member[:1].upper() + member[1:]
             functions, models = set(), set()
+            if word in other.private:
+                raise LangError(f"line {line}: {member} is private to {source}.nl", token=line)
             if member in other.models:
                 if alias:
                     raise LangError(f"line {line}: a model cannot be renamed yet")
@@ -223,6 +228,8 @@ class Parser(StatementParser):
                                     "rename one with 'as'")
                 mine[new] = table[name]
                 self.origin[new] = came_from
+                if name in other.private and mine is self.functions:
+                    self.private[new] = other.private[name] or source
                 if mine is self.functions and "." not in new and new not in self.actions:
                     self.actions.append(new)
 
@@ -282,7 +289,10 @@ class Parser(StatementParser):
             if not isinstance(api, Interface):
                 raise LangError(f"line {line}: unknown interface {fields.implements}")
         self.expect("{")
-        while self.peek() not in ("}", "function"):
+        while self.peek() != "}" and not self.function_next():
+            if self.peek() in ACCESS_WORDS and self.t[self.i + 1][0] == "word":
+                at = self.next()[2]
+                raise LangError(f"line {at}: only a function can be {self.t[self.i - 1][1]}", token=at)
             _, text, at = self.next()
             f = Ref(text, at, self.actions, self.models)
             if f.glob or f.action or f.field or f.key in fields or isinstance(f.fields, Interface):
@@ -313,16 +323,32 @@ class Parser(StatementParser):
         if not fields and not fields.implements:
             raise LangError(f"line {line}: a model needs at least one field")
         self.models[name] = fields
-        while self.peek() == "function":
-            self.function(owner=name)
+        while self.function_next():
+            self.function(owner=name, private=self.access())
         self.expect("}")
         if fields.implements:
             for method, required in api.methods.items():
                 actual = self.functions.get(f"{name}.{method}")
+                if f"{name}.{method}" in self.private:
+                    raise LangError(f"line {line}: {fields.implements} needs {method[0].lower()}{method[1:]}, so it cannot be private", code="NL104", token=line)
                 if not actual or not matching_signature(required, actual[0][1:]):
                     raise LangError(f"line {line}: {name} must implement {fields.implements}.{method} "
                                     "with matching parameter types and requirements", code="NL104", token=line)
             api.implementations.add(name)
+
+    def function_next(self) -> bool:
+        return self.peek() == "function" or self.peek() in ACCESS_WORDS and self.peek(1) == "function"
+
+    def access(self) -> bool:
+        """Whether a function starts with private."""
+        if self.peek() == "function":
+            return False
+        _, word, line = self.next()
+        if word == "public":
+            raise LangError(f"line {line}: leave out public; a function is public unless it says private", token=line)
+        if word == "protected":
+            raise LangError(f"line {line}: write private; protected is for models that build on another, and NL has none", token=line)
+        return True
 
     def database(self) -> None:
         """database book { CREATE TABLE ...; function pagesOf(stringTitle, listPageAll) { SELECT ... } }"""
@@ -333,8 +359,8 @@ class Parser(StatementParser):
         fields["stringFile"], fields.types["stringFile"], fields.needs = ("", False), "string", "it needs a file"
         fields.sql, fields.models = check_tables(tables, at), self.models
         self.models[name] = fields
-        while self.peek() == "function":
-            self.function(owner=name, book=fields.sql)
+        while self.function_next():
+            self.function(owner=name, book=fields.sql, private=self.access())
             _, more, at = self.next()
             if bare(more):
                 raise LangError(f"line {first_line(more, at)}: put the tables above the first function", token=first_line(more, at))
@@ -448,7 +474,8 @@ class Parser(StatementParser):
                 raise LangError(f"line {param.line}: only int, double, bool and string inputs have defaults")
             param.argument_default = self.parameter_value([], param.type)
 
-    def function(self, owner: str | None = None, signature: bool = False, book: SqlFile | None = None) -> None:
+    def function(self, owner: str | None = None, signature: bool = False, book: SqlFile | None = None,
+                 private: bool = False) -> None:
         """function keepOver(receiver, inputs..., result) { ... }"""
         line = self.next()[2]
         _, name, _ = self.next()
@@ -460,6 +487,8 @@ class Parser(StatementParser):
             word = f"{owner}.{word}"
             params.append(Ref(f"{owner}Self", line, self.actions, self.models))
             params[0].key = params[0].path = "self"
+        if private:
+            self.private[word] = ""
         self.expect("(")
         while self.peek() != ")":
             _, text, at = self.next()
@@ -494,9 +523,11 @@ class Parser(StatementParser):
             self.functions[word] = (params, None)
             return
         self.expect("{")
-        if book:
-            if name in ("close", "together", "copy") or any(p.checks or p.argument_default is not None for p in params):
-                raise LangError(f"line {line}: {'every database has its own ' + name if name in ('close', 'together', 'copy') else 'check the values before they go to the database'}", token=line)
+        if book and name in ("close", "together", "copy", "sql"):
+            raise LangError(f"line {line}: every database has its own {name}", token=line)
+        if book and self.t[self.i][0] == "sql":
+            if any(p.checks or p.argument_default is not None for p in params):
+                raise LangError(f"line {line}: check the values before they go to the database", token=line)
             _, sql, at = self.next()
             self.functions[word] = (params, [check_query(book, name, params, sql, at, self.models, self.actions)])
             self.expect("}")
@@ -513,7 +544,9 @@ class Parser(StatementParser):
                 raise LangError(f"line {line}: missing '}}'")
             body.append(self.statement())
         # Pure: nothing from outside, nothing to the outside.
-        for _, text, at in self.t[start:self.i]:
+        for kind, text, at in self.t[start:self.i]:
+            if kind == "sql" or text == f"{owner}Self.sql":
+                continue
             text = text.split("::")[-1]
             head = text.split(".")[0]
             if head in self.libs or re.fullmatch(r"py[A-Z]\w*", head) or self.is_net(text):

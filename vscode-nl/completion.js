@@ -88,17 +88,33 @@ function insideText(source, offset) {
   return false;
 }
 
+// How the block of a database's function starts when it holds statements, not one piece of SQL.
+const STATEMENT = /^(?:\s|\/\/[^\n]*|\/\*[^]*?\*\/)*(?:(?:self|this|if|loop|return|fail|print|printLine)(?![a-z0-9_])|[a-z]+\??[A-Z]|[a-z]\w*::)/;
+
 /** The source with the SQL of every database blank, and where that SQL is. */
 function withoutSql(source) {
   const note = "'(?:[^']|'')*'|\"[^\"]*\"|--[^\\n]*|//[^\\n]*|/\\*[^]*?\\*/", blocks = [];
-  const tables = new RegExp(`(?:${note}|(?!\\bfunction\\s+\\w+\\s*\\()[^}])*`, "y"), query = new RegExp(`(?:${note}|[^}])*`, "y");
+  const tables = new RegExp(`(?:${note}|(?!\\b(?:(?:private|public|protected)\\s+)?function\\s+\\w+\\s*\\()[^}])*`, "y"), query = new RegExp(`(?:${note}|[^}])*`, "y");
   const take = (how, from) => { how.lastIndex = from; const end = from + how.exec(source)[0].length; blocks.push([from, end]); return end; };
+  const statements = from => { // to the end of a block of statements, with SQL only after self.sql(...)
+    let depth = 1, asks = false;
+    for (const m of source.slice(from).matchAll(/\/\/[^\n]*|\/\*[^]*?\*\/|"[^"\n]*"|'[^'\n]*'|self\.sql\b|[{};]/g)) {
+      const at = from + m.index;
+      if (at < (blocks.at(-1)?.[1] ?? 0)) continue; // in the SQL
+      if (m[0] === "self.sql") asks = true;
+      else if (m[0] === ";") asks = false;
+      else if (m[0] === "{" && asks) { take(query, at + 1); asks = false; depth++; }
+      else if (m[0] === "{") depth++;
+      else if (m[0] === "}" && --depth === 0) return at;
+    }
+    return source.length;
+  };
   for (const m of source.matchAll(/^[ \t]*database\s+[a-z]+\s*\{/gm)) {
     let at = take(tables, m.index + m[0].length);
-    while (source.startsWith("function", at)) {
+    while (/^(?:(?:private|public|protected)\s+)?function\b/.test(source.slice(at, at + 40))) {
       const open = source.indexOf("{", at);
       if (open < 0) break;
-      at = take(tables, take(query, open + 1) + 1);
+      at = take(tables, (STATEMENT.test(source.slice(open + 1)) ? statements(open + 1) : take(query, open + 1)) + 1);
     }
   }
   let text = source;
@@ -164,14 +180,14 @@ function definitions(source, read, loading = []) {
   for (const m of code.matchAll(/^[ \t]*using\s+(\w+)\s*;/gm)) {
     const other = load(m[1]);
     if (other) for (const kind of Object.keys(found)) Object.assign(found[kind], other[kind]);
-    for (const f of Object.values(other?.functions ?? {})) f.at = -1;
+    for (const [name, f] of Object.entries(other?.functions ?? {})) { f.at = -1; if (f.private) delete found.functions[name]; }
   }
   for (const m of code.matchAll(/\bfrom\s+(\w+)\s+using\s+(\w+)(?:\s+as\s+(\w+))?\s*;/g)) {
     const other = load(m[1]);
     for (const kind of other ? Object.keys(found) : []) {
       const key = kind === "functions" ? capital(m[2]) : m[2];
       const as = m[3] ? (kind === "functions" ? capital(m[3]) : m[3]) : key;
-      if (other[kind][key]) found[kind][as] = kind === "functions" ? { ...other[kind][key], at: -1 } : other[kind][key];
+      if (other[kind][key] && !other[kind][key].private) found[kind][as] = kind === "functions" ? { ...other[kind][key], at: -1 } : other[kind][key];
     }
   }
 
@@ -214,7 +230,7 @@ function definitions(source, read, loading = []) {
     for (const f of body.matchAll(/\bfunction\s+(\w+)\s*\(/g)) {
       const { params } = readFunction(f, open + 1);
       const result = params.at(-1)?.type ?? "int";
-      model.methods[f[1]] = { inputs: params.slice(0, -1), type: result, out: params.at(-1)?.name,
+      model.methods[f[1]] = { inputs: params.slice(0, -1), type: result, out: params.at(-1)?.name, private: /\bprivate\s+$/.test(body.slice(0, f.index)),
         fails: model.sql || canFail(body, f.index + f[0].length - 1, model.methods) };
       const block = body.indexOf("{", f.index), stop = body.indexOf(";", f.index);
       const last = block >= 0 && (stop < 0 || block < stop) ? closing(body, block) : stop < 0 ? body.length : stop;
@@ -231,7 +247,7 @@ function definitions(source, read, loading = []) {
     if (!params.length) continue;
     const result = params.length > 1 ? params.at(-1) : null; // one place: the answer is an int
     found.functions[capital(m[1])] = { on: params[0].type, empty: params[0].empty,
-      inputs: params.slice(1, -1), type: result?.type ?? "int", out: result?.name, at: m.index,
+      inputs: params.slice(1, -1), type: result?.type ?? "int", out: result?.name, at: m.index, private: /\bprivate\s+$/.test(code.slice(0, m.index)),
       fails: canFail(code, m.index + m[0].length - 1) };
   }
   return found;
@@ -243,7 +259,7 @@ function variables(code, offset, types, actions) {
   for (let i = 0; i < code.length; i++)
     if (code[i] === "{") {
       const head = code.slice(Math.max(0, code.lastIndexOf(";", i), code.lastIndexOf("{", i - 1), code.lastIndexOf("}", i)), i);
-      blocks.push([i, bodyEnd(code, i), /\bfunction\s+\w+\s*\(/.test(head) ? "function" : /\b(model|interface|enum)\s+[a-z]+/.test(head) ? "type" : ""]);
+      blocks.push([i, bodyEnd(code, i), /\bfunction\s+\w+\s*\(/.test(head) ? "function" : /\b(model|interface|enum|database)\s+[a-z]+/.test(head) ? "type" : ""]);
     }
   const inside = (at, kind) => blocks.filter(([a, b, k]) => a < at && at <= b && (kind === undefined || k === kind)).at(-1);
   const home = inside(offset, "function");
@@ -262,7 +278,7 @@ function variables(code, offset, types, actions) {
     const body = blocks.find(([a]) => a > end);
     if (!home || body !== home) continue;
     const owner = blocks.filter(([a, b, k]) => k === "type" && a < m.index && m.index < b).at(-1);
-    const model = owner && /\bmodel\s+([a-z]+)[^{}]*$/.exec(code.slice(0, owner[0]));
+    const model = owner && /\b(?:model|database)\s+([a-z]+)[^{}]*$/.exec(code.slice(0, owner[0]));
     if (model) found.set("self", { name: "self", type: model[1], empty: false, rest: "Self" });
     for (const p of parts(code.slice(open + 1, end))) {
       const variable = split(/^[\w?]+/.exec(p)?.[0] ?? "", types);
@@ -277,6 +293,7 @@ function variables(code, offset, types, actions) {
     if (!variable) continue;
     const block = inside(at), before = code.slice(0, at).trimEnd(), after = code.slice(end).trimStart();
     if (block?.[2] === "type" || home && at < home[0]) continue;
+    if (before.endsWith("self.sql(") && after[0] === ")") { declare(variable, at, block); continue; }
     const called = after[0] === "(" && actions.some(a => variable.rest.endsWith(a) && variable.rest.length > a.length);
     if (after.startsWith("=>")) {
       let open = at, depth = 0;
@@ -562,7 +579,10 @@ function suggest(source, offset, read = () => "", auto = "") {
     const on = typeOf(at.path);
     if (!on || !defs.models[on.type]) return none;
     offerNames(defs.models[on.type].fields, "", 0);
-    offerOwn(Object.entries(defs.models[on.type].methods).filter(([name]) => fits(name)), "", on.type, 400);
+    offerOwn(methodsOf(on.type).filter(([name]) => fits(name)), "", on.type, 400);
+    if (at.path === "self" && defs.models[on.type].sql && at.statement && fits("sql"))
+      offer("sql", "sql(${1:intChanged}) {\n\t$0\n}", "one piece of SQL", 0, { kind: "word", doc: "Run SQL here. The answer goes into the name in the brackets.",
+        example: "self.sql(intGone) { DELETE FROM tools WHERE id = :intId; }" });
     return { start: at.start, items };
   }
 
@@ -609,7 +629,7 @@ function suggest(source, offset, read = () => "", auto = "") {
     fails ||= !!last && /\./.test(last) && hasRule(last);
     if (placed) {
       if (at.statement && !at.own && last !== "this" && !/=>/.test(last ?? "") && calls.at(-1).head !== "Or" && on.type) { // it named its answer, and the line may go on
-        const methods = Object.entries(defs.models[on.type]?.methods ?? {}).filter(([name]) => fits(name));
+        const methods = methodsOf(on.type).filter(([name]) => fits(name));
         if (!typed) offerOwn(methods, ".", on.type, 1);
         if (!defs.models[on.type]) act("", on, at.word, 1);
       }
@@ -620,7 +640,7 @@ function suggest(source, offset, read = () => "", auto = "") {
       for (const test of isTest ? ["Equals", "Not", "Over", "Under", "Within", "Near"] : [])
         if (fits(test) && ACTIONS[test].on(on.type)) offer(test, `${test}(${ACTIONS[test].in.map((p, i) => `\${${i + 1}:${/^\d/.test(p) ? p : "0"}}`).join(", ")})`, "test", 0, { kind: "action", ...ACTIONS[test], in: undefined });
     } else {
-      const methods = Object.entries(defs.models[on.type]?.methods ?? {}).filter(([name]) => fits(name));
+      const methods = methodsOf(on.type).filter(([name]) => fits(name));
       if (at.own || !typed) offerOwn(methods, at.own ? "" : ".", on.type, 0);
       if (!at.own && !defs.models[on.type]) act("", on, at.word, 0);
       if (fails && !at.own && !at.statement && !isSet && fits("Or"))
@@ -671,7 +691,7 @@ function suggest(source, offset, read = () => "", auto = "") {
         offer(`${one} => ...`, `${one} => \${1:printLine} ${one}`, "name the item and use it", 2, { kind: "word" });
       const add = (name, f) => fits(name) && offer(name, `${name}${f.inputs.length ? `(${f.inputs.map((p, i) => `\${${i + 1}:${p.name}}`).join(", ")})` : ""}, \${${f.inputs.length + 1}:printLine}`,
         `${f.type} from every item`, 3, { kind: "action" });
-      for (const [name, f] of Object.entries(defs.models[item]?.methods ?? {})) add(name, f);
+      for (const [name, f] of methodsOf(item)) add(name, f);
       for (const [name, f] of Object.entries(defs.functions)) if (f.on === item) add(name, f);
       for (const [name, a] of Object.entries(ACTIONS)) if (a.use === "answer" && !a.in && a.on(item, false)) add(name, { inputs: [], type: a.type(item) });
     }
@@ -690,7 +710,7 @@ function suggest(source, offset, read = () => "", auto = "") {
     if (/^\s*$/.test(at.args)) {
       if (!defs.models[on.type]) act("", on, at.word, 0);
       for (const item of items) item.rank += item.detail === "test" ? 0 : item.detail !== "bool" ? 100 : defs.functions[item.label] ? 0 : 50; // these need a test after them
-      for (const [name, m] of Object.entries(defs.models[on.type]?.methods ?? {}))
+      for (const [name, m] of methodsOf(on.type))
         if (m.type === "bool" && !m.inputs.length && fits(name)) offer(name, name, "bool", 0, { kind: "action", doc: `A function of ${on.type}.` });
       if ("this".startsWith(typed)) offer("this", defs.models[on.type] ? "this." : "this", `the item (${say(on)})`, 50, { kind: "variable", again: true });
     }
@@ -727,6 +747,11 @@ function suggest(source, offset, read = () => "", auto = "") {
   if (at.statement || lastPlace || at.bracket && at.head === "loop" && parts(at.args + "x").length === 3)
     offerNew(false, at.statement ? null : lastPlace ? answerType() : ["int"]);
   return { start: at.start, items };
+
+  /** The functions of a model that can be used here: its private ones only inside it. */
+  function methodsOf(type) {
+    return Object.entries(defs.models[type]?.methods ?? {}).filter(([, f]) => !f.private || known.some(v => v.name === "self" && v.type === type));
+  }
 
   /** Offer a model's own functions, which follow a dot. */
   function offerOwn(methods, dot, type, rank) {
@@ -780,6 +805,7 @@ function suggest(source, offset, read = () => "", auto = "") {
     add("loop", "loop(${1:1}, ${2:10}) {\n\t$0\n}", "count from one number to another");
     add("return", "return $0" + stop, "give the answer and leave", !!own);
     add("fail", 'fail "$0"' + stop, "stop this function and say why", !!own);
+    add("private", "private function ${1:name}(${2:intValue}, ${3:intResult}) {\n\t$0\n}", "a function only this file can use", top);
     add("function", "function ${1:name}(${2:intValue}, ${3:intResult}) {\n\t$0\n}", "", top);
     add("model", "model ${1:name} {\n\t$0\n}", "a group of values", top);
     add("enum", "enum ${1:name} { ${2:First}, ${3:Second} }", "a fixed set of choices", top);
