@@ -1,0 +1,16 @@
+1
+0 uses, longest 0
+2
+End mill is the last one already
+0
+[End mill 250.5 0, Drill 250.5 0, used 0]
+[End mill 250.5 0, Drill 250.5 3.5, Drill 250.5 12, used 2, Drill, seen Drill]
+2 uses, longest 12
+[Tool(Id=1, Name=End mill, Kind=Mill, Sharp=true), Tool(Id=2, Name=Drill, Kind=Drill, Sharp=true)]
+- Mill End mill
+- Drill Drill
+true
+{"id": 2, "name": "Drill", "kind": "Drill", "sharp": true}
+there is no Saw
+12
+-1

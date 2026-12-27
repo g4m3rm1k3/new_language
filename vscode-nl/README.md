@@ -35,6 +35,7 @@ keys and `Enter`. `Ctrl+Space` opens the list again.
 | `Shirt` on a new line | `sizeShirt: if for every choice`, which writes a block for each one |
 | `sizeShirt = Lar` | `size.Large` |
 | `petRex.` | its fields and functions |
+| `toolOne.` or `row?Last.` | the columns its SQL asks for |
 | `intPrice / 2 \|` | `Round`, `Floor`, `Ceiling` and what else fits a double |
 | `listIntPricesWhere(` | the tests that fit an item: `Over`, `Within`, your functions that give a bool, or `this` |
 | `listStringNamesEach(` | `printLine`, `print`, `stringName => ...`, your functions that take a string |

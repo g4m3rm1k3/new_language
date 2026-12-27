@@ -34,7 +34,7 @@ def new_names(parser: Parser, given: dict[str, str] | None = None) -> tuple[dict
     members: dict[str, dict[str, str]] = {}
     fields: dict[str, tuple[str, str]] = {}
     for kind, definition in parser.models.items():
-        names[f"M_{kind}"] = free(kind[0].upper() + kind[1:], IN_MODULE)
+        names[f"M_{kind}"] = free(getattr(definition, "title", "") or kind[0].upper() + kind[1:], IN_MODULE | {*names.values()})
         if isinstance(definition, EnumDef):
             members[f"M_{kind}"] = {m: free(snake(m).upper(), {"NAME", "VALUE"}) for m in definition.members}
         elif isinstance(definition, Fields):

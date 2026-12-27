@@ -21,6 +21,7 @@ Read [the portable semantics](specification/semantics.md) and
   A guide program that uses .NET starts with ```` ```nl csharp ````.
 - `project.py` builds a folder with a `project.nl`, and `python_module.py` gives its Python
   normal Python names. Its files share `nl_helpers.py`, which every build writes.
+- `core/rows.py` works out what a row of SQL holds, and makes the types nobody writes.
 - `core/sql.py` checks the SQL of a `database` and runs it. Generated Python gets a copy of its functions, and the SQL goes in a `.sql` file.
 - `core/reading.py` reads JSON. The interpreter uses it, and generated Python gets a copy of its functions.
 - Look for an existing function before writing one, and put what repeats in one place. Keep functions that work on a model or a database inside it,

@@ -44,7 +44,7 @@ class Item(str):
 
 def is_new(code: str) -> bool:
     """Whether code only makes a value or calls a function. Nothing else has that value, so it needs no copy."""
-    start = re.match(r"M_[a-z]+\(|new [\w.]+ \{|(NameLangApi\.)?fn_\w+\(", code)
+    start = re.match(r"M_[a-z]+\d*\(|json_model\(M_\w+\)\(|json_(?:list|or_null)\(|read_M_\w+\(|new [\w.]+ \{|(NameLangApi\.)?fn_\w+\(", code)
     if not start:
         return False
     depth = 0
@@ -102,6 +102,7 @@ class Compiler:
         raise LangError(f"line {ref.line}: {message}", token=ref.line)
 
     def fresh(self, base: str) -> str:
+        base = re.sub(r"^((?:list)?[Rr]ow)\d+(?=[A-Z])|^(row)\d+(?=OrNull)", lambda m: m[1] or m[2], base)       # a plain row has a hidden number
         name, n = base, 1
         while name in self.used:
             n += 1
@@ -137,6 +138,8 @@ class Compiler:
 
     def place(self, ref: Ref) -> str | None:
         """The variable or field a ref points at, or None if not declared."""
+        if ref.field and ref.base_nullable and ref.key not in self.checked_keys:
+            self.fail(ref, f"{ref.key} may hold nothing; check {ref.key}HasValue() before using {ref.field}")
         if ref.lazy_field and ref.key not in self.checked_keys:
             self.fail(ref, f"check HasValue before accessing {ref.path}")
         name = self.find(ref.key)
@@ -463,7 +466,7 @@ class Compiler:
         else:
             raise LangError("this line does nothing")
 
-    def rows(self, query: Node, kind: str, line: int) -> str:
+    def rows(self, query: Node, kind: str, line: int, empty: bool = False) -> str:
         """The call that runs the SQL of a database."""
         name, gives, keys, nodes = query
         values = {}
@@ -475,7 +478,7 @@ class Compiler:
         if isinstance(self.models.get(one), Fields):
             self.json |= dict.fromkeys(json_models(one, self.models, line))
         own = self.models[self.self_type]
-        return str(self.to.sql(self.self_type, f"{self.find('self')}." + own.names["stringFile"], name, values, gives, kind, self.models))
+        return str(self.to.sql(self.self_type, f"{self.find('self')}." + own.names["stringFile"], name, values, gives, kind, self.models, empty))
 
     def failed(self, s: Node, this: Any) -> None:
         """A call, and what to do when it fails."""
@@ -522,6 +525,8 @@ class Compiler:
                 return self.store(ref, self.net(value[1], this), ref.type, True)
             if ref.nullable and self.may_be_empty(value, ref.type):
                 return self.store(ref, str(self.place(value[1])), ref.type, True)
+            if value[0] == "rows" and value[8]:
+                return self.store(ref, self.rows(value[1:5], value[6], value[5], True), ref.type, True)
             code, kind = self.wanted(value, ref.type, this)
             if kind == "py" and ref.type in KINDS:
                 code, kind = self.to.from_library(code, ref.type), ref.type
@@ -1062,7 +1067,7 @@ def compile_program(parser: Parser, program: Block, target: str, *, library: boo
             compiler.json_out |= inner.json_out
     audit(parser.functions, program)        # last, so type errors are reported first
     types = []
-    for name, definition in parser.models.items():
+    for name, definition in sorted(parser.models.items(), key=lambda item: target == "python" and not isinstance(item[1], EnumDef)):     # a field may start with one
         if name in outside:
             continue
         if isinstance(definition, EnumDef):

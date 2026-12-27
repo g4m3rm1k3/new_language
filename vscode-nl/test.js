@@ -37,6 +37,15 @@ database shop {
   private function wipe(intChanged) { DELETE FROM tools; }
 }
 shopMain(":memory:"); printLine shopMain; `;
+const IN_ROWS = "database shop {\nCREATE TABLE IF NOT EXISTS tools (id INTEGER PRIMARY KEY, name TEXT NOT NULL, size REAL);\nfunction f(intB, intC) { ";
+const ROWS = `
+database shop {
+  CREATE TABLE IF NOT EXISTS tools (id INTEGER PRIMARY KEY, name TEXT NOT NULL, size REAL);
+  function first(toolOut) { SELECT * FROM tools LIMIT 1; }
+  function all(listToolAll) { SELECT name, size, id FROM tools; }
+  function sums(sizesOut) { SELECT COUNT(*) AS intTotal, MAX(size) AS double?Biggest FROM tools; }
+}
+shopMain(":memory:"); printLine shopMain; `;
 // [the line, the first offers, labels that must not be there]
 const PLACES = [
   ["Names|", ["listStringNames", "listStringNamesEach", "listStringNamesEach { }"], ["listStringNamesSum", "stringNames"]],
@@ -174,6 +183,15 @@ const PLACES = [
   ["database shop {\nCREATE TABLE IF NOT EXISTS tools (name TEXT);\nprivate function wipe(intChanged) { DELETE FROM tools; }\nfunction f(intB, intC) { intC = 1;\nself.w|\n}\n}", ["wipe"]],
   ["database shop {\nCREATE TABLE IF NOT EXISTS tools (name TEXT);\nfunction f(intB, intC) { self.sql(intGone) { DELETE FROM tools WHERE '}' = ''; } intC = intGo|; }\n}", ["intGone"]],
   ["database shop {\nCREATE TABLE IF NOT EXISTS tools (name TEXT);\nfunction f(intB, intC) { intC = 1; self.sql() { DELETE FROM intB| } } }", [], ["intB"]],
+  [ROWS + "shopMain.first(toolNow); if(toolNow.double?SizeHasValue()) { printLine toolNow.|; }", ["intId", "stringName", "double?Size"]],
+  [ROWS + "shopMain.first(toolNow); printLine toolNow.stringN|;", ["stringName"], ["intId"]],
+  [ROWS + "shopMain.all()Each(toolOne) { printLine toolOne.Na|; }", ["stringName"], ["intId"]],
+  [ROWS + "shopMain.sums(sizesNow); if(sizesNow.double?BiggestHasValue()) { printLine sizesNow.|; }", ["intTotal", "double?Biggest"]],
+  [IN_ROWS + "self.sql(row?Last) { SELECT id, id AS number FROM tools LIMIT 1; } intC = 1; if(row?LastHasValue()) { intC = row?Last.| + 1; } } }", ["intId", "intNumber"]],
+  [IN_ROWS + "self.sql(row?Last) { SELECT id FROM tools LIMIT 1; } intC = 1; row?LastH|; } }", [], ["intId"]],
+  [IN_ROWS + "self.sql(row?Last) { SELECT id FROM tools LIMIT 1; } intC = row?Last.|; } }", [], ["intId"]],
+  [IN_ROWS + "intC = 0; self.sql(listRowAll) { SELECT t.id, COUNT(*) AS intUses FROM tools t; } listRowAllEach(rowOne) { intC = rowOne.|; } } }", ["intId", "intUses"], ["stringName"]],
+  [IN_ROWS + "self.sql(rowA) { SELECT id FROM tools; } self.sql(rowB) { SELECT name FROM tools; } rowB.stringNameLength(intC); intC = rowA.|; } }", ["intId"], ["stringName"]],
   ["model cup { intSize; private function half(intOut) { intOut = 1; } }\ncupA(1); printLine cupA.ha|;", [], ["half"]],
   ["function check(intA, nul|) { if(intAOver(3)) { fail \"big\"; } }", ["null"]],
   [CHECK + "intWalletCh|", ["intWalletCheck"]],

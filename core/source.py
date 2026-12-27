@@ -21,7 +21,7 @@ STATEMENT = re.compile(r"(?:\s|//[^\n]*|/\*(?s:.*?)\*/)*(?:(?:self|this|if|loop|
 
 class LangError(Exception):
     def __init__(self, message: str, *, code: str = "NL100", token: int | None = None, file: Any = None) -> None:
-        super().__init__(message)
+        super().__init__(re.sub(r"\b((?:list)?[Rr]ow)\d+(?=\b|[A-Z?])", r"\1", message))       # a plain row has a hidden number
         self.code = code
         self.token = token
         self.file = file or getattr(token, "file", None)

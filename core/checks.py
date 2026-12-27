@@ -494,7 +494,7 @@ def audit(functions: Functions, program: Block, published: Iterable[str] = ()) -
         if result.type == NOTHING:
             check_effect(params, body)
             continue
-        if not (any(ref.key == result.key for ref in refs_in(body)) if pieces
+        if not (any(ref.key == result.key for ref in refs_in(body)) or always_sets(body, result.key) if pieces
                 else always_sets(body, result.key)):
             message = "not every path returns a value" if result.key == "_returnValue" else \
                 f"{result.key} is never set" if pieces else \

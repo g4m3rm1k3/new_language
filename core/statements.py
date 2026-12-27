@@ -544,7 +544,7 @@ class StatementParser:
         if self.peek() != ")":
             _, word, at = self.next()
             out = self.ref(word, at)
-            if out.action or out.nullable:
+            if out.action:
                 raise LangError(f"line {at}: self.sql puts its answer in a plain name, as in self.sql(listToolAll) {{ ... }}", token=at)
         self.expect(")")
         self.expect("{")

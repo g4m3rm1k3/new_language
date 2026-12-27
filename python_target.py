@@ -273,7 +273,7 @@ def model(name: str, fields: Fields, api: Any, library: bool, methods: dict[str,
         else:
             copies.append("self." + own)
         shown.append(f"{label(key)}={{{'show_list' if is_list(kind) else 'show_map' if is_map(kind) else 'text'}(self.{own})}}")
-    title = name[0].upper() + name[1:]
+    title = "Row" if fields.title else name[0].upper() + name[1:]
     if library and not fields.sql:
         lines.append(f'    json_names = "{json_names(fields)}"')
     if api and not library:
@@ -405,13 +405,18 @@ def json_writer(name: str, fields: Fields, models: Models) -> list[str]:
     return [f"def write_{cls(name)}(value):", "    return {",
             *[f"        {string(snake(label(key)))}: {json_plain('value.' + fields.names[key], fields.types[key], models)}," for key in fields],
             "    }", "", ""]
-def sql(book: str, path: str, name: str, values: dict[str, str], gives: bool, kind: str, models: Models) -> str:
+def sql(book: str, path: str, name: str, values: dict[str, str], gives: bool, kind: str, models: Models, empty: bool = False) -> str:
     """The call that runs a query of a database, and reads what it gives."""
     inside = ", ".join(f'"{key}": {value}' for key, value in values.items())
     call = f'("{book}.sql", {path}, "{name}", {{{inside}}}'
     if not gives:
         return f"sql_change{call})"
-    rows, one = f"sql_rows{call}, {database.special(kind, models)})", element(kind) if is_list(kind) else kind
+    found = models[book].sql.names.get(name)
+    names = f", {found}" if found else ""
+    rows, one = f"sql_rows{call}, {database.special(kind, models)}{names})", element(kind) if is_list(kind) else kind
+    if empty:
+        return f'json_or_null({json_function(one, models)}, sql_one({rows} or [None]), "")' if isinstance(models.get(one), Fields) else \
+            f'json_or_null({json_function(one, models)}, *sql_cell(sql_one({rows} or [(("", None),)])))'
     if isinstance(models.get(one), Fields):
         return f'json_list({json_function(one, models)}, {rows}, "")' if is_list(kind) else f'{json_function(one, models)}(sql_one({rows}), "")'
     return f"[{json_read(one, models, '*sql_cell(row)')} for row in {rows}]" if is_list(kind) else json_read(one, models, f"*sql_cell(sql_one({rows}))")
@@ -425,7 +430,7 @@ def start_value(fields: Fields, key: str) -> str:
 
 def json_reader(name: str, fields: Fields, models: Models) -> list[str]:
     lines = [f"def read_{cls(name)}(value, at):",
-             f"    found = json_fields(value, at, {string(name)}, {[label(k) for k in fields]}, "
+             f"    found = json_fields(value, at, {string('row' if fields.title else name)}, {[label(k) for k in fields]}, "
              f"{[label(k) for k, (_, optional) in fields.items() if not optional]})"]
     if fields.needs:        # an empty one would break a rule, so fill it before the rules look
         ready = [f"{fields.names[key]}={start_value(fields, key)}" for key, (_, optional) in fields.items() if optional]

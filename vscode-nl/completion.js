@@ -171,20 +171,72 @@ function split(word, types) {
   return m && { name: m[1] + m[2] + m[3], type: m[1], empty: !!m[2], rest: m[3], global: isGlobal };
 }
 
+/** What the SQL of a file gives: a type for each named row, such as listToolAll, and the fields of every plain row.
+    core/rows.py has the full rules. A column this cannot work out is left out, and the compiler says what to write. */
+function sqlRows(source, code, types) {
+  const { blocks } = withoutSql(source), tables = {}, named = {}, plain = [];
+  const clean = text => text.replace(/--[^\n]*|\/\/[^\n]*|\/\*[^]*?\*\/|'(?:[^']|'')*'/g, found => (found[0] === "'" ? "0" : " "));
+  const field = (type, title, empty) => split(type + (empty ? "?" : "") + title, types);
+  const titled = name => name.split("_").map(part => part && capital(part)).join("");
+  const columns = sql => {
+    const words = [...sql.matchAll(/\b(SELECT|FROM|RETURNING|WHERE|GROUP|ORDER|LIMIT|HAVING|UNION|EXCEPT|INTERSECT)\b/gi)]
+      .filter(m => { let depth = 0; for (const c of sql.slice(0, m.index)) depth += (c === "(") - (c === ")"); return depth === 0; });
+    const start = words.find(m => /select|returning/i.test(m[0]));
+    if (!start) return [];
+    const next = words.find(m => m.index > start.index), changed = /^returning$/i.test(start[0]);
+    const from = changed ? /\b(?:INTO|UPDATE|FROM)\s+(\w+)/i.exec(sql)?.[0].replace(/^\w+/, "FROM") ?? ""
+      : /^from$/i.test(next?.[0] ?? "") ? sql.slice(next.index, words.find(m => m.index > next.index)?.index) : "";
+    const sources = [...from.matchAll(/(LEFT\s+(?:OUTER\s+)?JOIN|FROM|JOIN|,)\s*(\w+)(?:\s+(?:AS\s+)?(?!(?:LEFT|RIGHT|FULL|INNER|CROSS|NATURAL|JOIN|ON|USING|AS)\b)(\w+))?/gi)]
+      .map(m => ({ name: (m[3] ?? m[2]).toLowerCase(), has: (tables[m[2].toLowerCase()] ?? []).map(c => (/^left/i.test(m[1]) ? { ...c, empty: true } : c)) }));
+    return parts(sql.slice(start.index + start[0].length, next?.index).replace(/^\s*(DISTINCT|ALL)\b/i, "")).flatMap(item => {
+      const all = /^(?:(\w+)\s*\.\s*)?\*$/.exec(item);
+      if (all) return sources.filter(s => !all[1] || s.name === all[1].toLowerCase()).flatMap(s => s.has);
+      const [, table, column, alias] = /^(?:(\w+)\s*\.\s*)?"?(\w+)"?(?:\s+(?:AS\s+)?"?([\w?]+)"?)?$/i.exec(item) ?? [, , , /\bAS\s+"?([\w?]+)"?$/i.exec(item)?.[1]];
+      const own = split(alias ?? column ?? "", types);
+      if (own) return [{ name: alias ?? column, type: own.type, title: own.rest, empty: own.empty }];
+      const found = sources.filter(s => !table || s.name === table.toLowerCase()).flatMap(s => s.has).find(c => c.name.toLowerCase() === column?.toLowerCase());
+      return found ? [alias ? { ...found, name: alias, title: titled(alias) } : found] : [];
+    });
+  };
+  for (const [from, to] of blocks) {
+    const sql = clean(source.slice(from, to));
+    for (const m of sql.matchAll(/\bCREATE\s+(?:TEMP\w*\s+)?(TABLE|VIEW)\s+(?:IF\s+NOT\s+EXISTS\s+)?(\w+)\s*(\(|AS\b)/gi)) {
+      const open = m.index + m[0].length;
+      tables[m[2].toLowerCase()] = /view/i.test(m[1]) ? (m[3] === "(" ? [] : columns(sql.slice(open, (sql.indexOf(";", open) + 1 || sql.length + 1) - 1)))
+        : parts(sql.slice(open, closing(sql, open - 1))).flatMap(part => {
+          const [, name, declared] = /^"?(\w+)"?\s*(\w*)/.exec(part) ?? [];
+          if (!name || /^(PRIMARY|UNIQUE|CHECK|FOREIGN|CONSTRAINT)$/i.test(name)) return [];
+          const own = split(name, types), type = own?.type ?? (types.includes(declared.toLowerCase()) ? declared.toLowerCase()
+            : /INT/i.test(declared) ? "int" : /CHAR|CLOB|TEXT/i.test(declared) ? "string" : /REAL|FLOA|DOUB/i.test(declared) ? "double" : /^BOOL/i.test(declared) ? "bool" : "");
+          return type ? [{ name, type, title: own?.rest ?? titled(name), empty: own?.empty ?? !/\bNOT\s+NULL\b|\bPRIMARY\s+KEY\b/i.test(part) }] : [];
+        });
+    }
+    const name = /(?:\bself\.sql\s*\(|\bfunction\s+\w+\s*\((?:[^()]*,)?)\s*([a-z][\w?]*)\s*\)\s*\{$/.exec(code.slice(0, from))?.[1];
+    const made = name && !split(name, types) && /^(?:list([A-Z][a-z]*)|([a-z]+))\??[A-Z]\w*$/.exec(name);
+    if (!made) continue;
+    const type = small(made[1] ?? made[2]);
+    const fields = columns(sql).map(c => field(c.type, c.title, c.empty)).filter(Boolean);
+    if (type === "row") plain.push({ at: from, rest: name.replace(/^listRow|^row\??/, ""), fields });
+    else if (!/^(list|map|null|self|this)$/.test(type)) named[type] ??= { is: "model", fields, methods: {}, rules: [] };
+  }
+  return { named, plain };
+}
+
 /** The functions, models, enums and interfaces a file defines or imports. */
 function definitions(source, read, loading = []) {
   const code = mask(source);
   const found = { functions: {}, models: {}, enums: {} };
+  const kinds = Object.keys(found);
   const load = name => (loading.includes(name) ? null : definitions(read(name), read, [...loading, name]));
 
   for (const m of code.matchAll(/^[ \t]*using\s+(\w+)\s*;/gm)) {
     const other = load(m[1]);
-    if (other) for (const kind of Object.keys(found)) Object.assign(found[kind], other[kind]);
+    if (other) for (const kind of kinds) Object.assign(found[kind], other[kind]);
     for (const [name, f] of Object.entries(other?.functions ?? {})) { f.at = -1; if (f.private) delete found.functions[name]; }
   }
   for (const m of code.matchAll(/\bfrom\s+(\w+)\s+using\s+(\w+)(?:\s+as\s+(\w+))?\s*;/g)) {
     const other = load(m[1]);
-    for (const kind of other ? Object.keys(found) : []) {
+    for (const kind of other ? kinds : []) {
       const key = kind === "functions" ? capital(m[2]) : m[2];
       const as = m[3] ? (kind === "functions" ? capital(m[3]) : m[3]) : key;
       if (other[kind][key] && !other[kind][key].private) found[kind][as] = kind === "functions" ? { ...other[kind][key], at: -1 } : other[kind][key];
@@ -213,6 +265,9 @@ function definitions(source, read, loading = []) {
       ? [...code.slice(open, closing(code, open)).matchAll(/[;{]\s*([a-z][\w?]*)\s*(?:=[^:;(]*)?:/g)].map(f => f[1]) : [] };
   }
   for (const m of heads) if (m[1] === "enum") found.enums[m[2]] = [];
+  const { named, plain } = sqlRows(source, code, [...Object.keys(found.models), ...Object.keys(found.enums)]);
+  found.models = { ...named, ...found.models };
+  found.rows = plain;
   const types = [...Object.keys(found.models), ...Object.keys(found.enums)];
   const readFunction = (m, base) => {
     const open = m.index + m[0].length - 1 + base;
@@ -374,6 +429,13 @@ function suggest(source, offset, read = () => "", auto = "") {
 
   const defs = definitions(source, read);
   const types = [...Object.keys(defs.models), ...Object.keys(defs.enums)];
+  if (defs.rows.length) { types.push("row"); defs.models.row = { is: "row", fields: [], methods: {}, rules: [] }; }
+  // A plain row has the fields of its own SQL: the nearest above with its name, or else the nearest.
+  const fieldsOf = v => {
+    if (v.type !== "row") return defs.models[v.type]?.fields ?? [];
+    const above = defs.rows.filter(r => r.at < offset);
+    return (above.findLast(r => r.rest === v.rest) ?? above.at(-1))?.fields ?? [];
+  };
   // A function cannot print, and can only use the functions above it.
   const heads = [...code.slice(0, offset).matchAll(/\bfunction\s+\w+\s*\(/g)];
   const own = heads.findLast(m => { const open = code.indexOf("{", closing(code, m.index + m[0].length - 1));
@@ -406,13 +468,14 @@ function suggest(source, offset, read = () => "", auto = "") {
   const eachWhat = isEach && /^\s*(-?\w+\s*,\s*-?\w+\s*,\s*-?\w+\s*,\s*)?$/.test(at.args);
 
   // The type of a name, a field path or this.
-  const field = (type, name) => defs.models[type]?.fields.find(f => f.name === name);
   const typeOf = path => {
     const [first, ...rest] = path.split(".");
     let found = first === "this" ? thisHere() : known.find(v => v.name === first);
-    for (const name of rest) found = found && field(found.type, name);
+    for (const name of rest) found = found && fieldsOf(found).find(f => f.name === name);
     return found ?? null;
   };
+  // A row that may be missing has no fields until HasValue.
+  const checkedRow = v => !v.empty || code.slice(0, offset).includes(`${v.name}HasValue`);
   const base = head => { // listStringNamesEach gives listStringNames
     for (const a of ["", ...names]) {
       const cut = head.endsWith(a) ? head.slice(0, head.length - a.length) : "";
@@ -508,7 +571,7 @@ function suggest(source, offset, read = () => "", auto = "") {
         offer(`${label} { }`, `${lead}Each(${one ? `\${1:${one}}` : ""}) {\n\t$0\n}`, "a block for every item", rank + order + 0.5, more);
         return;
       }
-      const jsonType = Object.keys(defs.models).at(-1) ?? "listString"; // what JSON fills: the nearest model, or a list
+      const jsonType = Object.keys(defs.models).findLast(m => defs.models[m].is !== "row") ?? "listString"; // what JSON fills: the nearest model, or a list
       const inputs = (how.in ?? []).map(p => (p === "Answer" ? jsonType + "New" : p === "place" ? (isMap(on.type) ? '"text"' : "0") : p === "test" ? testFor(element(on.type)) : p === "item" ? sample(element(on.type)) : p === "value" ? (on.type === "bool" ? "false" : sample(same(on.type))) : p));
       if (at.statement && how.use === "answer" && how.out !== "")
         inputs.push(/^[a-z]/.test(how.out) ? how.out : how.type(on.type) + how.out);
@@ -578,7 +641,7 @@ function suggest(source, offset, read = () => "", auto = "") {
     }
     const on = typeOf(at.path);
     if (!on || !defs.models[on.type]) return none;
-    offerNames(defs.models[on.type].fields, "", 0);
+    offerNames(checkedRow(on) ? fieldsOf(on) : [], "", 0);
     offerOwn(methodsOf(on.type).filter(([name]) => fits(name)), "", on.type, 400);
     if (at.path === "self" && defs.models[on.type].sql && at.statement && fits("sql"))
       offer("sql", "sql(${1:intChanged}) {\n\t$0\n}", "one piece of SQL", 0, { kind: "word", doc: "Run SQL here. The answer goes into the name in the brackets.",
@@ -728,7 +791,7 @@ function suggest(source, offset, read = () => "", auto = "") {
     : defs.enums[compared] && !typed ? known.filter(v => v.type === compared) : known, "", 100);
   if (typed.length > 1)
     for (const v of known)
-      for (const f of defs.models[v.type]?.fields ?? [])
+      for (const f of checkedRow(v) ? fieldsOf(v) : [])
         if (f.rest.toLowerCase().startsWith(typed) || f.name.toLowerCase().startsWith(typed))
           offer(`${v.name}.${f.name}`, `${v.name}.${f.name}`, say(f), 450, { kind: "variable" });
   if (typed && ("this".startsWith(typed) || typed.startsWith("this"))) {
@@ -772,7 +835,7 @@ function suggest(source, offset, read = () => "", auto = "") {
     if (item) return ["list" + capital(defs.functions[item]?.type ?? ACTIONS[item]?.type?.(element(on.type)) ?? "int")];
     if (on.action === "Each") return [...PLAIN, ...types].map(t => "list" + capital(t));
     const how = ACTIONS[on.action];
-    if (on.action === "FromJson") return [...Object.keys(defs.models), ...[...PLAIN, ...types].flatMap(t => ["list" + capital(t), "map" + capital(t)])];
+    if (on.action === "FromJson") return [...Object.keys(defs.models).filter(m => m !== "row"), ...[...PLAIN, ...types].flatMap(t => ["list" + capital(t), "map" + capital(t)])];
     if (how?.use === "line") return how.in.at(-1).startsWith("int") ? [on.action === "Int" ? "int?" : "int"] : ["double?"];
     return [defs.functions[on.action]?.type ?? how?.type?.(on.type)].filter(Boolean);
   }

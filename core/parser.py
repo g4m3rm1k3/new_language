@@ -9,6 +9,7 @@ from core import dotnet
 from core.checks import matching_signature
 from core.names import ACTIONS, AFTER_CALL, BUILTIN_TYPES, name_pattern, Ref
 from core.nodes import broken_rule, Check, COMPARISONS, Example, refs_in
+from core.rows import RowTypes
 from core.source import LangError, tokenize
 from core.statements import number, PRINTS, StatementParser, WORDS
 from core.sql import bare, check_query, check_tables, first_line, SqlFile
@@ -46,6 +47,8 @@ class Parser(StatementParser):
             self.expect(";")
         while self.peek() in ("using", "from"):
             self.using()
+        self.row_types = RowTypes(self.t, self.models, check_tables, self.actions) if any(text == "database" for _, text, _ in self.t) else None
+        self.optional_models()
         while self.t[self.i][0] != "eof":
             if self.peek() in ("using", "from"):
                 raise LangError(f"line {self.t[self.i][2]}: put using lines at the top")
@@ -71,6 +74,12 @@ class Parser(StatementParser):
                     raise LangError(f"line {example.line}: example {example} {problem}",
                                     code="NL105", token=example.line)
         return out
+
+    def optional_models(self) -> None:
+        """SQL may leave a name such as tool?Last empty, so these types may be."""
+        for name in self.row_types.optional if self.row_types else ():
+            if isinstance(self.models.get(name), Fields):
+                self.models[name].optional = True
 
     def example_value(self) -> Value:
         kind, text, line = self.t[self.i]
@@ -295,6 +304,8 @@ class Parser(StatementParser):
                 raise LangError(f"line {at}: only a function can be {self.t[self.i - 1][1]}", token=at)
             _, text, at = self.next()
             f = Ref(text, at, self.actions, self.models)
+            if f.nullable and isinstance(f.fields, Fields):
+                raise LangError(f"line {at}: a model cannot be nullable")
             if f.glob or f.action or f.field or f.key in fields or isinstance(f.fields, Interface):
                 raise LangError(f"line {at}: '{text}' cannot be a field "
                                 "(a new name of any type except an interface, not ending in an action)")
@@ -323,6 +334,7 @@ class Parser(StatementParser):
         if not fields and not fields.implements:
             raise LangError(f"line {line}: a model needs at least one field")
         self.models[name] = fields
+        self.optional_models()
         while self.function_next():
             self.function(owner=name, private=self.access())
         self.expect("}")
@@ -354,10 +366,12 @@ class Parser(StatementParser):
         """database book { CREATE TABLE ...; function pagesOf(stringTitle, listPageAll) { SELECT ... } }"""
         name, line = self.type_header()
         self.expect("{")
-        _, tables, at = self.next()
+        place = self.i
+        self.next()
         fields = Fields()
         fields["stringFile"], fields.types["stringFile"], fields.needs = ("", False), "string", "it needs a file"
-        fields.sql, fields.models = check_tables(tables, at), self.models
+        assert self.row_types is not None
+        fields.sql, fields.models = self.row_types.books[place], self.models
         self.models[name] = fields
         while self.function_next():
             self.function(owner=name, book=fields.sql, private=self.access())

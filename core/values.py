@@ -150,6 +150,8 @@ class Fields(dict):
         self.sql: Any = None                # for a database, its SqlFile
         self.models: dict[str, Any] = {}    # for a database, the types its rows may fill
         self.whole = False                  # whether Python reads and writes its JSON with the shared helpers
+        self.optional = False               # whether a name with ? may hold one, which SQL can leave empty
+        self.title = ""                     # what Python calls a type that has no name here
         self.needs = ""                     # the rule that an empty one would break, as in intFlutes > 0
 
 
@@ -171,7 +173,8 @@ class Record(dict):
     def __str__(self) -> str:
         parts = ", ".join(f"{label(k)}={display(v)}"
                           for k, v in self.items())
-        return f"{self.model[0].upper()}{self.model[1:]}({parts})"
+        title = re.sub(r"\d", "", self.model)         # a plain row has a hidden number
+        return f"{title[0].upper()}{title[1:]}({parts})"
 
 
 def label(key: str) -> str:

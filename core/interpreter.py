@@ -76,7 +76,7 @@ class Interpreter:
         if isinstance(ref.fields, Interface):
             if getattr(value, "model", None) not in ref.fields.implementations:
                 raise LangError(f"line {ref.line}: expected an implementation of {ref.type}")
-        elif wanted is Record and getattr(value, "model", None) != ref.type:
+        elif wanted is Record and not (value is None and ref.nullable) and getattr(value, "model", None) != ref.type:
             raise LangError(f"line {ref.line}: {ref.path} needs a {ref.type}")
         exact = type(value) is wanted if wanted in KINDS.values() else isinstance(value, wanted)
         if ref.type == "int" and type(value) is float:
@@ -177,7 +177,7 @@ class Interpreter:
                     return self.wanted(value, wanted, this)
             return self.wanted(otherwise, wanted, this)
         if kind == "rows":
-            return self.rows(node[1:5], node[6], node[7])
+            return self.rows(node[1:5], node[6], node[7], node[8])
         if kind == "is":
             return self.test(node[1], node[2], this)
         raise LangError(f"'{kind}' cannot be used as a value")
@@ -291,7 +291,7 @@ class Interpreter:
         else:
             raise LangError("this line does nothing")
 
-    def rows(self, query: Node, kind: str, me: Ref) -> Value:
+    def rows(self, query: Node, kind: str, me: Ref, empty: bool = False) -> Value:
         """What the SQL of a database gives, or how many rows it changed."""
         name, gives, keys, nodes = query
         fields: Any = me.fields
@@ -299,8 +299,8 @@ class Interpreter:
         values = {key: self.get(node[1], allow_null=True) for key, node in zip(keys, nodes)}
         if not gives:
             return sql.sql_change(fields.sql, path, name, values)
-        rows = sql.sql_rows(fields.sql, path, name, values, sql.special(kind, fields.models))
-        return sql.read_rows(rows, kind, fields.models)
+        rows = sql.sql_rows(fields.sql, path, name, values, sql.special(kind, fields.models), fields.sql.names.get(name, {}))
+        return sql.read_rows(rows, kind, fields.models, empty)
 
     def together(self, s: Node, this: Any) -> None:
         _, ref, block, _ = s

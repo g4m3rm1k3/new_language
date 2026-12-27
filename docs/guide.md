@@ -5105,8 +5105,6 @@ under them is one question or change: the name line is NameLang, and between the
 
 ```nl python
 target python;
-model tool { intId; stringName; double?Size; }
-
 database shop {
     CREATE TABLE IF NOT EXISTS tools (id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE, size REAL);
 
@@ -5159,12 +5157,264 @@ printLine shopMain.count("x' OR 1=1 --");
 
 | The last name | What you get |
 | --- | --- |
-| `listToolAll` | a `tool` for each row. Columns go to the fields with their name, as with [JSON](#a-model-from-json) |
+| `listToolAll` | a `tool` for each row |
 | `toolOut` | the one row. It fails when there is no row, or more than one |
+| `tool?Found` | the one row, or nothing. Only between other lines, with `self.sql` |
 | `intCount`, `stringName` | the one value |
 | `listStringNames` | one value for each row |
 | an `int`, when the SQL gives no rows | how many rows it changed |
 | `null`, when the SQL gives no rows | nothing |
+
+**What a row holds** comes from the SQL. You never write it down a second time. `listToolAll` makes a type `tool`
+with a field for each column. A plain column gets its type from the table. A column that isn't `NOT NULL` may be empty,
+so it gets a `?`, as in `double?Size`:
+
+```nl python
+target python;
+database shop {
+    CREATE TABLE IF NOT EXISTS tools (id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE, size REAL);
+    function add(stringName, doubleSize, null) { INSERT INTO tools (name, size) VALUES (:stringName, :doubleSize); }
+    function all(listToolAll) { SELECT id, name, size FROM tools ORDER BY name; }
+}
+shopMain(":memory:");
+shopMain.add("Drill", 8.5);
+shopMain.add("End mill", 10);
+shopMain.all()Each(toolOne) { printLine toolOne.stringName; printLine toolOne.double?SizeOr(0); }
+```
+
+```text
+Drill
+8.5
+End mill
+10
+```
+
+The table can't know the type of something you calculate. Say it in the name, after `AS`:
+
+```nl python
+target python;
+database shop {
+    CREATE TABLE IF NOT EXISTS tools (id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE, size REAL);
+    function add(stringName, doubleSize, null) { INSERT INTO tools (name, size) VALUES (:stringName, :doubleSize); }
+    function summary(sizesOut) { SELECT COUNT(*) AS intTotal, MAX(size) AS double?Biggest FROM tools; }
+}
+shopMain(":memory:");
+shopMain.add("Drill", 8.5);
+shopMain.add("End mill", 10);
+shopMain.summary(sizesNow);
+printLine sizesNow.intTotal;
+printLine sizesNow.double?BiggestOr(0);
+```
+
+```text
+2
+10
+```
+
+Without it you are told what to write:
+
+```nl python
+target python;
+database shop {
+    CREATE TABLE IF NOT EXISTS tools (id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE, size REAL);
+    function summary(sizesOut) { SELECT COUNT(*) FROM tools; }
+}
+```
+
+```text
+error: line 4: say what type COUNT(*) is, as in COUNT(*) AS intTotal
+```
+
+`AS` also changes a type, such as a 1 or 0 into true or false. A name without a type only gives the column another name:
+
+```nl python
+target python;
+database shop {
+    CREATE TABLE IF NOT EXISTS tools (name TEXT NOT NULL, sharp INTEGER NOT NULL);
+    function add(stringName, null) { INSERT INTO tools VALUES (:stringName, 1); }
+    function all(listToolAll) { SELECT name AS title, sharp AS boolSharp FROM tools; }
+}
+shopMain(":memory:");
+shopMain.add("Drill");
+printLine shopMain.all();
+```
+
+```text
+[Tool(Title=Drill, Sharp=true)]
+```
+
+A table can use `BOOL`, or an enum of yours, as the type of a column. Then nothing needs `AS`, and a word that isn't
+in the enum fails:
+
+```nl python
+target python;
+enum kind { Mill, Drill }
+database shop {
+    CREATE TABLE IF NOT EXISTS tools (name TEXT NOT NULL, kind KIND NOT NULL, sharp BOOL NOT NULL);
+    function add(stringName, stringKind, null) { INSERT INTO tools VALUES (:stringName, :stringKind, 1); }
+    function named(stringName, toolOut) { SELECT * FROM tools WHERE name = :stringName; }
+}
+shopMain(":memory:");
+shopMain.add("Rough", "Mill");
+shopMain.add("Odd", "Saw");
+shopMain.named("Rough", toolNow);
+printLine toolNow;
+shopMain.named("Odd", toolNow)Failed(stringWhy) { printLine stringWhy; }
+```
+
+```text
+Tool(Name=Rough, Kind=Mill, Sharp=true)
+"kind" must be one of Mill, Drill
+```
+
+One name always means the same fields. Two functions can both give a `tool`, but not two different ones:
+
+```nl python
+target python;
+database shop {
+    CREATE TABLE IF NOT EXISTS tools (id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE, size REAL);
+    function all(listToolAll) { SELECT id, name FROM tools; }
+    function names(listToolAll) { SELECT name FROM tools; }
+}
+```
+
+```text
+error: line 5: tool already holds intId, stringName on line 4, and here it would hold stringName; use another name
+```
+
+**A plain row** is for use inside one function, where you can see the SQL. Call it `row`, or `listRow` for many.
+It has the fields its own `SELECT` asks for:
+
+```nl python
+target python;
+database shop {
+    CREATE TABLE IF NOT EXISTS tools (id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE, size REAL);
+    function add(stringName, doubleSize, null) { INSERT INTO tools (name, size) VALUES (:stringName, :doubleSize); }
+    function lines(listStringOut) {
+        listStringOut();
+        self.sql(listRowTools) { SELECT name, size FROM tools ORDER BY name; }
+        listRowToolsEach(rowTool) { stringLine(rowTool.stringName, +": ", +rowTool.double?SizeOr(0)); listStringOutAdd(stringLine); }
+    }
+}
+shopMain(":memory:");
+shopMain.add("Drill", 8.5);
+shopMain.add("End mill", 10);
+shopMain.lines()Each(printLine);
+```
+
+```text
+Drill: 8.5
+End mill: 10
+```
+
+**One row, or nothing.** With a `?` there may be no row. Check it with `HasValue` before you use it:
+
+```nl python
+target python;
+database shop {
+    CREATE TABLE IF NOT EXISTS tools (id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE, size REAL);
+    function add(stringName, doubleSize, null) { INSERT INTO tools (name, size) VALUES (:stringName, :doubleSize); }
+    function next(intOut) {
+        intOut = 1;
+        self.sql(row?Last) { SELECT id FROM tools ORDER BY id DESC LIMIT 1; }
+        if(row?LastHasValue()) { intOut = row?Last.intId + 1; }
+    }
+}
+shopMain(":memory:");
+printLine shopMain.next();
+shopMain.add("Drill", 8.5);
+printLine shopMain.next();
+```
+
+```text
+1
+2
+```
+
+Without the check it is an error, so nobody can forget the empty case:
+
+```nl python
+target python;
+database shop {
+    CREATE TABLE IF NOT EXISTS tools (id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE, size REAL);
+    function next(intOut) {
+        self.sql(row?Last) { SELECT id FROM tools ORDER BY id DESC LIMIT 1; }
+        intOut = row?Last.intId + 1;
+    }
+}
+```
+
+```text
+error: line 6: row?Last may hold nothing; check row?LastHasValue() before using intId
+```
+
+A named row and a plain value can have the `?` too:
+
+```nl python
+target python;
+database shop {
+    CREATE TABLE IF NOT EXISTS tools (id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE, size REAL);
+    function add(stringName, doubleSize, null) { INSERT INTO tools (name, size) VALUES (:stringName, :doubleSize); }
+    function named(stringName, toolOut) {
+        self.sql(tool?Found) { SELECT name, size FROM tools WHERE name = :stringName; }
+        if(tool?FoundHasValue()) { return tool?Found; }
+        fail "there is no " + stringName;
+    }
+    function sizeOf(stringName, doubleOut) {
+        self.sql(double?Size) { SELECT size FROM tools WHERE name = :stringName; }
+        double?SizeOr(0, doubleOut);
+    }
+}
+shopMain(":memory:");
+shopMain.add("Drill", 8.5);
+shopMain.add("End mill", 10);
+shopMain.named("Drill", toolNow);
+printLine toolNow;
+shopMain.named("Saw", toolNow)Failed(stringWhy) { printLine stringWhy; }
+printLine shopMain.sizeOf("Drill");
+printLine shopMain.sizeOf("Saw");
+```
+
+```text
+Tool(Name=Drill, Size=8.5)
+there is no Saw
+8.5
+0
+```
+
+A plain row can't leave its function, because outside nobody sees what is in it:
+
+```nl python
+target python;
+database shop {
+    CREATE TABLE IF NOT EXISTS tools (id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE, size REAL);
+    function all(listRowAll) { SELECT id, name FROM tools; }
+}
+```
+
+```text
+error: line 4: a plain row stays inside its function; name what it is, as in listToolAll
+```
+
+And asking for something the SQL doesn't give is an error:
+
+```nl python
+target python;
+database shop {
+    CREATE TABLE IF NOT EXISTS tools (id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE, size REAL);
+    function next(intOut) {
+        self.sql(rowOne) { SELECT id FROM tools; }
+        intOut = rowOne.stringNameLength();
+    }
+}
+```
+
+```text
+error: line 6: row has no field 'stringName'
+```
+
+You can still write the model yourself. Do that when it needs its own functions or [rules](#rules-for-a-field), or a
+list. Then the SQL must fit the model:
 
 ```nl python
 target python;

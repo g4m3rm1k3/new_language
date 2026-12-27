@@ -87,6 +87,8 @@ class Ref:
             other = re.match(r"(dict|dictionary|hash|hashmap|table|lookup)([A-Z]\w*)$", word)
             if other and name_pattern(models).match("map" + other[2]):
                 raise LangError(f"line {line}: call it map{other[2]}; map is the word for a {other[1]} here", token=line)
+            if re.match(r"(list)?[Rr]ow\??[A-Z]", word):
+                raise LangError(f"line {line}: a plain row is only for what self.sql gives, inside a function of a database", token=line)
             raise LangError(f"line {line}: '{word}' needs a type and a Capitalized name")
         scope, self.type, q, rest = m.groups()
         # globalIntAge declares intAge; a type is capitalized only after global.
@@ -121,7 +123,7 @@ class Ref:
         self.field = None
         self.base_type, self.base_nullable = self.type, self.nullable
         self.fields = self.base_fields = models.get(self.type)
-        if self.fields is not None and self.nullable and not isinstance(self.fields, EnumDef):
+        if self.fields is not None and self.nullable and not isinstance(self.fields, EnumDef) and not getattr(self.fields, "optional", False):
             raise LangError(f"line {line}: a model cannot be nullable")
         if dot:
             self.member(member, every, models, functions)
@@ -148,7 +150,8 @@ class Ref:
             raise LangError(f"line {line}: unknown interface method {member}")
         if not name_pattern(models).match(member.partition(".")[0]):
             raise LangError(f"line {line}: {self.type} has no field or method '{member}'")
-        inner = Ref(member, line, actions, models, functions)
+        whole = member.partition(".")[0] in self.fields       # a column such as feed_max may end like an action
+        inner = Ref(member, line, () if whole and "." not in member else actions, models, functions)
         if inner.glob or inner.key not in self.fields and not inner.action:
             raise LangError(f"line {line}: {self.type} has no field or method '{member}'")
         if inner.key not in self.fields:

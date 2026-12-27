@@ -9,10 +9,10 @@ import threading
 from collections.abc import Callable
 from typing import Any
 
-from core.names import Ref
+from core.names import name_pattern, Ref
 from core.reading import json_fields, json_value, reader
 from core.source import ContractError as Failure, LangError
-from core.values import element, Fields, is_group, is_list, KINDS, label, NOTHING
+from core.values import element, EnumDef, Fields, is_group, is_list, KINDS, label, NOTHING
 
 SKIP = r"'(?:[^']|'')*'|\"[^\"]*\"|--[^\n]*|/\*[\s\S]*?\*/"
 VALUE = re.compile(SKIP + r"|(?<!:):([A-Za-z_]\w*(?:\?\w+)?(?:\.[A-Za-z_]\w*(?:\?\w+)?)*)")
@@ -22,6 +22,7 @@ class SqlFile:
     """What the .sql file of a database will hold."""
     def __init__(self, tables: str) -> None:
         self.tables, self.queries = tables, dict[str, tuple[str, str]]()       # name -> (its first line, its SQL)
+        self.names: dict[str, dict[str, str]] = {}      # name -> its columns such as intTotal, and what they are without their type
         self.test = sqlite3.connect(":memory:", isolation_level=None)
 
     @property
@@ -31,8 +32,14 @@ class SqlFile:
 
 def tidy(sql: str) -> str:
     """SQL as it goes into the file: without the room in front of it, and with notes the way SQL writes them."""
-    sql = re.sub(SKIP + r"|//([^\n]*)", lambda m: m[0] if m[1] is None else "--" + m[1], sql)
+    sql = re.sub(SKIP + r"|//([^\n]*)|(?<![\w:.?])([a-z]+[A-Za-z]*\?[A-Z]\w*)",
+                 lambda m: "--" + m[1] if m[1] is not None else f'"{m[2]}"' if m[2] else m[0], sql)        # AS double?Longest
     return textwrap.dedent(sql.rstrip().strip("\n")).strip()
+
+
+def unnumbered(name: str) -> str:
+    """rowLast instead of row1Last, the way it is written."""
+    return re.sub(r"^((?:list)?[Rr]ow)\d+", r"\1", name)
 
 
 def bare(sql: str) -> str:
@@ -80,7 +87,7 @@ def check_query(book: SqlFile, name: str, params: list[Ref], sql: str, line: int
         return Ref(word, at, actions, models)
 
     key = free_name(book, name)
-    gives, values = try_query(book, key, f"{key}({', '.join(p.key for p in params[1:])})", named, None if params[-1].type == NOTHING else params[-1], sql, line, models)
+    gives, values = try_query(book, key, f"{key}({', '.join('null' if p.type == NOTHING else p.key for p in params[1:])})", named, None if params[-1].type == NOTHING else params[-1], sql, line, models)
     used = {ref.key for ref in values.values()}
     unused = next((key for key in inputs if key not in used), None)
     if unused:
@@ -102,7 +109,7 @@ def inline_query(book: SqlFile, name: str, named: Callable[[str, int], Ref], res
     """A query between the statements of a function. Gives the value that runs it."""
     key = free_name(book, name)
     gives, values = try_query(book, key, "", named, result, sql, at, models)
-    return ("rows", key, gives, list(values), [("ref", ref) for ref in values.values()], line, result.type if result else "int", me)
+    return ("rows", key, gives, list(values), [("ref", ref) for ref in values.values()], line, result.type if result else "int", me, bool(result and result.nullable))
 
 
 def try_query(book: SqlFile, name: str, head: str, named: Callable[[str, int], Ref], result: Ref | None, sql: str, line: int,
@@ -122,14 +129,14 @@ def try_query(book: SqlFile, name: str, head: str, named: Callable[[str, int], R
         if ref.action or isinstance(ref.fields, Fields) or is_group(ref.type) and element(ref.type) not in KINDS:
             raise LangError(f"line {at}: SQL can hold numbers, text, true, false and a list or map of those, "
                             f"so say which field, as in :{m[1]}.stringName", token=at)
-        short = ref.path.replace("?", "_").replace(".", "_")
+        short = unnumbered(ref.path).replace("?", "_").replace(".", "_")
         values[short] = ref
         return ":" + short
 
     ready = tidy(VALUE.sub(value, sql))
     if not bare(ready):
         raise wrong(f"{name} has no SQL")
-    book.queries[name] = (head or f"{name}({', '.join(ref.path for ref in values.values())})", ready)
+    book.queries[name] = (head or f"{name}({', '.join(unnumbered(ref.path) for ref in values.values())})", ready)
     samples = {short: "[]" if is_list(ref.type) else "{}" if is_group(ref.type) else {"int": 1, "double": 1.0, "bool": 0}.get(ref.type, "")
                for short, ref in values.items()}
     try:
@@ -143,6 +150,11 @@ def try_query(book: SqlFile, name: str, head: str, named: Callable[[str, int], R
     except (sqlite3.Error, sqlite3.Warning):
         pass                    # the tables refuse the made-up values, which says nothing about the query
     book.test.execute("ROLLBACK")
+    pattern = name_pattern(kind for kind, d in models.items() if isinstance(d, EnumDef))
+    typed = {c: m for c in columns or [] if (m := pattern.match(c)) and not m[1] and m[2][0].islower()}
+    if typed:
+        book.names[name] = {c: m[4] for c, m in typed.items()}
+        columns = [book.names[name].get(c, c) for c in columns or []]
     gives = bool(columns) if columns is not None else re.search(r"(?i)\breturning\b", re.sub(SKIP, "", ready)) is not None
     if result is None:
         if gives:
@@ -151,6 +163,8 @@ def try_query(book: SqlFile, name: str, head: str, named: Callable[[str, int], R
         return gives, values
     kind = element(result.type) if is_list(result.type) else result.type
     definition = models.get(kind)
+    if result.nullable and is_group(result.type):
+        raise wrong(f"a list is never empty like that; write {result.key.replace('?', '')}")
     if not gives:
         if result.type != "int":
             raise wrong(f"{name} gives no rows, only how many it changed, so end it with an int instead of {result.key}")
@@ -166,6 +180,10 @@ def try_query(book: SqlFile, name: str, head: str, named: Callable[[str, int], R
         except Failure as why:
             missing = re.search(r'"(\w+)" is missing', str(why))
             raise wrong(f"{name} has no {missing[1].lower()} column, and every {kind} needs one" if missing else why) from None
+        for m in typed.values():
+            key = next((k for k in definition if label(k).lower() == m[4].lower()), None)
+            if key and (definition.types[key] != m[2] or m[3] and "?" not in key):
+                raise wrong(f"{m[0]} cannot go into {key} of {kind}")
     elif columns and len(columns) != 1:
         raise wrong(f"{result.key} holds one value for each row, and this gives {len(columns)}: {', '.join(columns)}")
     return gives, values
@@ -181,10 +199,12 @@ def special(kind: str, models: dict[str, Any]) -> dict[str, str]:
     return {"*": "bool"} if kind == "bool" else {}
 
 
-def read_rows(rows: list[Any], kind: str, models: dict[str, Any]) -> Any:
+def read_rows(rows: list[Any], kind: str, models: dict[str, Any], empty: bool = False) -> Any:
     """The answer of a query, for the interpreter."""
     one = element(kind) if is_list(kind) else kind
     read = reader(one, models)
+    if empty and not rows or empty and len(rows) == 1 and len(rows[0]) == 1 and rows[0][0][1] is None and not isinstance(models.get(one), Fields):
+        return None
     if isinstance(models.get(one), Fields):
         return [read(row, f"[{i}]") for i, row in enumerate(rows)] if is_list(kind) else read(sql_one(rows), "")
     return [read(*sql_cell(row)) for row in rows] if is_list(kind) else read(*sql_cell(sql_one(rows)))
@@ -233,7 +253,7 @@ def sql_change(file, path, name, values):
     return sql_run(file, path, name, values)[2]
 
 
-def sql_rows(file, path, name, values, special):
+def sql_rows(file, path, name, values, special, names={}):
     def tidy(column, value):
         how = special.get(column.replace("_", "").lower()) or special.get("*")
         if how == "bool" and value in (0, 1):
@@ -241,6 +261,7 @@ def sql_rows(file, path, name, values, special):
         return json_value(value) if how == "json" and type(value) is str else value
 
     columns, rows, _ = sql_run(file, path, name, values)
+    columns = [names.get(c, c) for c in columns]
     return [tuple((c, tidy(c, value)) for c, value in zip(columns, row)) for row in rows]
 
 

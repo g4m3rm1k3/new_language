@@ -1053,7 +1053,8 @@ json.loads("x")Failed() { printLine "no"; }""", "[1]\n3\n4\n5\nno\n")
     except LangError as e:
         check("someone else's .sql file is kept", "is already there" in str(e) and (d/"shop.sql").read_text() == "mine", e)
     tables = "// it's the tables\nCREATE TABLE IF NOT EXISTS tools (id INTEGER, name TEXT);\n"
-    def question(sql, after="", head="f(stringName, listToolAll)", tables=tables):
+    def question(sql, after="", head="f(stringName, listToolAll)", tables=tables, more_head=""):
+        head = head.replace("stringName", more_head or "stringName")
         return f"model tool {{ intId; stringName; }}\ndatabase shop {{\n{tables}function {head} {{\n{sql}\n}}\n}}\n{after}"
     good = "SELECT id, name FROM tools WHERE name = :stringName;"
     compile_source(question(good), "python", d)
@@ -1096,6 +1097,40 @@ json.loads("x")Failed() { printLine "no"; }""", "[1]\n3\n4\n5\nno\n")
     check("SQL between statements has its own name", "-- function add(stringName, double?Size)\n" in (d/"shop.sql").read_text(encoding="utf-8")
           and "-- function add_2()\n" in (d/"shop.sql").read_text(encoding="utf-8"))
     NONE = "function check(intOne, null) { if(intOneOver(5)) { fail \"big\"; } }\nintA = 1;\n"
+    program = (here/"tests/rows.nl").read_text(encoding="utf-8")
+    (d/"rows.nl").write_text(program, encoding="utf-8")
+    (d/"shop.sql").unlink()
+    x = sh([sys.executable, str(here/"namelang.py"), str(d/"rows.nl")])
+    compile_file(d/"rows.nl")
+    y = sh([sys.executable, str(d/"rows_out.py")])
+    check("rows with fields from the SQL", x.stdout == (here/"tests/rows.txt").read_text(encoding="utf-8") == y.stdout, (x, y))
+    check("a typed name in the SQL file", 'MAX(minutes) AS "double?Longest"' in (d/"shop.sql").read_text(encoding="utf-8"))
+    from core.rows import pieces, Reader
+    import sqlite3
+    link = sqlite3.connect(":memory:")
+    link.executescript('''CREATE TABLE a (id INTEGER PRIMARY KEY, name TEXT NOT NULL, size REAL, kind KIND NOT NULL, raw BLOB);
+        CREATE TABLE b (a_id INT NOT NULL, note VARCHAR(9), "end" INT);
+        CREATE VIEW c AS SELECT a.id, a.name, (SELECT MAX(size) FROM a) AS "double?Top" FROM a;
+        CREATE VIEW d(x, y) AS SELECT id, size FROM a;''')
+    reader = Reader(link, ["kind"])
+    for sql, wanted in {
+        "SELECT * FROM a": "id:int name:string size:double? kind:kind raw:?",
+        "SELECT DISTINCT a.id, x.note n FROM a AS q, b x JOIN a ON a.id = x.a_id": "id:int n:string?",
+        "SELECT a.name, b.a_id FROM a LEFT JOIN b ON b.a_id = a.id": "name:string a_id:int?",
+        "SELECT a.name, b.a_id FROM a RIGHT JOIN b ON b.a_id = a.id": "name:string? a_id:int",
+        "SELECT * FROM c": "id:int name:string double?Top:double?",
+        "SELECT x, y FROM d WHERE x IN (SELECT id FROM a)": "x:int y:double?",
+        "SELECT * FROM (SELECT id, name FROM a) JOIN (SELECT id, size FROM a) USING (id)": "id:int name:string size:double?",
+        "WITH m AS (SELECT AVG(size) AS doubleMean, kind FROM a GROUP BY 2) SELECT m.*, 1 AS intOne FROM m": "doubleMean:double kind:kind intOne:int",
+        "WITH m(p) AS (SELECT id FROM a) SELECT p FROM m": "p:int",
+        "SELECT id FROM a UNION SELECT note FROM b": "id:?", "SELECT name FROM a UNION ALL SELECT note FROM b": "name:string?",
+        "INSERT INTO a (name) VALUES (:x) RETURNING id, name": "id:int name:string", "DELETE FROM b RETURNING *": 'a_id:int note:string? end:int?',
+        "UPDATE a SET size = 1 RETURNING size": "size:double?",
+        "SELECT CASE WHEN id > 1 THEN 'x, FROM' ELSE name END AS stringWhat, COUNT(*) FROM a -- , more\n": "stringWhat:string :?",
+        "SELECT value, a.id FROM a, json_each(a.name)": "value:? id:int", "SELECT id + 1 FROM a": ":?", 'SELECT b."end" FROM b': "end:int?",
+    }.items():
+        found = " ".join(f"{c.name}:{c.type}{'?' * c.empty}" for c in reader.query(pieces(sql), {}))
+        check("columns of " + sql, found == wanted, found)
     def inside(body, after="", head="f(stringName, listToolAll)", more=""):
         return question(good, after, head="g(stringName, listToolAll)").replace("\n}\n}\n", f"\n}}\n{more}function {head} {{\n{body}\n}}\n}}\n")
     ask = "self.sql(listToolAll) { SELECT * FROM tools WHERE name = :stringName; }"
@@ -1105,7 +1140,6 @@ json.loads("x")Failed() { printLine "no"; }""", "[1]\n3\n4\n5\nno\n")
         ("a wrong column between statements", inside("intA = 1;\nself.sql(listToolAll) {\n SELECT nme FROM tools WHERE id = :intA; }"), "line 11: no such column: nme"),
         ("rows that go nowhere", inside(ask + " self.sql() { SELECT 1; }"), "say where they go"),
         ("a change into a list", inside("self.sql(listToolAll) { DELETE FROM tools; }"), "end it with an int"),
-        ("SQL into an empty name", inside(ask + " self.sql(int?A) { SELECT 1; }"), "in a plain name"),
         ("self.sql in a model", "model pet { stringName; function f(intOut) { self.sql(intOut) { } } }", "for the functions of a database"),
         ("a function called sql", inside(ask, head="sql(stringName, listToolAll)"), "its own sql"),
         ("a private function of a database", inside("self.g(stringName, listToolAll);", 'shopA("x"); printLine shopA.h("a");', more="private function h(stringName, intA) { stringNameLength(intA); }\n"),
@@ -1126,6 +1160,21 @@ json.loads("x")Failed() { printLine "no"; }""", "[1]\n3\n4\n5\nno\n")
         ("a type called null", "model null { intA; }", "a type name must be"),
         ("a change that is lost beside a check", "model pet { intA; function f(null) { self.intA(+1); if(self.intAOver(5)) { fail \"x\"; } } }", "self is a copy"),
         ("rows for null", question(good, head="g(stringName, null)"), "end it with where they go"),
+        ("a count without a type", inside("self.sql(rowA) { SELECT COUNT(*) FROM tools; }\nlistToolAll();"), "say what type COUNT(*) is, as in COUNT(*) AS intTotal"),
+        ("a row's missing field", inside("self.sql(rowA) { SELECT id FROM tools; }\nif(rowA.stringNameEquals(\"x\")) { listToolAll(); } listToolAll();"), "row has no field"),
+        ("a row as an input", question(good, more_head="rowOne"), "a plain row stays inside its function"),
+        ("a row outside a database", "rowOne = 1;", "a plain row is only for what self.sql gives"),
+        ("a type called row", question(good, "model row { intA; }"), "row is the word for what SQL gives"),
+        ("a row from nowhere", inside("listToolAll(); rowB = 1;"), "rowB is not a row yet"),
+        ("one name for two rows", inside("self.sql(rowA) { SELECT id AS intId FROM tools; }\nself.sql(rowA) { SELECT name AS stringName FROM tools; }\nlistToolAll();"), "rowA already holds intId, and here it would hold stringName"),
+        ("a column twice", inside("self.sql(rowA) { SELECT id, id FROM tools; }\nlistToolAll();"), "two columns are called Id"),
+        ("a wrong column in a row", inside("self.sql(rowA) { SELECT nope FROM tools; }\nlistToolAll();"), "no such column: nope"),
+        ("an unchecked row", inside("self.sql(row?A) { SELECT id AS intId FROM tools; }\nif(row?A.intIdOver(1)) { listToolAll(); } listToolAll();"), "check row?AHasValue() before using"),
+        ("a list with a ?", inside("self.sql(listTool?A) { SELECT * FROM tools; }\nlistToolAll();"), "cannot be nullable"),
+        ("a change into a row", inside("self.sql(rowA) { DELETE FROM tools; }\nlistToolAll();"), "gives no rows for rowA"),
+        ("a typed name for another type", question("SELECT id, name AS intName FROM tools WHERE name = :stringName;"), "intName cannot go into stringName of tool"),
+        ("a misspelled type", inside("self.sql(strngA) { SELECT name FROM tools LIMIT 1; }\nlistToolAll();"), "did you mean stringA?"),
+        ("a nullable model elsewhere", "model pet { intA; }\npet?A;", "a model cannot be nullable"),
         ("public", "public function f(intA, intB) { intB = intA; }", "leave out public"),
         ("protected", "model pet { stringName; protected function f(intOut) { intOut = 1; } }", "write private"),
         ("a private field", "model pet { private stringName; }", "only a function can be private"),

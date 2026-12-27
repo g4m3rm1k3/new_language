@@ -517,6 +517,15 @@ tables, and runs each time the file is opened. A function holds one piece of SQL
   `self.sql() { }` is for SQL that gives no rows. `Failed` may follow the `}`. A block that starts with a NameLang name or word holds statements.
 - `:name` is an input or, with a dot, a field of an input. Every input is used. A list or map of plain values goes in as JSON, a bool as
   1 or 0 and an enum as its member. Inputs have no requirements or defaults when the function is one piece of SQL.
+- A result whose type is not defined in the file makes that type: `listRevisionAll` makes `revision`, with a field for each column.
+  A plain column has the type of its table's column and `?` unless that is `NOT NULL` or a key, or comes from the far side of an
+  outer join. `INT`, `TEXT`, `REAL` and `BOOL` columns have a type, and so has a column declared with the name of an enum. Any
+  other column needs a typed name, as in `COUNT(*) AS intTotal` or `MAX(size) AS double?Biggest`, which also overrides a table. The type is
+  enforced when a row is read. Every use of one name must give the same fields, in any order.
+- `row` is a type for what one `SELECT` gives: `rowLast`, `row?Last` or `listRowTools`, in `self.sql(...)`. Names for its items take the same type from
+  the line they are in. It cannot be an input, an answer or a field, and no type can be called `row` in a file with a database.
+- `self.sql(tool?Found)`, `self.sql(row?Last)` and `self.sql(int?Count)` take one row or none. More than one fails. A field of such a
+  name can only be read after `HasValue`. Nullable models exist only here.
 - Rows fill the last name: a model by the [JSON](#json) rules, one plain value, or a list of either. Not a list
   needs exactly one row. A statement without rows answers with how many rows it changed, as an int, or with nothing for `null`.
 - The checker makes the tables twice in an empty database and tries every statement on them. Column types are

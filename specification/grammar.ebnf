@@ -83,7 +83,7 @@ ref          = [ identifier, "::" ], ( typedName | "this", capitalName | "self",
                { ".", identifier, [ "?", capitalName ] } ;
 typedName    = ( type | "global", capitalType ), [ "?" ], capitalName ;
 type         = plainType | ( "list" | "map" ), ? plainType with its first letter uppercased ? ;
-plainType    = "int" | "double" | "bool" | "string" | lowerName ;
+plainType    = "int" | "double" | "bool" | "string" | "row" | lowerName ;     (* row: only for what self.sql gives *)
 capitalType  = ? type with its first letter uppercased ? ;
 enumValue    = lowerName, ".", capitalName ;
 identifier   = ( lower | upper | "_" ), { wordChar } ;
