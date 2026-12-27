@@ -350,7 +350,8 @@ the single-parameter integer shorthand is used. Functions cannot
 print, read input, use globals or call a library. Define helpers before
 functions that call them. A model method receives an implicit copy
 called `self`. Call it with `userBuyer.birthday(userOlder);`.
-Model field defaults use `=`, as in `intVisits = 1;`.
+Model field defaults use `=`, as in `intVisits = 1;`. A number field can have a rule, as in
+`intFlutes : > 0 ? fail "A tool needs flutes";`. It is checked whenever a `tool` is made or changed.
 
 Keep reusable definitions in sibling NL files without a target or executable
 statements. Import all definitions with `using lists;` or one with

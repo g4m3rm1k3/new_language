@@ -68,6 +68,7 @@ class Ref:
     base_fields: Any                # the same for the variable before any dot
     field: str | None
     checks: tuple[Any, ...] = ()    # the contract's Checks
+    rules: tuple[Any, ...] = ()     # what the field must be, as Checks
     invalid_default: Value = None
     argument_default: Value = None
     lazy = False
@@ -150,6 +151,7 @@ class Ref:
             raise LangError(f"line {line}: {self.type} has no field or method '{member}'")
         if inner.key not in self.fields:
             raise LangError(f"line {line}: {self.type} has no field '{inner.key}'")
+        self.rules = inner.rules if inner.field else self.fields.rules.get(inner.key, ())
         self.field, self.action = inner.key + (f".{inner.field}" if inner.field else ""), inner.action
         self.type, self.nullable = inner.type, inner.nullable
         self.fields = models.get(self.type)

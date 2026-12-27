@@ -3,6 +3,7 @@ import json
 import math
 from typing import Any
 
+from core.nodes import broken_rule
 from core.source import ContractError as Failure, LangError
 from core.values import element, EnumDef, EnumValue, Fields, is_group, is_list, is_map, label, Map, Record
 
@@ -98,7 +99,11 @@ def json_fields(value, at, model, names, required):
     return found
 
 
-FUNCTIONS = (json_value, json_wrong, json_word, json_text, json_bool, json_int, json_double, json_enum, json_list,
+def json_rule(at, why):
+    return Failure(f'"{at}": {why}')
+
+
+FUNCTIONS = (json_rule, json_value, json_wrong, json_word, json_text, json_bool, json_int, json_double, json_enum, json_list,
              json_map, json_or_null, json_fields)
 PLAIN = {"string": "text", "bool": "bool", "int": "int", "double": "double"}
 
@@ -149,6 +154,9 @@ def read_json(text: str, kind: str, models: dict[str, Any]) -> Any:
             if label(key) in found:
                 read = reader(fields.types[key])
                 made[key] = json_or_null(read, *found[label(key)]) if "?" in key else read(*found[label(key)])
+                broken = broken_rule(fields.rules.get(key, ()), key, made[key])
+                if broken:
+                    raise json_rule(found[label(key)][1], broken)
         return made
 
     return reader(kind)(json_value(text), "")

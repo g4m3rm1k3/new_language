@@ -111,6 +111,8 @@ def renamed(code: str, names: dict[str, str], members: dict[str, dict[str, str]]
                 names.get(part.string) or before[1] in (".", "def") and names.get("." + part.string)
             if new:
                 changes.append((row, at, len(part.string), new))
+        elif part.type == tokenize.STRING and before == ["name", "=="]:     # a field's rule, in __setattr__
+            changes.append((row, at, len(part.string), f'"{names.get(part.string[1:-1], part.string[1:-1])}"'))
         elif part.type == tokenize.STRING and part.string[0] == "f":        # before Python 3.12 an f-string is one piece
             new = re.sub(r"(?<=self\.)\w+", lambda m: names.get(m[0], m[0]), part.string)
             changes.append((row, at, len(part.string), new))

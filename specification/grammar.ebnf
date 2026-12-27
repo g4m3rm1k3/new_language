@@ -14,7 +14,7 @@ enum         = "enum", lowerName, "{", capitalName, { ",", capitalName }, [ "," 
 interface    = "interface", lowerName, "{", signature, ";", { signature, ";" }, "}" ;
 model        = "model", lowerName, [ "implements", lowerName ], "{",
                { field }, { function }, "}" ;
-field        = typedName, [ "=", ( signed | string | bool | enumValue ) ], ";" ;
+field        = typedName, [ "=", ( signed | string | bool | enumValue ) ], [ requirement ], ";" ;   (* a rule needs a number field and compares with literals *)
 function     = signature, block ;
 signature    = "function", identifier, "(", [ params ], ")" ;
 params       = param, { ",", param }, [ "," ] ;

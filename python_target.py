@@ -5,6 +5,7 @@ import re
 from typing import Any
 from core import reading
 from core.helpers import only_used
+from core.nodes import INVERSE
 from core.values import element, EnumDef, EnumValue, Fields, is_group, is_list, is_map, KINDS, label, number_text, Record, round_to as round_to_source
 from core.types import Functions, Models, Value
 
@@ -255,6 +256,13 @@ def model(name: str, fields: Fields, api: Any, library: bool, methods: dict[str,
             args = "".join(", " + p.key for p in params[:-1])
             lines.append(f"    def {method}(self{args}):")
             lines.append(f"        return fn_{name}_{method}(self.copy(){args})")
+    if fields.rules:
+        lines += ["", "    def __setattr__(self, name, value):"]
+        for key, rules in fields.rules.items():
+            lines.append(f"        if name == {string(fields.names[key])}{' and value is not None' if '?' in key else ''}:")
+            for rule in rules:
+                lines += [f"            if value {INVERSE[rule.op]} {rule.bound}:", f"                {fail(string(rule.reason(key)))}"]
+        lines += ["        super().__setattr__(name, value)"]
     return ["@dataclass", f"class {cls(name)}:", *lines, "",
             "    def copy(self):", f"        return {cls(name)}({', '.join(copies)})", "",
             "    def __str__(self):", f'        return f"{title}({", ".join(shown)})"', "", ""]
@@ -347,14 +355,30 @@ def json_function(kind: str, models: Models) -> str:
         return f"lambda value, at: {json_read(kind, models, 'value, at')}"
     return f"read_{cls(kind)}" if kind in models else f"json_{reading.PLAIN[kind]}"
 def from_json(code: str, kind: str, models: Models) -> str: return json_read(kind, models, f'json_value({code}), ""')
+def start_value(fields: Fields, key: str) -> str:
+    """What a field that may be left out starts with."""
+    first, kind = fields[key][0], fields.types[key]
+    return default(kind) if is_group(kind) else enum_value(kind, first.name) if isinstance(first, EnumValue) else repr(first)
+
+
 def json_reader(name: str, fields: Fields, models: Models) -> list[str]:
     lines = [f"def read_{cls(name)}(value, at):",
              f"    found = json_fields(value, at, {string(name)}, {[label(k) for k in fields]}, "
-             f"{[label(k) for k, (_, optional) in fields.items() if not optional]})", f"    made = {cls(name)}()"]
+             f"{[label(k) for k, (_, optional) in fields.items() if not optional]})"]
+    if fields.needs:        # an empty one would break a rule, so fill it before the rules look
+        ready = [f"{fields.names[key]}={start_value(fields, key)}" for key, (_, optional) in fields.items() if optional]
+        lines += [f"    made = {cls(name)}.__new__({cls(name)})", *([f"    vars(made).update({', '.join(ready)})"] if ready else [])]
+    else:
+        lines.append(f"    made = {cls(name)}()")
     for key in fields:
         value, kind = f"*found[{string(label(key))}]", fields.types[key]
         read = f"json_or_null({json_function(kind, models)}, {value})" if "?" in key else json_read(kind, models, value)
-        lines += [f"    if {string(label(key))} in found:", f"        made.{fields.names[key]} = {read}"]
+        lines.append(f"    if {string(label(key))} in found:")
+        if key in fields.rules:
+            lines += [f"        value_read = {read}", "        try:", f"            made.{fields.names[key]} = value_read",
+                      "        except Failure as why:", f"            raise json_rule(found[{string(label(key))}][1], why) from None"]
+        else:
+            lines.append(f"        made.{fields.names[key]} = {read}")
     return [*lines, "    return made", "", ""]
 def to_double(code: str) -> str: return f"to_double({code})"
 def text(code: str, kind: str) -> str:

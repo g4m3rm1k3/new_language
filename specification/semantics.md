@@ -132,6 +132,16 @@ Enums are nominal, have distinct capitalized members, default to their first
 member and print its name. There is no implicit conversion to an integer.
 Different enum types cannot be compared even when member names match.
 
+A number field can have a rule after its default: `intFlutes = 2 : > 0 ? fail "No flutes";`.
+Comparisons and reasons are written as for a [function input](#failures), with number literals only. There is no `?`, `??` or
+`???` value. The rule is checked when a model is created, when the field is set in any way (including
+a step or a call's destination) and when JSON fills it. A failure leaves the old value.
+`null` in a `?` field is accepted. A default must follow its own rule. When the type default of a field without a
+default breaks its rule, the model cannot start empty: `toolA;` is rejected, also for a model that
+holds one, and a function result of that type must be created as a whole on every path before it is used.
+In generated code the C# property and the Python class check the rule, so handwritten code follows it too.
+One exception: `new Tool()` in handwritten C# starts with the unchecked type defaults.
+
 ### JSON
 
 `stringXFromJson(out)` fills a model, a list or a map and [fails](#failures) when the text does not fit it.
@@ -141,7 +151,7 @@ unknown or repeated key fails. So does a missing key, unless the field has a def
 finite number, and an enum is its member as text, ignoring case and spaces around it. Nothing is
 converted between text, numbers and bools. Two fields of one model with the same name apart from
 their type are rejected before the program runs. The reason starts with the place, such as
-`"items[1].count"`, and is the same in every target.
+`"items[1].count"`, and is the same in every target. A broken field rule reads `"items[1].count": ` and its reason.
 
 `list` followed by any built-in, enum or model type is a list of that type:
 `listInt`, `listDouble`, `listCustomer`. Every item must have exactly that type.
@@ -220,7 +230,9 @@ function it passes through until a line handles it. Unhandled, it stops the prog
 | `printLine intWalletWithdraw(500)Or(0);` | The value is 0. The value in `Or` is only worked out then |
 
 1. `Failed` follows a call on its own line, including a chain or a lambda after the call. It
-   covers everything on the line before it. It cannot follow `Each`, `print` or `=`.
+   covers everything on the line before it. It also follows a line that creates a model with
+   rules on its fields or sets a field with one. It cannot follow `Each`, `print` or any other `=`,
+   except one that uses a library.
 2. The destination keeps the value it had. One that is new on that line must be set on every
    path of the block, unless that path ends with `fail` or `return`, and cannot be read before that.
 3. The block cannot be empty, because that would hide the failure.

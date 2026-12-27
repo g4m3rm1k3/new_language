@@ -146,6 +146,8 @@ class Fields(dict):
         super().__init__()
         self.types: dict[str, str] = {}     # name -> type
         self.names: dict[str, str] = {}     # name -> its name in the code being written
+        self.rules: dict[str, tuple[Any, ...]] = {}     # name -> what its value must be, as Checks
+        self.needs = ""                     # the rule that an empty one would break, as in intFlutes > 0
 
 
 class Map(dict):

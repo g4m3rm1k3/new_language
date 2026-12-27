@@ -3696,6 +3696,211 @@ same
 Rex
 ```
 
+### Rules for a field
+
+A field can say what its value must be. After `:` you write what must be true, and after `? fail`
+what to say when it isn't, the same as for a [function's inputs](#16-requirements-and-defaults).
+
+```nl
+model tool {
+    stringName;
+    intFlutes : > 0 ? fail "A tool needs flutes";
+}
+toolMill("Mill", 4);
+printLine toolMill;
+toolBad("Drill", 0);
+printLine toolBad;
+```
+
+```text
+Tool(Name=Mill, Flutes=4)
+stops: line 7: A tool needs flutes
+```
+
+The rule is checked every time a `tool` is made or changed, so a wrong one never exists. When a
+change fails, the field keeps the value it had. `Failed` handles it like any other failure:
+
+```nl
+model tool { stringName; intFlutes : > 0 ? fail "A tool needs flutes"; }
+toolMill("Mill", 4);
+toolMill.intFlutes = 0 Failed(stringWhy) { printLine stringWhy; }
+toolMill.intFlutes(-5)Failed(stringWhy) { printLine stringWhy; }
+printLine toolMill.intFlutes;
+intNew = 0;
+toolNew("Drill", intNew)Failed(stringWhy) { toolNew = toolMill; }
+printLine toolNew;
+```
+
+```text
+A tool needs flutes
+A tool needs flutes
+4
+Tool(Name=Mill, Flutes=4)
+```
+
+An answer that goes into the field is checked too.
+
+```nl
+model wallet { intAmount : >= 0 ? fail "Not enough money"; }
+function less(intHave, intTake, intLeft) { intLeft = intHave - intTake; }
+walletMine(100);
+walletMine.intAmountLess(30, this);
+walletMine.intAmountLess(500, this)Failed(stringWhy) { printLine stringWhy; }
+printLine walletMine;
+```
+
+```text
+Not enough money
+Wallet(Amount=70)
+```
+
+One reason can cover several comparisons, and each can have its own. Without a reason it says which
+rule was broken.
+
+```nl
+model tool {
+    intFlutes : > 0 <= 12 ? fail "1 to 12 flutes";
+    doubleSize : > 0 ? fail "Too thin" < 50 ? fail "Too thick";
+    intSlot : >= 1;
+}
+toolA(2, 6, 1);
+toolA.intFlutes = 20 Failed(stringWhy) { printLine stringWhy; }
+toolA.doubleSize = 0 Failed(stringWhy) { printLine stringWhy; }
+toolA.doubleSize = 60 Failed(stringWhy) { printLine stringWhy; }
+toolA.intSlot = 0 Failed(stringWhy) { printLine stringWhy; }
+printLine toolA;
+```
+
+```text
+1 to 12 flutes
+Too thin
+Too thick
+contract failed: intSlot >= 1
+Tool(Flutes=2, Size=6, Slot=1)
+```
+
+The default comes first, then the rule. A field that may be empty is only checked when it has a value.
+
+```nl
+model tool { stringName; intFlutes = 2 : > 0; int?Life : >= 5 ? fail "Too short a life"; }
+toolA("Mill");
+printLine toolA;
+toolA.int?Life = 3 Failed(stringWhy) { printLine stringWhy; }
+```
+
+```text
+Tool(Name=Mill, Flutes=2, Life=null)
+Too short a life
+```
+
+JSON follows the rules as well, and the reason says where:
+
+```nl
+model tool { stringName; intFlutes : > 0 ? fail "A tool needs flutes"; }
+stringBody = '[{"name": "Mill", "flutes": 4}, {"name": "Drill", "flutes": 0}]';
+listToolAll;
+stringBodyFromJson(listToolAll)Failed(stringWhy) { printLine stringWhy; }
+```
+
+```text
+"[1].flutes": A tool needs flutes
+```
+
+When an empty one would break a rule, you have to give the values:
+
+```nl
+model tool { stringName; intFlutes : > 0; }
+toolA;
+printLine toolA;
+```
+
+```text
+error: line 2: a tool cannot start empty, because intFlutes > 0; give its values, as in toolA(...)
+```
+
+A function that makes one does that before anything else:
+
+```nl
+model tool { stringName; intFlutes : > 0; }
+function drill(intFlutes, toolOut) { toolOut("Drill", intFlutes); }
+intTwo = 2;
+printLine intTwoDrill();
+```
+
+```text
+Tool(Name=Drill, Flutes=2)
+```
+
+```nl
+model tool { stringName; intFlutes : > 0; }
+function drill(intFlutes, toolOut) { toolOut.intFlutes = intFlutes; }
+```
+
+```text
+error: line 2: not every path sets toolOut, and a tool cannot stay empty, because intFlutes > 0
+```
+
+```nl
+model tool { stringName; intFlutes : > 0; }
+function drill(intFlutes, toolOut) { toolOut.stringName = "Drill"; toolOut("Drill", intFlutes); }
+```
+
+```text
+error: line 2: toolOut has no value yet; give all its values first, as in toolOut(...)
+```
+
+What you'll be told about:
+
+```nl
+model tool { intFlutes = 0 : > 0; }
+```
+
+```text
+error: line 1: the default of intFlutes breaks its own rule (contract failed: intFlutes > 0)
+```
+
+```nl
+model tool { intFlutes : > 0 = 2; }
+```
+
+```text
+error: line 1: put the default first, as in intFlutes = ... : > 0
+```
+
+```nl
+model tool { intFlutes : > 0 ? 2; }
+```
+
+```text
+error: line 1: a bad intFlutes always fails; give a default with = before the rule
+```
+
+```nl
+model tool { stringName : > 0; }
+```
+
+```text
+error: line 1: a rule compares a number, so stringName cannot have one
+```
+
+```nl
+model range { intLow; intHigh : > intLow; }
+```
+
+```text
+error: line 1: a field's rule compares with a number, not with intLow
+```
+
+```nl
+model pet { stringName; }
+petRex("Rex")Failed(stringWhy) { petRex("Tom"); printLine stringWhy; }
+printLine petRex;
+```
+
+```text
+error: line 2: nothing on this line can fail, so leave out Failed
+```
+
 ### Functions in a model
 
 Inside, the model is called `self`. It is a copy, so give back a changed one. Call the
@@ -4617,6 +4822,7 @@ existing app can move to NameLang one file at a time, with its own tests still r
 - Dates and times, except through .NET or Python.
 - Handling `Failed` for a whole `Each(...)` line. Put the call in a block and handle it there.
 - Passing a function by its name to a function of your own. `Each` on a list can take one.
+- A field rule that compares with another field, or a rule for text.
 - Units, such as mm and inches, as separate types.
 
 Ideas being discussed are in [proposals](../specification/proposals.md).

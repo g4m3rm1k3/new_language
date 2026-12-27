@@ -448,8 +448,7 @@ class StatementParser:
         ref = self.ref(word, line)
         if self.changes(ref):
             node = self.changed(ref, word)
-            self.expect(";")
-            return node
+            return self.call_end(node, line)
         if ref.action == "Each" and self.peek() == "(":
             return self.each(ref, line)
         args = self.call_args(ref) if self.peek() == "(" else None
@@ -491,10 +490,14 @@ class StatementParser:
             if ref.action not in BLOCK_ACTIONS:
                 raise LangError(f"line {line}: '{word}' does not take a block")
             block = self.braces(line)
-        elif self.peek() in AFTER_CALL and value is not None and has_library(value):
+        elif self.peek() in AFTER_CALL and (value is not None and (ref.field or has_library(value))
+                                            or args is not None and isinstance(ref.fields, Fields) and not ref.action):
             return self.call_end(("stmt", ref, args, value, None, None), line)
         else:
             self.expect(";")
+        if not ref.action and args is None and value is None and isinstance(ref.fields, Fields) and ref.fields.needs:
+            raise LangError(f"line {line}: a {ref.type} cannot start empty, because {ref.fields.needs}; "
+                            f"give its values, as in {word}(...)", token=line)
         if ref.action and args is None:
             raise LangError(f"line {line}: '{word}' ends in the action word "
                             f"'{ref.action}', so it needs () or a different name")

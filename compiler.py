@@ -19,7 +19,7 @@ from typing import Any, NoReturn
 from core.checks import always_sets, answer_place, answer_type, audit, bind_arguments, bind_inputs, check_action, check_answer, has_library, library_read, needs_rounding, one_type, read_before_set, uses
 from core.dotnet import Net
 from core.examples import run_example
-from core.nodes import Calculation, FAIL_TEXT, Joined, line_of, located, NUMBER_IN_TEXT
+from core.nodes import INVERSE, Calculation, FAIL_TEXT, Joined, line_of, located, NUMBER_IN_TEXT
 from core.parser import Parser
 from core.reading import json_models
 from core.source import LangError, tokenize
@@ -123,7 +123,8 @@ class Compiler:
         elif isinstance(definition, EnumDef) and not (ref.lazy or ref.base_nullable):
             code = self.to.local(name, self.to.enum_value(ref.type, definition.members[0]))
         else:
-            code = self.to.declare(name, ref.base_type, ref.base_nullable or ref.lazy)
+            waits = self.to is python_target and bool(getattr(definition, "needs", ""))     # its values follow
+            code = self.to.declare(name, ref.base_type, ref.base_nullable or ref.lazy or waits)
         if self.outside is None:
             self.emit(code)
         else:
@@ -801,12 +802,11 @@ class Compiler:
         return self.to.total(a, self.read(ref), element(ref.type)), element(ref.type)
 
     def validate(self, param: Ref, bounds: dict[str, Any]) -> None:
-        inverse = {">": "<=", "<": ">=", "==": "!=", "!=": "==", ">=": "<", "<=": ">"}
         name = self.find(param.key)
         failures = []
         for check in param.checks:
             bound = bounds.get(check.bound, check.bound)
-            failures.append((f"{name} {inverse[check.op]} {bound}", check))
+            failures.append((f"{name} {INVERSE[check.op]} {bound}", check))
         if failures and param.invalid_default is not None:
             self.open(self.to.if_(self.to.any_failed([test for test, _ in failures])))
             self.emit(self.to.assign(name, self.wanted(("lit", param.invalid_default), param.type)[0]))

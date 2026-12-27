@@ -1,0 +1,33 @@
+Tool(Name=Mill, Flutes=2, Size=1, Life=null, Of=Drill, Marks=[])
+A tool needs flutes
+3
+contract failed: intFlutes <= 12
+Too thin
+contract failed: int?Life >= 5
+A tool needs flutes
+A tool needs flutes
+Tool(Name=made, Flutes=4, Size=1, Life=null, Of=Drill, Marks=[])
+A tool needs flutes
+4
+A tool needs flutes
+Tool(Name=ok, Flutes=1, Size=1, Life=null, Of=Drill, Marks=[])
+A tool needs flutes
+Tool(Name=ok, Flutes=1, Size=1, Life=null, Of=Drill, Marks=[])
+contract failed: intFlutes <= 12
+Holder(Main=Tool(Name=Mill, Flutes=3, Size=1, Life=9, Of=Drill, Marks=[]), Slot=1)
+Holder(Main=Tool(Name=a, Flutes=2, Size=1, Life=null, Of=Drill, Marks=[]), Slot=1)
+"main.flutes": A tool needs flutes
+Holder(Main=Tool(Name=Mill, Flutes=3, Size=1, Life=9, Of=Drill, Marks=[]), Slot=1)
+"main.flutes": contract failed: intFlutes <= 12
+Holder(Main=Tool(Name=Mill, Flutes=3, Size=1, Life=9, Of=Drill, Marks=[]), Slot=1)
+"main.size": Too thin
+Holder(Main=Tool(Name=Mill, Flutes=3, Size=1, Life=9, Of=Drill, Marks=[]), Slot=1)
+"main.life": contract failed: int?Life >= 5
+Holder(Main=Tool(Name=Mill, Flutes=3, Size=1, Life=9, Of=Drill, Marks=[]), Slot=1)
+"main.Flutes" is missing
+Holder(Main=Tool(Name=Mill, Flutes=3, Size=1, Life=9, Of=Drill, Marks=[]), Slot=1)
+"main.name" must be text
+Holder(Main=Tool(Name=Mill, Flutes=3, Size=1, Life=9, Of=Drill, Marks=[]), Slot=1)
+Holder(Main=Tool(Name=b, Flutes=3, Size=2, Life=7, Of=Drill, Marks=[1]), Slot=4)
+"[1].flutes": A tool needs flutes
+1

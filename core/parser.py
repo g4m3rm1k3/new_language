@@ -8,7 +8,7 @@ from typing import Any
 from core import dotnet
 from core.checks import matching_signature
 from core.names import ACTIONS, AFTER_CALL, BUILTIN_TYPES, name_pattern, Ref
-from core.nodes import Check, COMPARISONS, Example, refs_in
+from core.nodes import broken_rule, Check, COMPARISONS, Example, refs_in
 from core.source import LangError, tokenize
 from core.statements import number, PRINTS, StatementParser, WORDS
 from core.values import element, EnumDef, EnumValue, Fields, holds, Interface, is_group, is_list, NUMBERS, own, widened
@@ -294,6 +294,16 @@ class Parser(StatementParser):
                 if not holds(default, f.type):
                     raise LangError(f"line {at}: wrong default for {text}")
                 optional = True
+            if self.peek() == ":" or self.peek() in COMPARISONS:
+                self.contract(f, [], field=True)
+                fields.rules[f.key] = f.checks
+                broken = broken_rule(f.checks, f.key, default)
+                if broken and optional:
+                    raise LangError(f"line {at}: the default of {text} breaks its own rule ({broken})", token=at)
+                if broken and not fields.needs:
+                    fields.needs = next(f"{f.key} {c.op} {c.bound}" for c in f.checks if not c.allows(default))
+            if isinstance(f.fields, Fields) and f.fields.needs and not fields.needs:
+                fields.needs = f"{f.key}.{f.fields.needs}"
             self.expect(";")
             fields[f.key] = (default, optional)
             fields.types[f.key] = f.type
@@ -362,8 +372,8 @@ class Parser(StatementParser):
         expected = "an integer or an earlier int parameter" if earlier else "an integer"
         raise LangError(f"line {line}: expected {expected}")
 
-    def contract(self, param: Ref, earlier: list[Ref]) -> None:
-        """Each comparison applies to the parameter on its left."""
+    def contract(self, param: Ref, earlier: list[Ref], field: bool = False) -> None:
+        """Each comparison applies to the parameter, or the model's field, on its left."""
         checks = []
         if self.peek() == ":":
             self.next()
@@ -372,11 +382,15 @@ class Parser(StatementParser):
         elif self.peek() in COMPARISONS:
             raise LangError(f"line {param.line}: put ':' before a requirement")
         while self.peek() in COMPARISONS:
+            if param.type not in NUMBERS and field:
+                raise LangError(f"line {param.line}: a rule compares a number, so {param.key} cannot have one", token=param.line)
             if param.type not in NUMBERS:
                 raise LangError(f"line {param.line}: inline checks need an int parameter or a double")
             op = self.next()[1]
             if param.type == "double" and op in ("==", "!="):
                 raise LangError(f"line {param.line}: a double is rarely exact, so use < <= > or >=")
+            if field and self.t[self.i][0] == "word":
+                raise LangError(f"line {param.line}: a field's rule compares with a number, not with {self.peek()}", token=param.line)
             checks.append(Check(op, self.parameter_value(earlier, param.type)))
             if self.peek() == "?" and self.peek(1) == "fail":       # the reason for the comparisons before it
                 self.next()
@@ -386,6 +400,10 @@ class Parser(StatementParser):
                     raise LangError(f"line {at}: say why, as in ? fail \"Not enough money\"", token=at)
                 checks = [check if check.why is not None else replace(check, why=text[1:-1]) for check in checks]
         param.checks = tuple(checks)
+        if field and self.peek() == "=":
+            raise LangError(f"line {param.line}: put the default first, as in {param.key} = ... : {checks[0].op} {checks[0].bound}", token=param.line)
+        if field and self.peek() in ("?", "??", "???") and self.peek(1) != "fail":
+            raise LangError(f"line {param.line}: a bad {param.key} always fails; give a default with = before the rule", token=param.line)
         if self.peek() in ("?", "??", "???") and self.peek(1) == "fail":
             at = self.t[self.i + 1][2]
             raise LangError(f"line {at}: fail goes after a requirement and one ?, as in "

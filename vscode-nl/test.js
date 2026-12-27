@@ -27,6 +27,7 @@ const all = `printLine stringFriend; printLine listStringNames; printLine listIn
 printLine sizeShirt; printLine petRex; printLine int?AgeOr(0); printLine boolMember;`;
 
 const PAY = `function pay(intHave, intAmount : > 0, intLeft) { if(intAmountOver(intHave)) { fail "no"; } intLeft = intHave - intAmount; } `;
+const TOOL = `model tool { stringName; intFlutes : > 0 ? fail "No flutes"; intSlot = 1; } `;
 // [the line, the first offers, labels that must not be there]
 const PLACES = [
   ["Names|", ["listStringNames", "listStringNamesEach", "listStringNamesEach { }"], ["listStringNamesSum", "stringNames"]],
@@ -150,6 +151,15 @@ const PLACES = [
   ["function take(stringRaw, petOut) { stringRawFromJson(petOut); } stringFriendTake(this)|", ["Failed"]],
   ["printLine 'a \" Nam|';", []],
   ["fai|", [], ["fail"]],
+  ["model tool { stringName; intFlutes : > 0 ? f|; }", ["fail"]],
+  [TOOL + "toolA(\"x\", 0)|\nprintLine toolA;", ["Failed"], ["Or"]],
+  [TOOL + "toolA(\"x\", 1); printLine toolA; toolA.intFlutes(-1)|", ["Failed"], ["Or"]],
+  [TOOL + "toolA(\"x\", 1); printLine toolA; toolA.intSlot(-1)|", [], ["Failed"]],
+  [TOOL + "toolA(\"x\", 1); printLine toolA; intWalletWithdraw(1, toolA.intFlutes)|", ["Failed"]],
+  [TOOL + "toolA(\"x\", 1); printLine toolA; intWalletWithdraw(1, toolA.intSlot)|", [], ["Failed"]],
+  [TOOL + "toolA(\"x\", 1); printLine toolA.|;", ["stringName", "intFlutes", "intSlot"]],
+  [TOOL + "function make(intN, toolOut) { toolOut(\"x\", intN); } toolA(\"x\", 1); intWalletMake(toolA)|\nprintLine toolA;", ["Failed"]],
+  [TOOL + "function make(intN, toolOut) { toolOut(\"x\", 1); toolOut.intFlutes = intN; } toolA(\"x\", 1); intWalletMake(toolA)|\nprintLine toolA;", ["Failed"]],
   ["PricesWh|", ["listIntPricesWhere"]],
   ["if(PricesA|) { printLine 1; }", ["listIntPricesAny"]],
   ["if(NamesEv|) { printLine 1; }", ["listStringNamesEvery"]],

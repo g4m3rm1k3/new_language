@@ -334,7 +334,7 @@ def always_sets(statements: Block, key: str) -> bool:
 
 
 def read_before_set(statements: Block, key: str) -> int | None:
-    """The line that reads a variable before these statements have set it."""
+    """The line that reads a variable, or sets one field of it, before these statements have set it."""
     for s in one_by_one(statements):
         pieces: list[Block] = [[s]]
         if s[0] == "if":
@@ -350,8 +350,9 @@ def read_before_set(statements: Block, key: str) -> int | None:
                     return line
                 continue
             read: set[str] = set()
-            uses(piece, read, [])
-            if key in read:
+            written: list[Ref] = []
+            uses(piece, read, written)
+            if key in read or any(ref.key == key and ref.field for ref in written):
                 return next((ref.line for ref in refs_in(piece) if ref.key == key), 0)
         if always_sets([s], key):
             return None
@@ -390,6 +391,20 @@ def has_library(node: object) -> bool:
     return isinstance(node, (list, tuple)) and (node[:1] in (("ext",), ("net",), ("netset",)) or any(map(has_library, node)))
 
 
+def breaks_rule(node: Any) -> bool:
+    """Whether this statement itself puts a value where a model has a rule."""
+    if node[:1] == ("change",):
+        return bool(node[1].rules)
+    if node[:1] == ("map",):
+        return bool(node[4]) and node[4][0] == "ref" and bool(node[4][1].rules)
+    if node[:1] not in (("stmt",), ("call",)):
+        return False
+    ref, args = node[1], node[2]
+    if ref.action:
+        return any(out.rules for out in destinations(ref, args or []))
+    return bool(ref.rules) or args is not None and isinstance(ref.fields, Fields) and bool(ref.fields.rules)
+
+
 def check_failures(functions: Functions, code: object) -> None:
     """Reject Failed and Or after something that never fails."""
     known: dict[str, bool] = {}
@@ -411,6 +426,8 @@ def check_failures(functions: Functions, code: object) -> None:
             return True
         if node[:1] == ("failed",):
             return fails(node[3])
+        if breaks_rule(node):
+            return True
         if node[:1] == ("answer",) and node[1].action == "Or" and node[3] is not None:
             return fails(node[2])
         return any(map(fails, node))
@@ -461,6 +478,13 @@ def audit(functions: Functions, program: Block, published: Iterable[str] = ()) -
                 f"{result.key} is never set" if pieces else \
                 f"not every path sets {result.key}; start the function with {result.key} = ...;"
             raise LangError(f"line {result.line}: {message}", code="NL107", token=result.line)
+        needs = getattr(result.fields, "needs", "")
+        if needs and not always_sets(body, result.key):
+            raise LangError(f"line {result.line}: not every path sets {result.key}, and a {result.type} cannot stay empty, "
+                            f"because {needs}", code="NL107", token=result.line)
+        early = read_before_set(body, result.key) if needs else None
+        if early is not None:
+            raise LangError(f"line {early}: {result.key} has no value yet; give all its values first, as in {result.key}(...)", token=early)
     check_failures(functions, program)
     unused(program, published)
 

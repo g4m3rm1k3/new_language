@@ -43,6 +43,7 @@ EXPECTED = {
     "split": (here/"tests/split.txt").read_text(),
     "map": (here/"tests/map.txt").read_text(),
     "not": (here/"tests/not.txt").read_text(),
+    "rules": (here/"tests/rules.txt").read_text(),
     "text": (here/"tests/text.txt").read_text(encoding="utf-8"),
     "json": (here/"tests/json.txt").read_text(encoding="utf-8"),
     "failures example": "Could not withdraw: Not enough money\n100\n0\n70\n50\n[Not enough money]\nIt does not split in two\n",
@@ -92,6 +93,7 @@ CASES = {
  "split": ((here/"tests/split.nl").read_text(), ""),
  "map": ((here/"tests/map.nl").read_text(), ""),
  "not": ((here/"tests/not.nl").read_text(), ""),
+ "rules": ((here/"tests/rules.nl").read_text(), ""),
  "text": ((here/"tests/text.nl").read_text(encoding="utf-8"), ""),
  "json": ((here/"tests/json.nl").read_text(encoding="utf-8"), ""),
  "failures example": ((here/"examples/failures.nl").read_text(), ""),
@@ -931,6 +933,37 @@ json.loads("x")Failed() { printLine "no"; }""", "[1]\n3\n4\n5\nno\n")
     both("a new value and its copy", "model pet { stringName; listIntToys; } function make(stringName, petOut) { petOut(stringName); petOut.listIntToysAdd(1); } "
          'stringA = "Rex"; stringAMake(petA); petB = petA; petB.listIntToysAdd(2); listPetAll(petA, petB); petA.listIntToysAdd(3); stringAMake(petA); printLine listPetAll; printLine petA;',
          "[Pet(Name=Rex, Toys=[1]), Pet(Name=Rex, Toys=[1, 2])]\nPet(Name=Rex, Toys=[1])\n")
+    from namelang import run as interpret
+    tool = 'model tool { stringName; intFlutes : > 0 ? fail "No flutes"; } '
+    for label, source, why in [
+        ("a default that breaks its rule", "model tool { intFlutes = 0 : > 0; }", "breaks its own rule"),
+        ("an empty field's default that breaks its rule", "model tool { int?Life = 0 : > 0; }", "breaks its own rule"),
+        ("a rule before the default", "model tool { intFlutes : > 0 = 1; }", "put the default first"),
+        ("another value for a bad field", "model tool { intFlutes : > 0 ? 1; }", "always fails"),
+        ("a value for a missing field", "model tool { intFlutes : > 0 ?? 1; }", "always fails"),
+        ("a rule on text", "model tool { stringName : > 0; }", "compares a number"),
+        ("a rule with another field", "model tool { intLow; intHigh : > intLow; }", "not with intLow"),
+        ("a rule without :", "model tool { intLow > 0; }", "put ':' before"),
+        ("a rule with an exact double", "model tool { doubleLow : == 0; }", "rarely exact"),
+        ("an empty model that breaks its rule", tool + "toolA; printLine toolA;", "cannot start empty"),
+        ("an empty global that breaks its rule", tool + "globalToolA; printLine globalToolA;", "cannot start empty"),
+        ("an empty model inside a model", tool + "model box { toolMain; } boxA; printLine boxA;", "because toolMain.intFlutes > 0"),
+        ("a result with only a field", tool + "function make(intN, toolOut) { toolOut.intFlutes = intN; }", "not every path sets toolOut"),
+        ("a result set on one path", tool + 'function make(intN, toolOut) { if(intNOver(3)) { toolOut("a", intN); } }', "not every path sets toolOut"),
+        ("a field before the values", tool + 'function make(intN, toolOut) { toolOut.intFlutes = 3; toolOut("a", intN); }', "no value yet"),
+        ("Failed on a model without rules", 'model pet { stringName; } petA("x")Failed() { petA("y"); } printLine petA;', "nothing on this line can fail"),
+        ("Failed on a field without a rule", tool + 'toolA("a", 1); toolA.stringName = "b" Failed() { printLine 1; } printLine toolA;', "nothing on this line can fail"),
+        ("Failed on a number of its own", "intA = 1; intA(+1)Failed() { printLine 1; } printLine intA;", "nothing on this line can fail"),
+        ("a new model without values when it fails", tool + 'toolA("a", 0)Failed(stringWhy) { printLine stringWhy; } printLine toolA;', "has no value when this fails"),
+    ]:
+        for engine, start in (("compiler", lambda text: compile_source(text, "python", d)), ("interpreter", interpret)):
+            try:
+                start(source)
+                check(f"rejects {label} in the {engine}", False)
+            except LangError as e:
+                check(f"rejects {label} in the {engine}", why in str(e), e)
+    code = compile_source(tool + "function make(intN, toolOut) { toolOut(\"a\", intN); }", "csharp", d, library=True)
+    check("a field's rule is in the C# property", 'set { if (value <= 0) throw new Failure("No flutes"); _Flutes = value; }' in code, code)
     for label, line, why in [("a text action on a number", "intB = 5; printLine intBTrim();", "an int has no Trim"), ("another word for Has", 'printLine stringAContains("a");', "write Has"),
                              ("text without a place", "stringATrim();", "where the answer goes"), ("looking for a number", "printLine stringAStartsWith(5);", "expected a string"),
                              ("Or after Trim", 'printLine stringATrim()Or("");', "never fails"), ("a value for Trim", 'printLine stringATrim("a");', "no values"),
@@ -986,19 +1019,28 @@ model order { int?OldPrice; int?NewPrice; statusNow = status.NotPaid; stringText
 function withDiscount(intPrice : > 0 ? fail "No price", intOff ?? 10, intOut) { intOut = intPrice - intOff; }
 function addOne(listIntAll, listIntOut) { listIntAllAdd(1); listIntOut = listIntAll; }
 function rename(orderOne, orderOut) { orderOne.stringText = "new"; orderOut = orderOne; }
-function text(intA, intB) { intB = intA; }""")
-    (shop/"app.py").write_text("""from core.price_list import Order, Status, add_one, rename, text_, with_discount
+function text(intA, intB) { intB = intA; }
+model tool { intFluteCount : > 0 ? fail "No flutes"; int?Life = 9 : > 5; function dull(toolOut) { toolOut = self; toolOut.intFluteCount(-1); } }
+function readTool(stringRaw, toolOut) { stringRawFromJson(toolOut); }""")
+    (shop/"app.py").write_text("""from core.price_list import Order, Status, Tool, add_one, read_tool, rename, text_, with_discount
 mine, order = [5], Order(text="a")
 print(with_discount(30), with_discount(30, 5), with_discount(intPrice=9, intOff=1), add_one(mine), mine)
 print(rename(order).text, order.text, order.label(), order.now is Status.NOT_PAID, Status.NOT_PAID.value, order.old_price, text_(3))
 try: with_discount(0)
 except ValueError as e: print(e)
+tool = read_tool('{"flute_count": 1}')
+def change(): tool.life = 5
+for wrong in (Tool, lambda: Tool(0), tool.dull, change, lambda: read_tool('{"flute_count": 0}')):
+    try: wrong(); print("no")
+    except ValueError as e: print(e)
+print(tool)
 open("used.db", "a").write("x")
 """)
     (shop/"used.db").write_text("empty")
     out, kept = project.build(shop)
     x = subprocess.run([sys.executable, "app.py"], cwd=out, capture_output=True, text=True)
-    check("a project runs", x.stdout == "20 25 8 [5, 1] [5]\nnew a M_status.Open a True NotPaid None 3\nNo price\n" and not kept, x)
+    check("a project runs", x.stdout == "20 25 8 [5, 1] [5]\nnew a M_status.Open a True NotPaid None 3\nNo price\nNo flutes\nNo flutes\nNo flutes\ncontract failed: int?Life > 5\n\"flute_count\": No flutes\n"
+          "Tool(FluteCount=1, Life=9)\n" and not kept, x)
     (shop/"app.py").rename(shop/"main.py")
     out, kept = project.build(shop)
     check("a project keeps what the app changed", kept == ["used.db"] and (out/"used.db").read_text() == "emptyx"

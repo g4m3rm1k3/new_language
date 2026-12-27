@@ -153,18 +153,27 @@ function definitions(source, read, loading = []) {
     }
   }
 
+  // Whether a line makes or changes a model that has rules.
+  const breaksRule = inside => Object.entries(found.models).some(([type, m]) => m.rules.length
+    && (new RegExp(`(^|[;{}])\\s*${type}[A-Z]\\w*\\s*\\(`).test(inside)
+      || m.rules.some(f => new RegExp(`(^|[;{}])\\s*[\\w.?]+\\.${f.replace("?", "\\?")}\\s*[=(]`).test(inside))));
+
   // Whether a call can fail: a fail line, a requirement without a fallback, or a call that can fail and is not handled.
   const canFail = (from, open, methods = {}) => {
     const close = closing(from, open), block = from.indexOf("{", close), stop = from.indexOf(";", close);
     if (parts(from.slice(open + 1, close)).some(p => /:/.test(p) && (/\?\s*fail\b/.test(p) || !/\?\?\?|[^?]\?(?!\?)/.test(p.slice(p.indexOf(":")))))) return true;
     const inside = block >= 0 && (stop < 0 || block < stop) ? from.slice(block, closing(from, block)) : "";
-    return /\bfail\b/.test(inside) || !/\bFailed\b/.test(inside) && /FromJson\s*\(/.test(inside) || !/\bFailed\b|\)\s*Or\s*\(/.test(inside) && /\bmap[A-Z]\w*At\s*\(|(Before|After)\s*\(/.test(inside) || !/\bFailed\b|\)\s*Or\s*\(/.test(inside)
+    return /\bfail\b/.test(inside) || !/\bFailed\b/.test(inside) && /FromJson\s*\(/.test(inside) || !/\bFailed\b|\)\s*Or\s*\(/.test(inside) && /\bmap[A-Z]\w*At\s*\(|(Before|After)\s*\(/.test(inside) || !/\bFailed\b/.test(inside) && breaksRule(inside) || !/\bFailed\b|\)\s*Or\s*\(/.test(inside)
       && (Object.entries(found.functions).some(([name, f]) => f.fails && new RegExp(`${name}\\s*\\(`).test(inside))
         || Object.entries(methods).some(([name, f]) => f.fails && inside.includes(`.${name}(`)));
   };
 
   const heads = [...code.matchAll(/\b(enum|model|interface)\s+([a-z]+)\b[^{;]*\{/g)];
-  for (const m of heads) if (m[1] !== "enum") found.models[m[2]] = { fields: [], methods: {} };
+  for (const m of heads) if (m[1] !== "enum") {
+    const open = m.index + m[0].length - 1;
+    found.models[m[2]] = { fields: [], methods: {}, rules: m[1] === "model"
+      ? [...code.slice(open, closing(code, open)).matchAll(/[;{]\s*([a-z][\w?]*)\s*(?:=[^:;(]*)?:/g)].map(f => f[1]) : [] };
+  }
   for (const m of heads) if (m[1] === "enum") found.enums[m[2]] = [];
   const types = [...Object.keys(found.models), ...Object.keys(found.enums)];
   const readFunction = (m, base) => {
@@ -189,7 +198,7 @@ function definitions(source, read, loading = []) {
       const last = block >= 0 && (stop < 0 || block < stop) ? closing(body, block) : stop < 0 ? body.length : stop;
       flat = flat.slice(0, f.index) + " ".repeat(Math.max(0, last + 1 - f.index)) + flat.slice(last + 1);
     }
-    for (const f of flat.matchAll(/(?:^|;)\s*([\w?]+)\s*(?==|;)/g)) {
+    for (const f of flat.matchAll(/(?:^|;)\s*([\w?]+)\s*(?=[=:;])/g)) {
       const field = split(f[1], types);
       if (field) model.fields.push(field);
     }
@@ -546,6 +555,12 @@ function suggest(source, offset, read = () => "", auto = "") {
       if (fits("Else")) offer("Else", "Else(${1:value})", "the value otherwise", 1, { kind: "word" });
       return { start: at.start, items };
     }
+    // A model with rules can refuse its values, and so can a field with a rule.
+    const hasRule = (path, whole) => {
+      const dot = path.lastIndexOf(".");
+      if (dot < 0) return !!whole && !whole.action && !!defs.models[whole.type]?.rules.length;
+      return !!defs.models[typeOf(path.slice(0, dot))?.type]?.rules.includes(path.slice(dot + 1));
+    };
     let on = null, fails = false;
     for (const { head, args } of calls) {
       if (head === "Failed") return none;
@@ -553,6 +568,7 @@ function suggest(source, offset, read = () => "", auto = "") {
       const from = on ? { ...on, action: head.replace(/^\./, "") } : base(head)
         ?? (/\./.test(head) && typeOf(head.slice(0, head.lastIndexOf("."))) && { ...typeOf(head.slice(0, head.lastIndexOf("."))), action: head.split(".").at(-1) });
       if (!from) return none;
+      if (at.statement && !at.own && calls.length === 1 && hasRule(head, from)) { fails = placed = true; on = { type: "" }; continue; }
       if (!from.action) { on = /^\s*[-+*\/%]/.test(args) ? { ...from, steps: true } : null; if (!on) return none; continue; }
       const type = defs.functions[from.action]?.type ?? defs.models[from.type]?.methods[from.action]?.type
         ?? (ACTIONS[from.action]?.use === "answer" ? ACTIONS[from.action].type(from.type, args) : null);
@@ -564,6 +580,7 @@ function suggest(source, offset, read = () => "", auto = "") {
       on = { type, empty: false, rest: "Result" };
     }
     const last = parts(calls.at(-1).args).at(-1);
+    fails ||= !!last && /\./.test(last) && hasRule(last);
     if (placed) {
       if (at.statement && !at.own && last !== "this" && !/=>/.test(last ?? "") && calls.at(-1).head !== "Or" && on.type) { // it named its answer, and the line may go on
         const methods = Object.entries(defs.models[on.type]?.methods ?? {}).filter(([name]) => fits(name));
@@ -592,6 +609,10 @@ function suggest(source, offset, read = () => "", auto = "") {
     if (at.statement && fits("function") && typed) offer("function", "function ${1:name}($2) {\n\t$0\n}", "", 5, { kind: "word" });
     if (isHeader && /[^?]\?\s*$/.test(at.args) && fits("fail")) { // a bad value stops the function
       offer("fail", 'fail "$0"', "say why it is wrong", 0, { kind: "word", doc: "Stop and say why, when the requirement is broken.", example: 'function withdraw(intBalance, intAmount : <= intBalance ? fail "Not enough money", intLeft) { }' });
+      return { start: at.start, items };
+    }
+    if (inModel && !at.statement && /:[^;{}]*[^?]\?\s*$/.test(at.line) && fits("fail")) {
+      offer("fail", 'fail "$0"', "say why it is wrong", 0, { kind: "word", doc: "Stop and say why, when the field's rule is broken.", example: 'model tool { intFlutes : > 0 ? fail "A tool needs flutes"; }' });
       return { start: at.start, items };
     }
     if (isHeader && !/(^|,)\s*$/.test(at.args) || inModel && !at.statement) return none;

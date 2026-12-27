@@ -27,6 +27,8 @@ Read [the portable semantics](specification/semantics.md) and
   for invalid versus missing defaults, aliases, scoped values and ambiguous names.
 - When an action or a rule about where it can stand changes, update `vscode-nl/completion.js`
   and run `node vscode-nl/test.js`. It compiles every autocomplete offer.
+- After changing the extension, raise its version and rebuild `vscode-nl/nl-syntax.vsix` with the command in
+  `vscode-nl/README.md`. That file is in the repository, so anyone can install the newest one.
 - For tutorial updates, run `python nl.py build tutorial/window.nl` and verify
   the reference jobs in the walkthrough. Keep example data explicitly fictional.
 - Document unsupported features and proposed syntax separately from working code.

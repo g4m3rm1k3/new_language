@@ -4,6 +4,7 @@ import re
 from typing import Any
 from core import reading
 from core.helpers import only_used
+from core.nodes import INVERSE
 from core.values import element, EnumDef, EnumValue, Fields, is_group, is_list, is_map, label
 from core.types import Functions, Models
 
@@ -97,6 +98,11 @@ HELPERS = r'''    public static List<int> Indexes(int count, (int Start, int End
         foreach (var member in Enum.GetValues<T>())
             if (string.Equals(member.ToString(), text, StringComparison.OrdinalIgnoreCase)) return member;
         throw JsonWrong(at, "one of " + string.Join(", ", Enum.GetNames<T>()));
+    }
+    public static void JsonRule<T>(string at, T value, Action<T> put)
+    {
+        try { put(value); }
+        catch (Failure why) { throw new Failure($"\"{at}\": {why.Message}"); }
     }
     public static List<T> JsonList<T>(Func<JsonElement, string, T> read, JsonElement value, string at) =>
         value.ValueKind == JsonValueKind.Array ? value.EnumerateArray().Select((item, i) => read(item, $"{at}[{i}]")).ToList() : throw JsonWrong(at, "a list");
@@ -252,7 +258,13 @@ def model(name: str, fields: Fields, api: Any, library: bool, methods: dict[str,
         value = "null" if default is None else string(default) if isinstance(default, str) else \
             truth(default) if isinstance(default, bool) else enum_value(kind, default.name) if isinstance(default, EnumValue) else \
             repr(default) if isinstance(default, (int, float)) and kind in CS_TYPE else f"new {cs_type(kind)}()"
-        lines.append(f"    public {cs_type(kind)}{'?' if '?' in key else ''} {own} {{ get; set; }} = {value};")
+        shape = cs_type(kind) + ("?" if "?" in key else "")
+        if key in fields.rules:
+            tests = " ".join(f"if (value {INVERSE[rule.op]} {rule.bound}) {fail(string(rule.reason(key)))}" for rule in fields.rules[key])
+            lines += [f"    {shape} _{own} = {value};", f"    public {shape} {own}", "    {", f"        get => _{own};",
+                      f"        set {{ {tests} _{own} = value; }}", "    }"]
+        else:
+            lines.append(f"    public {shape} {own} {{ get; set; }} = {value};")
         if is_group(kind) or value.startswith("new "):
             copies.append(f"{own} = {copy(own, kind)}")
         part = f"Rt.Show({own})" if is_list(kind) else f"Rt.ShowMap({own})" if is_map(kind) else own if kind in ("int", "string") and "?" not in key else \
@@ -374,7 +386,9 @@ def json_reader(name: str, fields: Fields, models: Models) -> list[str]:
         read = json_read(fields.types[key], models, f"{own}.Value, {own}.At")
         if "?" in key:
             read = f"{own}.Value.ValueKind == JsonValueKind.Null ? null : {read}"
-        lines.append(f"        if (found.TryGetValue({string(label(key))}, out var {own})) made.{fields.names[key]} = {read};")
+        put = f"Rt.JsonRule<{cs_type(fields.types[key])}{'?' if '?' in key else ''}>({own}.At, {read}, value => made.{fields.names[key]} = value)" if key in fields.rules else \
+            f"made.{fields.names[key]} = {read}"
+        lines.append(f"        if (found.TryGetValue({string(label(key))}, out var {own})) {put};")
     return ["static partial class JsonReader", "{", *lines, "        return made;", "    }", "}"]
 def to_double(code: str) -> str: return f"Rt.ToDouble({code})"
 def text(code: str, kind: str) -> str:

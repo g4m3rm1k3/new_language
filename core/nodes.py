@@ -48,6 +48,7 @@ class FunctionReturn(Exception):
     """Unwind nested blocks to the current function's result check."""
 
 
+INVERSE = {">": "<=", "<": ">=", "==": "!=", "!=": "==", ">=": "<", "<=": ">"}
 COMPARISONS = {"<": operator.lt, "<=": operator.le, ">": operator.gt,
                ">=": operator.ge, "==": operator.eq, "!=": operator.ne}
 
@@ -58,11 +59,22 @@ class Check:
     bound: int | float | str  # literal or input name
     why: str | None = field(default=None, compare=False)      # the reason after ? fail
 
+    def allows(self, value: Any) -> bool:
+        return bool(COMPARISONS[self.op](value, self.bound))
+
     def message(self, param: Ref) -> str:
+        return self.reason(param.key)
+
+    def reason(self, key: str) -> str:
         if self.why is not None:
             return self.why
-        return f"contract failed: {param.key} {self.op} "\
+        return f"contract failed: {key} {self.op} "\
             f"{self.bound if isinstance(self.bound, str) else display(self.bound)}"
+
+
+def broken_rule(rules: tuple[Check, ...], key: str, value: Any) -> str | None:
+    """Why a field cannot have this value. A field may be empty when its name has a ?."""
+    return None if value is None else next((rule.reason(key) for rule in rules if not rule.allows(value)), None)
 
 
 def located(error: LangError, node: Any) -> LangError:

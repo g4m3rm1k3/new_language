@@ -8,9 +8,9 @@ import re
 from collections.abc import Callable
 from typing import Any
 
-from core.checks import answer_place, bind_arguments, bind_inputs, check_action, check_answer, has_library, made_by, needs_rounding, picked_type
+from core.checks import always_sets, answer_place, bind_arguments, bind_inputs, check_action, check_answer, has_library, made_by, needs_rounding, picked_type
 from core.names import ANSWERS, BLOCK_ACTIONS, ITEM_TESTS, ONLY_ON, Ref, TEXT_ACTIONS
-from core.nodes import BY_ZERO, Calculation, COMPARISONS, FAIL_TEXT, FunctionReturn, Joined, located, LOW_FIRST, NUMBER_IN_TEXT
+from core.nodes import BY_ZERO, Calculation, COMPARISONS, FAIL_TEXT, broken_rule, FunctionReturn, Joined, located, LOW_FIRST, NUMBER_IN_TEXT
 from core.reading import read_json
 from core.source import ContractError, LangError
 from core.values import is_map, Map, no_item, no_key, no_text, text_lines, text_lower, text_split, text_upper, round_to, checked, display, element, EnumDef, EnumValue, Fields, holds, Interface, is_list, KINDS, NUMBERS, own, Record, widened
@@ -91,6 +91,7 @@ class Interpreter:
                 raise LangError(f"line {ref.line}: {ref.key} does not exist here")
             if scope[ref.key] is None:
                 raise LangError(f"line {ref.line}: check HasValue before accessing {ref.path}")
+            self.obey(ref.rules, ref.field.split(".")[-1], value)
             *parts, last = ref.field.split(".")
             record = scope[ref.key]
             for part in parts:
@@ -98,6 +99,11 @@ class Interpreter:
             record[last] = value
         else:
             (self.scopes[-1] if scope is None else scope)[ref.key] = value
+
+    def obey(self, rules: tuple[Any, ...], key: str, value: Value) -> None:
+        broken = broken_rule(rules, key, value)
+        if broken:
+            raise ContractError(broken)
 
     def target(self, node: Node, line: int) -> Ref:
         if node[0] != "ref" or node[1].action:
@@ -276,7 +282,11 @@ class Interpreter:
 
     def failed(self, s: Node, this: Any) -> None:
         """A call, and what to do when it fails."""
-        _, call, why, block, _ = s
+        _, call, why, block, line = s
+        for ref in made_by(call):
+            if self.find(ref.key) is None and not always_sets(block, ref.key):
+                raise LangError(f"line {line}: {ref.key} has no value when this fails; give it one above this line "
+                                "or in the Failed block", token=line)
         try:
             self.run([call], this)
         except (LangError if has_library(call) else ContractError) as error:
@@ -334,6 +344,7 @@ class Interpreter:
             if not holds(value, ref.fields.types[key]):
                 raise LangError(f"line {ref.line}: {key} cannot hold {display(value)}")
             record[key] = own(value)
+            self.obey(ref.fields.rules.get(key, ()), key, value)
         return record
 
     def change(self, node: Node, this: Any) -> None:
