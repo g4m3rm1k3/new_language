@@ -46,6 +46,7 @@ database shop {
   function sums(sizesOut) { SELECT COUNT(*) AS intTotal, MAX(size) AS double?Biggest FROM tools; }
 }
 shopMain(":memory:"); printLine shopMain; `;
+const MAYBE = `function half(intN, int?Out) { if(intNOver(5)) { int?Out = intN; } } function least(intN, int?Low, intOut) { return int?LowOr(1); } `;
 // [the line, the first offers, labels that must not be there]
 const PLACES = [
   ["Names|", ["listStringNames", "listStringNamesEach", "listStringNamesEach { }"], ["listStringNamesSum", "stringNames"]],
@@ -192,6 +193,17 @@ const PLACES = [
   [IN_ROWS + "self.sql(row?Last) { SELECT id FROM tools LIMIT 1; } intC = row?Last.|; } }", [], ["intId"]],
   [IN_ROWS + "intC = 0; self.sql(listRowAll) { SELECT t.id, COUNT(*) AS intUses FROM tools t; } listRowAllEach(rowOne) { intC = rowOne.|; } } }", ["intId", "intUses"], ["stringName"]],
   [IN_ROWS + "self.sql(rowA) { SELECT id FROM tools; } self.sql(rowB) { SELECT name FROM tools; } rowB.stringNameLength(intC); intC = rowA.|; } }", ["intId"], ["stringName"]],
+  [MAYBE + "printLine intWalletHal|;", ["intWalletHalf"]],
+  [MAYBE + "intWalletHal|", ["intWalletHalf"]],
+  [MAYBE + "if(intWalletHal|) { printLine 1; }", ["intWalletHalf"]],
+  [MAYBE + "printLine intWalletHalf()|;", ["Or"], ["Abs", "Half"]],
+  [MAYBE + "if(intWalletHalf()|) { printLine 1; }", ["HasValue"], ["Over"]],
+  [MAYBE + "intWalletHalf(Answer|)", ["int?Answer"], ["intAnswer"]],
+  [MAYBE + "listIntPricesEach(Hal|);", [], ["Half"]],
+  [MAYBE + "printLine intWalletLeast(nul|);", ["null"]],
+  [MAYBE + "int?Age = nul|;", ["null"]],
+  ["intWallet = nul|;", [], ["null"]],
+  ["function least(intN, int?Low, intOut) { if(Low|) { intOut = 1; } else { intOut = 2; } }", ["int?Low", "int?LowHasValue"]],
   ["model cup { intSize; private function half(intOut) { intOut = 1; } }\ncupA(1); printLine cupA.ha|;", [], ["half"]],
   ["function check(intA, nul|) { if(intAOver(3)) { fail \"big\"; } }", ["null"]],
   [CHECK + "intWalletCh|", ["intWalletCheck"]],
@@ -273,7 +285,7 @@ for (const [line, first, never = []] of PLACES) {
     // A lone name or keyword still needs the rest of its line, which is for you to write.
     if (item.kind !== "action" && item.kind !== "choice" && (statement || /^(if|function|model)|Prices\|/.test(line))) continue;
     if (/^(function half\(Parts|model cat)/.test(line) || item.label.startsWith("ElseIf") || item.label === "int?Age") continue;
-    if (/^if|(Where|Every|Any)\(/.test(line) && item.detail !== "test" && item.detail !== "bool" && item.kind !== "choice") continue; // a number needs a test after it
+    if (/^if|\{ if\(\w+\||(Where|Every|Any)\(/.test(line) && item.detail !== "test" && item.detail !== "bool" && item.kind !== "choice") continue; // a number needs a test after it
     const inside = item.insert.replace(/\$\{\d+:((?:[^}\\]|\\.)*)\}/g, (_, p) => p === "test" ? "boolMember" : p === "value" ? "1" : p)
       .replace("$0", item.insert.includes("{\n") ? "printLine 1;" : "printLine").replace(/\bintAmount\b|\bintYears\b/g, "1").replace(/\\(.)/g, "$1");
     programs.push({ line, label: item.label, source: item.whole.slice(0, item.start) + inside + item.whole.slice(item.at) });

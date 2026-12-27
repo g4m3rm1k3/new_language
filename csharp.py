@@ -245,8 +245,8 @@ def enum_value(name: str, member: str) -> str:
     return f"{cs_type(name)}.{member}"
 
 
-def check_enum(name: str, kind: str) -> str:
-    return (f"if (!Enum.IsDefined(typeof({cs_type(kind)}), {name})) "
+def check_enum(name: str, kind: str, nullable: bool = False) -> str:
+    return (f"if ({name + ' != null && ' if nullable else ''}!Enum.IsDefined(typeof({cs_type(kind)}), {name})) "
             f"throw new ArgumentOutOfRangeException(nameof({name}));")
 
 
@@ -255,9 +255,9 @@ def enum_type(name: str, members: tuple[str, ...], library: bool = False) -> lis
 
 
 def method_header(method: str, params: list[Any]) -> str:
-    args = ", ".join(f"{cs_type(p.type)}{'?' if p.argument_default is not None else ''} {p.key}"
+    args = ", ".join(f"{cs_type(p.type)}{'?' if p.optional else ''} {p.code}"
                      for p in params[:-1])
-    return f"{cs_type(params[-1].type)} {method}({args})"
+    return f"{cs_type(params[-1].type)}{'?' if params[-1].nullable else ''} {method}({args})"
 
 
 def interface(name: str, methods: Any, library: bool = False) -> list[str]:
@@ -291,7 +291,7 @@ def model(name: str, fields: Fields, api: Any, library: bool, methods: dict[str,
     host = "NameLangApi" if library else "Program"
     for method, params in methods.items():
         if library or api and method in api.methods:
-            args = ", ".join(["Copy()", *[copy(p.key, p.type) if is_group(p.type) or isinstance(p.fields, Fields) else p.key
+            args = ", ".join(["Copy()", *[copy_or_null(p.code) if p.nullable and isinstance(p.fields, Fields) else copy(p.key, p.type) if is_group(p.type) or isinstance(p.fields, Fields) else p.code
                                           for p in params[1:-1]]])     # the caller's values stay its own
             lines.append(f"    public {method_header(method, params[1:])} => {host}.fn_{name}_{method}({args});")
     return [f"{access}record {cs_type(name)}{parent}", "{", *lines,
@@ -322,7 +322,7 @@ def loop(i: str, items: str, bounds: str) -> str:
 def count(n: str, first: str, last: str) -> str:
     return f"for (long i{n} = {first}, last{n} = {last}; i{n} <= last{n}; i{n}++)"
 def count_item(n: str) -> str: return f"(int)i{n}"
-def value(name: str, kind: str) -> str: return name + ("!" if kind == "string" else ".Value")
+def value(name: str, kind: str) -> str: return name + ("!" if kind in ("string", "") else ".Value")       # "" is a model
 def where_(items: str, name: str, test: str) -> str: return f"{items}.Where({name} => {test}).ToList()"
 def every_(items: str, name: str, test: str) -> str: return f"{items}.All({name} => {test})"
 def any_(items: str, name: str, test: str) -> str: return f"{items}.Any({name} => {test})"
@@ -335,6 +335,7 @@ def copy(code: str, kind: str) -> str:
     if is_map(kind) and code.startswith("new Dictionary<") and code.endswith("}"):
         return code
     return f"new {cs_type(kind)}({code})" if is_group(kind) else f"({code}).Copy()" if " " in code else f"{code}.Copy()"
+def copy_or_null(code: str) -> str: return f"{code}?.Copy()"
 def map_of(pairs: list[tuple[str, str]], kind: str) -> str:
     return f"new {cs_type(kind)} {{ " + ", ".join(f"[{k}] = {v}" for k, v in pairs) + " }"
 def map_put(name: str, key: str, code: str) -> str: return f"{name}[{key}] = {code};"
@@ -444,6 +445,9 @@ def reason(name: str) -> str: return f"{name}.Message"
 def fail(why: str, line: int = 0) -> str: return f"throw new Failure({why});" + (f" // line {line}" if line else "")
 def or_failed(call: str, fallback: str, anything: bool = False) -> str:
     return f"Rt.Or{'Any' if anything else 'Else'}(() => {call}, () => {fallback})"
+def or_empty(call: str, fallback: str, fails: bool) -> str:
+    """The value to use when there is no answer, or when the call fails."""
+    return f"({or_failed(call, null) if fails else call} ?? {fallback})"
 def pick(tests: list[str], values: list[str]) -> str:
     return "(" + "".join(f"{test} ? {value} : " for test, value in zip(tests, values)) + values[-1] + ")"
 def joined(word: str, tests: list[str]) -> str: return {"and": " && ", "or": " || "}[word].join(tests)
@@ -453,7 +457,7 @@ def any_failed(tests: list[str]) -> str: return " || ".join(tests)
 def function(name: str, params: list[tuple[str, str, bool]], result: Any, lines: list[str], library: bool = False) -> list[str]:
     head = ", ".join(f"{cs_type(kind)}{'?' if optional else ''} {p}"
                      for p, kind, optional in params)
-    return [f"    {'public' if library else 'internal'} static {cs_type(result)} {name}({head})", "    {",
+    return [f"    {'public' if library else 'internal'} static {cs_type(result.type)}{'?' if result.nullable else ''} {name}({head})", "    {",
             "        checked", "        {", *["    " + line for line in lines],
             "        }", "    }"]
 

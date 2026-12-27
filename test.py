@@ -48,6 +48,7 @@ EXPECTED = {
     "empty": (here/"tests/empty.txt").read_text(encoding="utf-8"),
     "to json": (here/"tests/to_json.txt").read_text(encoding="utf-8"),
     "nothing back": (here/"tests/nothing.txt").read_text(),
+    "missing values": (here/"tests/missing.txt").read_text(),
     "json": (here/"tests/json.txt").read_text(encoding="utf-8"),
     "failures example": "Could not withdraw: Not enough money\n100\n0\n70\n50\n[Not enough money]\nIt does not split in two\n",
     "reasons": "none\nlots\n4\nfull\nlots\n4\n",
@@ -102,6 +103,7 @@ CASES = {
  "empty": ((here/"tests/empty.nl").read_text(encoding="utf-8"), ""),
  "to json": ((here/"tests/to_json.nl").read_text(encoding="utf-8"), ""),
  "nothing back": ((here/"tests/nothing.nl").read_text(), ""),
+ "missing values": ((here/"tests/missing.nl").read_text(), ""),
  "failures example": ((here/"examples/failures.nl").read_text(), ""),
  "reasons": ('''
     interface bag { function take(intN : > 0 <= 5 ? fail "ignored", intOut : >= 0); }
@@ -898,6 +900,41 @@ with tempfile.TemporaryDirectory() as d:
     rejects("required after optional", "function f(intA, intB ?? 1, intC, intD) {}")
     rejects("unhandled null", "function f(intA, intB : > 0 ? 1, intC) {} intD; int?X; intDF(int?X,intE);")
     rejects("module that runs code", "using run;")
+    for label, source, why in [         # what may be missing
+        ('into a plain name', 'function maybe(intId, int?Out) { if(intIdOver(5)) { int?Out = intId; } } function pick(intId, int?Other, intOut) { return int?OtherOr(-9); } intA = 1; intAMaybe(intR); printLine intR;', 'name it int?R'),
+        ('printed', 'function maybe(intId, int?Out) { if(intIdOver(5)) { int?Out = intId; } } function pick(intId, int?Other, intOut) { return int?OtherOr(-9); } intA = 1; printLine intAMaybe();', 'Maybe may give nothing'),
+        ('in a calculation', 'function maybe(intId, int?Out) { if(intIdOver(5)) { int?Out = intId; } } function pick(intId, int?Other, intOut) { return int?OtherOr(-9); } intA = 1; printLine intAMaybe() + 1;', 'Maybe may give nothing'),
+        ('tested', 'function maybe(intId, int?Out) { if(intIdOver(5)) { int?Out = intId; } } function pick(intId, int?Other, intOut) { return int?OtherOr(-9); } intA = 1; if(intAMaybe()Equals(3)) { printLine 1; }', 'Maybe may give nothing'),
+        ('in a chain', 'function maybe(intId, int?Out) { if(intIdOver(5)) { int?Out = intId; } } function pick(intId, int?Other, intOut) { return int?OtherOr(-9); } intA = 1; printLine intAMaybe()Pick(3);', 'Maybe may give nothing'),
+        ('in a list', 'function maybe(intId, int?Out) { if(intIdOver(5)) { int?Out = intId; } } function pick(intId, int?Other, intOut) { return int?OtherOr(-9); } intA = 1; listIntL(1); printLine intA; listIntLEach(Maybe, printLine);', 'Maybe may give nothing'),
+        ('used unchecked', 'function maybe(intId, int?Out) { if(intIdOver(5)) { int?Out = intId; } } function pick(intId, int?Other, intOut) { return int?OtherOr(-9); } intA = 1; intAMaybe(int?R); printLine int?R;', 'null; check HasValue'),
+        ('set again in a loop', 'function maybe(intId, int?Out) { if(intIdOver(5)) { int?Out = intId; } } function pick(intId, int?Other, intOut) { return int?OtherOr(-9); } intA = 1; int?N = 5; if(int?NHasValue()) { loop(1, 2) { intAMaybe(int?N); } printLine int?N; }', 'null; check HasValue'),
+        ('null in a plain name', 'intA = 1; intA = null; printLine intA;', 'intA always has a value'),
+        ('null in a list', 'listIntA(1); listIntA = null; printLine listIntA;', 'listIntA() to make it empty'),
+        ('null printed', 'printLine null;', 'null only goes where'),
+        ('null compared', 'intA = 1; if(intAEquals(null)) { printLine 1; }', 'use HasValue'),
+        ('null in a value if', 'intA = 1; intX = if(intAOver(3), null)Else(4); printLine intX;', 'always gives a value'),
+        ('null for what is needed', 'function f(intA, intB, intOut) { return intB; } intA = 1; printLine intAF(null);', 'always needs intB'),
+        ('a ? and a default', 'function f(intA, int?B ?? 3, intOut) { return int?BOr(3); } printLine 1;', 'leave out the ?'),
+        ('a requirement on what may be missing', 'function f(intA, int?B, intC : < int?B ?? 3, intOut) { return intC; } printLine 1;', 'may be missing'),
+        ('an answer that is never set', 'function f(intA, int?Out) { if(intAOver(3)) { fail "x"; } } intA = 1; printLine intAF()Or(0);', 'int?Out is never set'),
+        ('this for what may be missing', 'function f(int?A, intOut) { return this; } printLine 1;', 'may be missing'),
+        ('the wrong type', 'function maybe(intId, int?Out) { if(intIdOver(5)) { int?Out = intId; } } function pick(intId, int?Other, intOut) { return int?OtherOr(-9); } intA = 1; string?S; printLine intAPick(string?S);', 'int?Other needs a'),
+        ('an int for a double that may be missing', 'function g(intQ, double?D, doubleOut) { return double?DOr(1.5); } int?N; intA = 1; printLine intAG(int?N);', 'needs a double'),
+        ('an interface', 'interface shape { function area(intOut); } function f(intA, shape?B, intOut) { return intA; } printLine 1;', 'an interface cannot be nullable'),
+        ('a field with a model', 'model a { intX; } model b { a?Y; } printLine 1;', 'a field cannot hold a model'),
+        ('a list', 'function f(intA, listInt?B, intOut) { return intA; } printLine 1;', 'cannot be nullable'),
+        ('an example', 'function maybe(intId, int?Out) { if(intIdOver(5)) { int?Out = intId; } } function pick(intId, int?Other, intOut) { return int?OtherOr(-9); } intA = 1; example maybe(3) = 4; printLine intA;', 'gave null, expected 4'),
+        ('one that may be either', 'function maybe(intId, int?Out) { if(intIdOver(5)) { int?Out = intId; } } function pick(intId, int?Other, intOut) { return int?OtherOr(-9); } intA = 1; intAPick(intA)Pick(3, intC); printLine intC;', 'with null for one that is missing'),
+        ('a missing one in front', 'function f(intA, int?B, intC, intOut) { return intC; } intA = 1; printLine intAF();', 'takes 2 values'),
+    ]:
+        (d/"t.nl").write_text(source, encoding="utf-8")
+        for engine in ("run", "python", "csharp"):
+            try:
+                x = sh([sys.executable, str(here/"namelang.py"), str(d/"t.nl")]).stderr if engine == "run" else compile_source(source, engine, d)
+            except LangError as e:
+                x = str(e)
+            check(f"rejects a missing value: {label} ({engine})", why in x, x)
     rejects("unknown library", "using nothing_here;")
     rejects("name clash", "function twice(intA, intB) { } using m;")
     rejects("library in a function", "using math; function f(intA, intB) { intB = math.factorial(intA); }")
@@ -977,7 +1014,7 @@ json.loads("x")Failed() { printLine "no"; }""", "[1]\n3\n4\n5\nno\n")
     check("a field's rule is in the C# property", 'set { if (value <= 0) throw new Failure("No flutes"); _Flutes = value; }' in code, code)
     for label, line, why in [("a text action on a number", "intB = 5; printLine intBTrim();", "an int has no Trim"), ("another word for Has", 'printLine stringAContains("a");', "write Has"),
                              ("text without a place", "stringATrim();", "where the answer goes"), ("looking for a number", "printLine stringAStartsWith(5);", "expected a string"),
-                             ("Or after Trim", 'printLine stringATrim()Or("");', "never fails"), ("a value for Trim", 'printLine stringATrim("a");', "no values"),
+                             ("Or after Trim", 'printLine stringATrim()Or("");', "always gives a value"), ("a value for Trim", 'printLine stringATrim("a");', "no values"),
                              ("Before without a text", "printLine stringABefore();", "1 value"), ("a function called trim", "", "already an action"),
                              ("Not on a bool", "boolB = true; if(boolBNot(true)) { printLine 1; }", "write boolBEquals(false)"), ("Not(false) on a bool", "boolB = true; if(boolBNot(false)) { printLine 1; }", "write boolB"),
                              ("Not on a bool answer", 'if(stringAHas("a")Not(true)) { printLine 1; }', "write Equals(false)"), ("Not on a double", "doubleB = 1; if(doubleBNot(1)) { printLine 1; }", "rarely exact"),
@@ -1174,7 +1211,7 @@ json.loads("x")Failed() { printLine "no"; }""", "[1]\n3\n4\n5\nno\n")
         ("a change into a row", inside("self.sql(rowA) { DELETE FROM tools; }\nlistToolAll();"), "gives no rows for rowA"),
         ("a typed name for another type", question("SELECT id, name AS intName FROM tools WHERE name = :stringName;"), "intName cannot go into stringName of tool"),
         ("a misspelled type", inside("self.sql(strngA) { SELECT name FROM tools LIMIT 1; }\nlistToolAll();"), "did you mean stringA?"),
-        ("a nullable model elsewhere", "model pet { intA; }\npet?A;", "a model cannot be nullable"),
+        ("a nullable database", question(good, "shop?A; printLine 1;"), "a database cannot be nullable"),
         ("public", "public function f(intA, intB) { intB = intA; }", "leave out public"),
         ("protected", "model pet { stringName; protected function f(intOut) { intOut = 1; } }", "write private"),
         ("a private field", "model pet { private stringName; }", "only a function can be private"),

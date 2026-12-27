@@ -67,6 +67,14 @@ def or_any(call, fallback):
         return fallback()
 
 
+def or_value(value, fallback):
+    return fallback() if value is None else value
+
+
+def copy_or_null(value):
+    return None if value is None else value.copy()
+
+
 def or_else(call, fallback):
     try:
         return call()
@@ -235,7 +243,7 @@ def enum_type(name: str, members: tuple[str, ...], library: bool = False) -> lis
 
 def interface(name: str, methods: Any, library: bool = False) -> list[str]:
     return ["from typing import Protocol", f"class {cls(name)}(Protocol):",
-            *[f"    def {m}(self{''.join(', ' + p.key for p in ps[:-1])}): ..."
+            *[f"    def {m}(self{''.join(', ' + p.code for p in ps[:-1])}): ..."
               for m, ps in methods.items()], ""]
 
 
@@ -278,7 +286,7 @@ def model(name: str, fields: Fields, api: Any, library: bool, methods: dict[str,
         lines.append(f'    json_names = "{json_names(fields)}"')
     if api and not library:
         for method, params in api.methods.items():
-            args = "".join(", " + p.key for p in params[:-1])
+            args = "".join(", " + p.code for p in params[:-1])
             lines.append(f"    def {method}(self{args}):")
             lines.append(f"        return fn_{name}_{method}(self.copy(){args})")
     if fields.sql:
@@ -330,6 +338,7 @@ def copy(code: str, kind: str) -> str:
     if code.startswith(("[", "{", "list(")):
         return code         # already a list of its own
     return f"list({code})" if is_list(kind) else f"dict({code})" if is_map(kind) else f"{code}.copy()"
+def copy_or_null(code: str) -> str: return f"copy_or_null({code})"
 def map_of(pairs: list[tuple[str, str]], kind: str) -> str: return "{" + ", ".join(f"{k}: {v}" for k, v in pairs) + "}"
 def map_put(name: str, key: str, code: str) -> str: return f"{name}[{key}] = {code}"
 def map_at(items: str, key: str) -> str: return f"map_at({items}, {key})"
@@ -474,14 +483,18 @@ def reason(name: str) -> str: return f"str({name})"
 def fail(why: str, line: int = 0) -> str: return f"raise Failure({bare(why)})" + (f"  # line {line}" if line else "")
 def or_failed(call: str, fallback: str, anything: bool = False) -> str:
     return f"or_{'any' if anything else 'else'}(lambda: {call}, lambda: {fallback})"
+def or_empty(call: str, fallback: str, fails: bool) -> str:
+    """The value to use when there is no answer, or when the call fails."""
+    return f"or_value({or_failed(call, null) if fails else call}, lambda: {fallback})"
 def joined(word: str, tests: list[str]) -> str: return f" {word} ".join(tests)
 def any_failed(tests: list[str]) -> str: return " or ".join(tests)
 
 
 def function(name: str, params: list[tuple[str, str, bool]], result: Any, lines: list[str], library: bool = False) -> list[str]:
     if library:         # other Python calls it, so say what goes in and out
-        head = ", ".join(p if p == "self" else f"{p}: {hint(kind)}{' | None = None' if optional else ''}" for p, kind, optional in params)
-        return [f"def {name}({head}) -> {hint(result)}:", *lines, *([] if params and params[0][0] == "self" else ["", ""])]
+        head = ", ".join(p if p == "self" else f"{p}: {hint(kind)}{' | None' if optional else ''}{' = None' if all(later for _, _, later in params[i:]) else ''}"
+                         for i, (p, kind, optional) in enumerate(params))
+        return [f"def {name}({head}) -> {hint(result.type)}{' | None' if result.nullable else ''}:", *lines, *([] if params and params[0][0] == "self" else ["", ""])]
     return [f"def {name}({', '.join(p for p, _, _ in params)}):", *lines, ""]
 def hint(kind: str) -> str:
     if kind == NOTHING:

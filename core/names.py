@@ -123,8 +123,8 @@ class Ref:
         self.field = None
         self.base_type, self.base_nullable = self.type, self.nullable
         self.fields = self.base_fields = models.get(self.type)
-        if self.fields is not None and self.nullable and not isinstance(self.fields, EnumDef) and not getattr(self.fields, "optional", False):
-            raise LangError(f"line {line}: a model cannot be nullable")
+        if self.nullable and (isinstance(self.fields, Interface) or getattr(self.fields, "sql", None)):
+            raise LangError(f"line {line}: {'an interface' if isinstance(self.fields, Interface) else 'a database'} cannot be nullable")
         if dot:
             self.member(member, every, models, functions)
         self.path = self.key + (f".{self.field}" if self.field else "")
@@ -160,6 +160,16 @@ class Ref:
         self.field, self.action = inner.key + (f".{inner.field}" if inner.field else ""), inner.action
         self.type, self.nullable = inner.type, inner.nullable
         self.fields = models.get(self.type)
+
+    @property
+    def optional(self) -> bool:
+        """Whether a call may leave this input out."""
+        return self.nullable or self.argument_default is not None
+
+    @property
+    def code(self) -> str:
+        """What generated code calls it."""
+        return self.key.replace("?", "OrNull")
 
     def base_default(self) -> Value:
         if self.base_nullable:

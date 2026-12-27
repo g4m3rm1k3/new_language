@@ -16,7 +16,7 @@ import python_target
 from collections.abc import Callable, Collection, Iterable
 from types import ModuleType
 from typing import Any, NoReturn
-from core.checks import always_sets, answer_place, answer_type, audit, bind_arguments, bind_inputs, check_action, check_answer, has_library, is_empty_name, library_read, needs_rounding, one_type, read_before_set, uses
+from core.checks import always_sets, answer_place, answer_type, audit, bind_arguments, bind_inputs, check_action, check_answer, failing, has_library, is_empty_name, library_read, may_be_null, may_give_nothing, needs_rounding, no_room, nothing_here, one_type, read_before_set, uses
 from core.dotnet import Net
 from core.examples import run_example
 from core.nodes import INVERSE, Calculation, FAIL_TEXT, Joined, line_of, located, NUMBER_IN_TEXT
@@ -118,7 +118,7 @@ class Compiler:
 
     def declare(self, ref: Ref, first: str | None = None) -> str:
         """Make a variable, with its first value when there is one."""
-        name = self.fresh(ref.key.replace("?", "OrNull"))
+        name = self.fresh(ref.code)
         self.scopes[-1][ref.key] = name
         definition = self.models.get(ref.base_type)
         if isinstance(definition, Interface):
@@ -145,6 +145,8 @@ class Compiler:
         name = self.find(ref.key)
         if name is not None and ref.field:
             fields = ref.base_fields
+            if ref.base_nullable:
+                name = self.to.value(name, "")
             for key in ref.field.split("."):
                 name += "." + fields.names[key]
                 fields = self.models.get(fields.types[key])
@@ -163,7 +165,7 @@ class Compiler:
             return name
         if ref.path not in self.checked_keys:
             self.fail(ref, f"{ref.path} may be null; check HasValue or use Or")
-        return self.to.value(name, ref.type)
+        return self.to.value(name, "" if isinstance(ref.fields, Fields) else ref.type)
 
     def store(self, ref: Ref, code: str, kind: str, maybe_null: bool = False) -> None:
         if ref.type == "double" and kind == "int":
@@ -172,19 +174,19 @@ class Compiler:
             raise needs_rounding(ref)
         if kind != ref.type or (maybe_null and not ref.nullable):
             if maybe_null and kind == ref.type:
-                self.fail(ref, f"this may give nothing, so name it {ref.type}?{ref.key[len(ref.type):]}, or say what to use instead with Or(...)")
+                raise no_room(ref)
             self.fail(ref, f"{ref.key} cannot hold a {kind}{'?' if maybe_null else ''}")
         name = self.place(ref)
         if name is None:
             if ref.field:
                 self.fail(ref, f"{ref.key} does not exist here")
             if self.outside is None and not ref.lazy:
-                self.declare(ref, self.copied(code, ref.type))
+                self.declare(ref, self.copied(code, ref.type, maybe_null))
                 if maybe_null or isinstance(ref.fields, Fields):
                     self.forget(ref.path)
                 return
             name = self.declare(ref)
-        code = self.copied(code, ref.type)
+        code = self.copied(code, ref.type, maybe_null)
         if maybe_null:
             self.forget(ref.path)
         elif isinstance(ref.fields, Fields):
@@ -248,28 +250,10 @@ class Compiler:
                 raise LangError(f"cannot use {op} on {ta} and {tb}")
             kind = "double" if op == "/" else ta        # 7 / 2 is 3.5
             return self.to.math(op, a, b, kind), kind
+        if kind == "null" or may_give_nothing(node, self.functions):
+            raise nothing_here(node, self.functions)
         if kind == "answer":
-            _, ref, args, start = node
-            check_answer(ref, args, self.functions)
-            if start is None:
-                return self.answer(ref, args, this)
-            if ref.action == "Or":
-                if start[0] == "answer" and start[1].action == "At" and is_map(start[1].type) and start[3] is None and args[0][0] == "lit":
-                    key = self.typed(start[2][0], "string", this)
-                    return self.to.map_or(self.read(start[1]), key, self.typed(args[0], ref.type, this)), ref.type
-                code = self.net(start[1], this) if start[0] == "net" else self.expr(start, this)[0]
-                if start[0] == "net" and start[3]:
-                    code = f"{code} ?? {self.to.nothing(start[5])}"
-                elif start[0] == "ext":
-                    code = self.to.from_library(code, ref.type)
-                return self.to.or_failed(code, self.typed(args[0], ref.type, this), has_library(start)), ref.type
-            code = self.expr(start, this)[0]
-            if ref.action in ("Sum", "Max", *ITEM_TESTS) and start[0] == "answer" and start[1].action == "Where":
-                code = self.to.once(code)       # read once, so no list is needed
-            self.scopes.append({ref.key: code})     # the call itself stands in for a name
-            code, given = self.answer(ref, args, this)
-            self.scopes.pop()
-            return code, given
+            return self.answered(node, this)
         if kind == "pick":
             _, branches, otherwise = node
             before, tests, found = self.checked_keys, [], []
@@ -287,6 +271,47 @@ class Compiler:
         if kind == "is":
             return self.condition(node[1], node[2], this)[0], "bool"
         raise LangError(f"'{kind}' cannot be used as a value")
+
+    def answered(self, node: Node, this: Any) -> tuple[str, str]:
+        """The code of a call, whose answer may be missing."""
+        _, ref, args, start = node
+        check_answer(ref, args, self.functions)
+        if start is None:
+            return self.answer(ref, args, this)
+        if ref.action == "Or":
+            if start[0] == "answer" and start[1].action == "At" and is_map(start[1].type) and start[3] is None and args[0][0] == "lit":
+                key = self.typed(start[2][0], "string", this)
+                return self.to.map_or(self.read(start[1]), key, self.typed(args[0], ref.type, this)), ref.type
+            if may_give_nothing(start, self.functions):
+                code, fallback = self.answered(start, this)[0], self.typed(args[0], ref.type, this)
+                return self.to.or_empty(code, fallback, failing(self.functions)(start)), ref.type
+            code = self.net(start[1], this) if start[0] == "net" else self.expr(start, this)[0]
+            if start[0] == "net" and start[3]:
+                code = f"{code} ?? {self.to.nothing(start[5])}"
+            elif start[0] == "ext":
+                code = self.to.from_library(code, ref.type)
+            return self.to.or_failed(code, self.typed(args[0], ref.type, this), has_library(start)), ref.type
+        code = self.expr(start, this)[0]
+        if ref.action in ("Sum", "Max", *ITEM_TESTS) and start[0] == "answer" and start[1].action == "Where":
+            code = self.to.once(code)       # read once, so no list is needed
+        self.scopes.append({ref.key: code})     # the call itself stands in for a name
+        code, given = self.answer(ref, args, this)
+        self.scopes.pop()
+        return code, given
+
+    def loose(self, node: Node, kind: str, optional: bool, this: Any) -> tuple[str, str, bool]:
+        """A value for a place that may be empty when it is optional: its code, its type, and whether it may be null."""
+        if optional and node[0] == "null":
+            return self.to.null, kind, True
+        if optional and is_empty_name(node) and node[1].path not in self.checked_keys and self.place(node[1]) is not None:
+            return str(self.place(node[1])), node[1].type, True
+        if optional and may_give_nothing(node, self.functions):
+            return *self.answered(node, this), True
+        if node[0] == "net" and node[3] and node[2] == kind:
+            return self.net(node[1], this), kind, True
+        if node[0] == "rows" and node[8]:
+            return self.rows(node[1:5], node[6], node[5], True), node[6], True
+        return *self.wanted(node, kind, this), False
 
     def widen(self, node: Node, code: str, kind: str, wanted: str) -> tuple[str, str]:
         """An int becomes a double where a double is wanted."""
@@ -343,9 +368,11 @@ class Compiler:
             code += f"({', '.join(values)})"
         return code
 
-    def copied(self, code: str, kind: str) -> str:
+    def copied(self, code: str, kind: str, maybe_null: bool = False) -> str:
         shared = is_group(kind) or isinstance(self.models.get(kind), Fields)
-        return self.to.copy(code, kind) if shared and not is_new(code) else code
+        if not shared or is_new(code) or code == self.to.null:
+            return code
+        return self.to.copy_or_null(code) if maybe_null else self.to.copy(code, kind)
 
     def py_set(self, s: Node, this: Any) -> None:
         _, name, node, line = s
@@ -389,7 +416,7 @@ class Compiler:
     def step(self, s: Node, this: Any) -> None:
         if s[0] == "return":
             result, bounds = self.return_context
-            self.store(result, *self.expr(s[1], this))
+            self.store(result, *self.loose(s[1], result.type, result.nullable, this))
             self.validate(result, bounds)
             self.emit(self.to.give_back(self.find(result.key)))
         elif s[0] == "fail":
@@ -404,7 +431,7 @@ class Compiler:
             if result.type == NOTHING:
                 self.emit(self.rows(s[1:5], "int", s[-1]))
                 return
-            self.store(result, self.rows(s[1:5], result.type, s[-1]), result.type)
+            self.store(result, self.rows(s[1:5], result.type, s[-1], result.nullable), result.type, result.nullable)
         elif s[0] == "run":
             self.emit(self.rows(s[1][1:5], s[1][6], s[1][5]))
         elif s[0] == "together":
@@ -521,22 +548,16 @@ class Compiler:
                 return self.branch(ref, args, limit, body, this)
             return self.call(ref, args, this)
         if value is not None:
-            if value[0] == "net" and value[3] and value[2] == ref.type:
-                return self.store(ref, self.net(value[1], this), ref.type, True)
-            if ref.nullable and self.may_be_empty(value, ref.type):
-                return self.store(ref, str(self.place(value[1])), ref.type, True)
-            if value[0] == "rows" and value[8]:
-                return self.store(ref, self.rows(value[1:5], value[6], value[5], True), ref.type, True)
-            code, kind = self.wanted(value, ref.type, this)
+            code, kind, maybe_null = self.loose(value, ref.type, ref.nullable, this)
             if kind == "py" and ref.type in KINDS:
                 code, kind = self.to.from_library(code, ref.type), ref.type
-            return self.store(ref, code, kind)
+            return self.store(ref, code, kind, maybe_null)
         if args is not None:
             if is_map(ref.type):
                 return self.put_pairs(ref, args, this)
             if isinstance(ref.fields, Fields):
                 into = [(ref.fields.types[key], "?" in key) for key in ref.fields] + [("", False)] * len(args)
-                values = [(str(self.place(a[1])), kind) if empty and self.may_be_empty(a, kind) else self.wanted(a, "", this)
+                values = [self.loose(a, kind if a[0] == "null" else "", empty, this)[:2]
                           for a, (kind, empty) in zip(args, into)]
                 return self.store(ref, self.create(ref, values), ref.type)
             values = [self.wanted(a, element(ref.type) if is_list(ref.type) else "", this) for a in args]
@@ -576,10 +597,6 @@ class Compiler:
                 self.declare(ref)
         self.store(ref, *self.expr(value, this))
 
-    def may_be_empty(self, node: Node, kind: str) -> bool:
-        """Whether this is an unchecked value of the type, which can go on into another place that may be empty."""
-        return is_empty_name(node) and node[1].type == kind and node[1].path not in self.checked_keys and self.place(node[1]) is not None
-
     def initialize(self, ref: Ref) -> None:
         name = self.place(ref)
         self.emit(self.to.initialize(name, ref.type))
@@ -617,6 +634,8 @@ class Compiler:
         if isinstance(ref, Calculation):
             if ref.action == "True":
                 return self.expr(args[0], this)[0], []
+            if ref.action == "HasValue":
+                return self.to.has_value(self.answered(args[0], this)[0]), []
             if ref.action in ("Near", "Within"):
                 return getattr(self.to, ref.action.lower())(*(self.typed(a, "double", this) for a in args)), []
             (left, kind), (right, other) = (self.expr(a, this) for a in args)
@@ -681,11 +700,12 @@ class Compiler:
                 if isinstance(ref.fields, Fields) and not ref.action:
                     found.add(ref.path)
                 value = node[3] if node[0] == "stmt" else None
-                if value and ref.nullable and (is_empty_name(value) or value[0] == "net" and value[3]):
+                if value and ref.nullable and may_be_null(value, self.functions):
                     found.add(ref.path)
                 if ref.action and args and args[-1][0] == "ref":
                     out = args[-1][1]
-                    if ref.action in ("Int", "ToDouble", "FromJson") or isinstance(out.fields, Fields):
+                    if ref.action in ("Int", "ToDouble", "FromJson") or isinstance(out.fields, Fields) \
+                            or ref.action in self.functions and self.functions[ref.action][0][-1].nullable:
                         found.add(out.path)
             for item in node[1:]:
                 if isinstance(item, (list, tuple)):
@@ -778,7 +798,7 @@ class Compiler:
         if destination == ("nothing",):
             self.emit(self.to.run(code))
         else:
-            self.store(self.target(destination, ref.line), code, kind)
+            self.store(self.target(destination, ref.line), code, kind, self.functions[ref.action][0][-1].nullable)
 
     def user_answer(self, ref: Ref, args: list[Node], this: Any) -> tuple[str, str]:
         params, body = self.functions[ref.action]
@@ -793,22 +813,15 @@ class Compiler:
             if node is None:
                 codes.append(self.to.null)
                 continue
-            if p.argument_default is not None and node[0] == "ref" and node[1].nullable:
-                arg = node[1]
-                name = self.place(arg)
-                if name is None or arg.action:
-                    self.fail(arg, f"expected an existing nullable value for {p.key}")
-                code, kind = name, arg.type
-            else:
-                code, kind = self.expr(node, this)
-            if kind == "int" and p.type == "double":
+            code, kind, maybe_null = self.loose(node, p.type if node[0] == "null" else "", p.optional, this)
+            if kind == "int" and p.type == "double" and not maybe_null:
                 code, kind = self.widen(node, code, kind, "double")
             if isinstance(p.fields, Interface) and kind in p.fields.implementations:
                 codes.append(code if is_new(code) else self.to.copy(code, kind))
                 continue
             if kind != p.type:
                 self.fail(ref, f"{p.key} needs a {p.type}, got a {kind}")
-            codes.append(self.copied(code, kind))
+            codes.append(self.copied(code, kind, maybe_null))
         if body is None or method:
             callee = f"{codes.pop(0)}.{ref.action.split('.')[1]}"
         else:
@@ -864,7 +877,15 @@ class Compiler:
         return self.to.total(a, self.read(ref), element(ref.type)), element(ref.type)
 
     def validate(self, param: Ref, bounds: dict[str, Any]) -> None:
-        name = self.find(param.key)
+        name = str(self.find(param.key))
+        if param.checks and param.nullable:
+            self.open(self.to.if_(self.to.has_value(name)))
+            self.compare(param, name, bounds)
+            self.close()
+        else:
+            self.compare(param, name, bounds)
+
+    def compare(self, param: Ref, name: str, bounds: dict[str, Any]) -> None:
         failures = []
         for check in param.checks:
             bound = bounds.get(check.bound, check.bound)
@@ -886,13 +907,12 @@ class Compiler:
         self.self_type = word.split(".")[0]
         signature = []
         for p in inputs:
-            self.scopes[0][p.key] = self.fresh(p.key)
+            self.scopes[0][p.key] = self.fresh(p.code)
             if isinstance(p.fields, EnumDef) and self.to is csharp:
-                self.emit(csharp.check_enum(p.key, p.type))
-            optional = p.argument_default is not None
-            raw = f"_given_{p.key}" if optional else p.key
-            signature.append((raw, p.type, optional))
-            if optional:
+                self.emit(csharp.check_enum(p.code, p.type, p.nullable))
+            raw = p.code if p.argument_default is None else f"_given_{p.key}"
+            signature.append((raw, p.type, p.optional))
+            if p.argument_default is not None:
                 fallback, _ = self.wanted(("lit", p.argument_default), p.type)
                 self.emit(self.to.local(p.key, self.to.or_(raw, fallback)))
         if self.library and self.to is python_target:      # the caller keeps its own lists and models
@@ -901,13 +921,13 @@ class Compiler:
             for key in {ref.key for ref in changed}:
                 for p in inputs:
                     if p.key == key and (is_group(p.type) or isinstance(p.fields, Fields)):
-                        self.emit(self.to.assign(p.key, self.to.copy(p.key, p.type)))
+                        self.emit(self.to.assign(p.code, self.copied(p.code, p.type, p.nullable)))
         bounds = {p.key: self.find(p.key) for p in inputs}
         for p, (raw, _, optional) in zip(inputs, signature):
-            if optional and p.checks:
+            if optional and p.checks and not p.nullable:
                 self.open(self.to.if_(self.to.has_value(raw)))
             self.validate(p, bounds)
-            if optional and p.checks:
+            if optional and p.checks and not p.nullable:
                 self.close()
         # Result requirements refer to the accepted inputs, even if the body reassigns them.
         for key in dict.fromkeys(c.bound for c in result.checks if isinstance(c.bound, str)):
@@ -916,12 +936,12 @@ class Compiler:
         silent = result.type == NOTHING
         out = "" if silent else self.declare(result)
         self.return_context = result, bounds
-        self.block(body, Item.of(inputs[0].key, inputs[0].type) if inputs[0].type in NUMBERS else None)
+        self.block(body, Item.of(inputs[0].key, inputs[0].type) if inputs[0].type in NUMBERS and not inputs[0].nullable else None)
         if not silent and (not body or body[-1][0] not in ("return", "fail")):
             self.validate(result, bounds)
             self.emit(self.to.give_back(out))
         name = word.split(".")[1] if "." in word and self.library and self.to is python_target else f"fn_{word.replace('.', '_')}"
-        return self.to.function(name, signature, result.type, self.lines, self.library and (self.to is python_target or word not in self.private))
+        return self.to.function(name, signature, result, self.lines, self.library and (self.to is python_target or word not in self.private))
 
     def call(self, ref: Ref, args: list[Node], this: Any) -> None:
         a = ref.action
@@ -1125,7 +1145,7 @@ def report_examples(path: pathlib.Path) -> int:
     for example in parser.examples:
         problem = run_example(parser.functions, example)
         failed += problem is not None
-        wanted = "fails" if example.expected is None else f"= {shown(example.expected)}"
+        wanted = "fails" if example.fails else f"= {shown(example.expected)}"
         print(f"FAIL line {example.line}: {example} {problem}" if problem else f"ok   {example} {wanted}")
     print(f"{len(parser.examples)} examples, {failed} failed")
     return failed

@@ -195,12 +195,14 @@ There are no dates yet.
 1. Resolve the signature and destination. The receiver supplies the first
    parameter. On a line of its own, the last argument is the destination. Used as a
    value, a call has no destination. Bind intervening
-   arguments positionally. Only trailing optional inputs may be omitted.
+   arguments positionally. Only trailing optional inputs may be omitted: those with `?` in the name, `??` or `???`.
+   `null` can stand for any optional input.
 2. Read the receiver then supplied inputs left to right before writing the
    destination. Lists and records cross the function boundary as copies.
    Evaluate arithmetic operands left to right. No caller-visible changes occur
    during a portable function body.
-3. For each input in declaration order, missing or null selects `??` or `???`.
+3. For each input in declaration order, missing or null selects `??` or `???`. An input with `?` in its name
+   stays null and its requirements are skipped. It cannot also have a `??` or `???` default.
    Otherwise test requirements in written order against literals or already
    resolved earlier number inputs. A failure selects `?` or `???`.
    Absent a matching default, fail. Defaults must have the declared type and
@@ -227,6 +229,13 @@ chain, in `Each` or after `=>`, and all its arguments are inputs. It is not a va
 The function must run SQL, have a requirement that can fail, contain `fail`, or call another function without a result.
 Setting `self` in it is rejected, because the change would be lost. `return` is rejected. An `example` of it can only say
 `fails`. C# writes `void` and Python `None`. SQL that gives rows cannot be the whole of it.
+
+### Answers that may be null
+
+A result with `?` in its name starts null. It must be set somewhere in the function, not on every path. `return null;` gives nothing.
+Its requirements only apply to a value. The destination must be nullable. As a value the call must be followed by `Or(value)`, which is
+used when the answer is null or the call fails, or by `HasValue()` in a test. `Or` is worked out only then. No other call or test may follow
+directly. In an example, `null` can be an input and the expected answer. C# writes `int?` and Python `int | None`.
 
 ### Failures
 
@@ -293,7 +302,7 @@ lambda's name exists only inside the lambda, and hides an outer one with that na
 These actions give one answer: `Length At Has Keys Values ToJson Trim Upper Lower
 Before After RemoveStart RemoveEnd StartsWith EndsWith Split Sum Max Or AtLeast AtMost Abs Sqrt Sin Cos Tan
 Atan2 Floor Ceiling Round Where Every Any`. After a call, `Or` gives the value to use when it
-[fails](#failures), because an answer is never null. `DivMod` gives two answers, `Int` and `ToDouble` may give null, and `FromJson` needs to know what to fill, so they need
+[fails](#failures) or gives [nothing](#answers-that-may-be-null). `DivMod` gives two answers, `Int` and `ToDouble` may give null, and `FromJson` needs to know what to fill, so they need
 named destinations. They may end a chain, and so may `Each`:
 `listIntAWhere(Over(1))Each(Twice, listIntB);`. There, `this` as the destination is the list the line starts with.
 
@@ -331,7 +340,7 @@ through the generated C# record. The C# boundary rejects undefined enum values.
 `example pay(100, 500) fails;` states that the call must fail, by a requirement or `fail`.
 Write them at the top level, usually below the function. The values are the
 inputs in order, starting with the receiver, and trailing optional inputs may be
-omitted. Values are number, string, bool or enum literals. A double
+omitted. Values are number, string, bool or enum literals, or `null` for what may be missing. A double
 matches when it is within one part in a billion of the expected value. Lists, models and methods
 are not supported in examples.
 
@@ -418,8 +427,12 @@ A variable that is set with `=`, steps, list contents or `Add` must also be used
 somewhere in the same program or function. This catches misspelled names. The
 answer of a call may be ignored, and so may text from `Read`.
 
-A plain nullable name may be used unproven in one place: as the whole value of `=` or of a model's field,
-when that target is nullable and has exactly the same type. The target is then possibly null.
+Three things may be null: `null` itself, a plain nullable name that is unproven, and a call whose answer has a `?`. Each may only
+be the whole value of `=` (not a call), a model's field, an optional input or `return`, when that place is nullable or optional and has
+exactly the same type. The target is then possibly null.
+
+A type before `?` is a plain type, an enum or a model. Lists, maps, interfaces and databases cannot be nullable, and neither can a
+field that holds a model. `null` cannot be compared; `HasValue` asks.
 
 `HasValue` proves a path usable in the true branch. A possible
 null write, including replacement of a containing record, invalidates that proof.
@@ -525,8 +538,7 @@ tables, and runs each time the file is opened. A function holds one piece of SQL
 - `row` is a type for what one `SELECT` gives: `rowLast`, `row?Last` or `listRowTools`, in `self.sql(...)`. Names for its items take the same type from
   the line they are in. It cannot be an input, an answer or a field, and no type can be called `row` in a file with a database.
 - `self.sql(tool?Found)`, `self.sql(row?Last)` and `self.sql(int?Count)` take one row or none. More than one fails. A field of such a
-  name can only be read after `HasValue`. Nullable models exist only here.
-- Rows fill the last name: a model by the [JSON](#json) rules, one plain value, or a list of either. Not a list
+  name can only be read after `HasValue`. - Rows fill the last name: a model by the [JSON](#json) rules, one plain value, or a list of either. Not a list
   needs exactly one row. A statement without rows answers with how many rows it changed, as an int, or with nothing for `null`.
 - The checker makes the tables twice in an empty database and tries every statement on them. Column types are
   only checked when a row is read.

@@ -37,8 +37,9 @@ class Example:
     """example price(200, 3) = 600;   or   example pay(100, 500) fails;"""
     name: str
     values: tuple
-    expected: object    # None means the contract must reject the call
+    expected: object
     line: int
+    fails: bool = False     # the contract must reject the call
 
     def __str__(self) -> str:
         return f"{self.name}({', '.join(map(shown, self.values))})"

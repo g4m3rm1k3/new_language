@@ -285,7 +285,7 @@ function definitions(source, read, loading = []) {
     for (const f of body.matchAll(/\bfunction\s+(\w+)\s*\(/g)) {
       const { params } = readFunction(f, open + 1);
       const result = params.at(-1)?.type ?? "int";
-      model.methods[f[1]] = { inputs: params.slice(0, -1), type: result, out: params.at(-1)?.name, private: /\bprivate\s+$/.test(body.slice(0, f.index)),
+      model.methods[f[1]] = { inputs: params.slice(0, -1), type: result, maybe: !!params.at(-1)?.empty, out: params.at(-1)?.name, private: /\bprivate\s+$/.test(body.slice(0, f.index)),
         fails: model.sql || canFail(body, f.index + f[0].length - 1, model.methods) };
       const block = body.indexOf("{", f.index), stop = body.indexOf(";", f.index);
       const last = block >= 0 && (stop < 0 || block < stop) ? closing(body, block) : stop < 0 ? body.length : stop;
@@ -302,7 +302,7 @@ function definitions(source, read, loading = []) {
     if (!params.length) continue;
     const result = params.length > 1 ? params.at(-1) : null; // one place: the answer is an int
     found.functions[capital(m[1])] = { on: params[0].type, empty: params[0].empty,
-      inputs: params.slice(1, -1), type: result?.type ?? "int", out: result?.name, at: m.index, private: /\bprivate\s+$/.test(code.slice(0, m.index)),
+      inputs: params.slice(1, -1), type: result?.type ?? "int", maybe: !!result?.empty, out: result?.name, at: m.index, private: /\bprivate\s+$/.test(code.slice(0, m.index)),
       fails: canFail(code, m.index + m[0].length - 1) };
   }
   return found;
@@ -503,7 +503,7 @@ function suggest(source, offset, read = () => "", auto = "") {
       if (how.use === "answer" && how.on(type, false)) add(name, how.in ?? [], how.type(type), { doc: how.doc, example: `printLine intPrice / 2 | ${name}${how.in ? "(1)" : ""};` });
     }
     for (const [name, f] of Object.entries(defs.functions))
-      if (f.on === type && f.type !== "null") add(name, f.inputs.map(p => p.name), f.type, { doc: `Your function ${small(name)}.` });
+      if (f.on === type && f.type !== "null" && !f.maybe) add(name, f.inputs.map(p => p.name), f.type, { doc: `Your function ${small(name)}.` });
     return { start: at.start, items };
   }
 
@@ -576,7 +576,7 @@ function suggest(source, offset, read = () => "", auto = "") {
       if (at.statement && how.use === "answer" && how.out !== "")
         inputs.push(/^[a-z]/.test(how.out) ? how.out : how.type(on.type) + how.out);
       const filled = inputs.map((p, i) => `\${${i + 1}:${p.replace(/[$}\\]/g, "\\$&")}}`).join(", ");
-      offer(label, `${lead}${name}(${filled})${at.statement ? stop : ""}`, how.use === "test" ? "test" : how.type?.(on.type) ?? "", rank + order,
+      offer(label, `${lead}${name}(${filled})${how.after ?? ""}${at.statement ? stop : ""}`, how.use === "test" ? "test" : how.type?.(on.type) ?? "", rank + order,
         { ...more, again: defs.enums[on.type] && how.in?.includes("value") });
     };
     // An enum can only be compared, so show its choices at once.
@@ -592,12 +592,14 @@ function suggest(source, offset, read = () => "", auto = "") {
     const checked = !on.empty || code.slice(0, offset).includes(`${on.name}HasValue`);
     const yours = Object.entries(defs.functions).filter(([, f]) => f.on === on.type && (f.empty || checked) && (at.statement || f.type !== "null"));
     for (const [name, f] of yours)
-      add(name, { use: "answer", type: () => f.type, in: f.inputs.map(p => p.name), out: f.out ?? "intResult",
+      add(name, { use: "answer", after: afterMaybe(f), type: () => f.type, in: f.inputs.map(p => p.name), out: f.out ?? "intResult",
         doc: `Your function ${small(name)}.` }, 1);
     let order = 2;
     for (const [name, how] of Object.entries(ACTIONS))
       if ((how.on(on.type, on.empty) || how.models && isModel(defs, on.type)) && (checked || !how.on(on.type, false)) && (!/^(Equals|Not)$/.test(name) || exact(on.type))) add(name, how, order++);
   };
+  /** What must follow an answer that may be missing, when it is used as a value. */
+  const afterMaybe = f => !f.maybe || at.statement ? "" : isTest ? "HasValue()" : `Or(${sample(f.type)})`;
   const sample = type => defs.enums[type] ? `${type}.${defs.enums[type][0]}`
     : { int: "0", double: "0.0", string: '"text"', bool: "true" }[type] ?? known.find(v => v.type === type)?.name ?? `${type}Name`;
 
@@ -686,12 +688,12 @@ function suggest(source, offset, read = () => "", auto = "") {
       const yours = defs.functions[from.action] ?? defs.models[from.type]?.methods[from.action];
       fails ||= !!yours?.fails || from.action === "At" && isMap(from.type) || /^(Before|After)$/.test(from.action);
       placed = type === "null" || parts(args).length > (yours?.inputs ?? (from.action === "Round" && type === "double" ? ["2"] : ACTIONS[from.action].in) ?? []).length;
-      on = { type, empty: false, rest: "Result" };
+      on = { type, empty: false, maybe: !!yours?.maybe, rest: "Result" };
     }
     const last = parts(calls.at(-1).args).at(-1);
     fails ||= !!last && /\./.test(last) && hasRule(last);
     if (placed) {
-      if (at.statement && !at.own && last !== "this" && !/=>/.test(last ?? "") && calls.at(-1).head !== "Or" && on.type) { // it named its answer, and the line may go on
+      if (at.statement && !at.own && last !== "this" && !/=>/.test(last ?? "") && calls.at(-1).head !== "Or" && on.type && !on.maybe) { // it named its answer, and the line may go on
         const methods = methodsOf(on.type).filter(([name]) => fits(name));
         if (!typed) offerOwn(methods, ".", on.type, 1);
         if (!defs.models[on.type]) act("", on, at.word, 1);
@@ -702,6 +704,11 @@ function suggest(source, offset, read = () => "", auto = "") {
     } else if (on.steps) { // steps can only be followed by a test
       for (const test of isTest ? ["Equals", "Not", "Over", "Under", "Within", "Near"] : [])
         if (fits(test) && ACTIONS[test].on(on.type)) offer(test, `${test}(${ACTIONS[test].in.map((p, i) => `\${${i + 1}:${/^\d/.test(p) ? p : "0"}}`).join(", ")})`, "test", 0, { kind: "action", ...ACTIONS[test], in: undefined });
+    } else if (on.maybe) { // there may be no answer, so say what then
+      if (isTest && fits("HasValue")) offer("HasValue", "HasValue()", "test", 0, { kind: "action", doc: "Whether there is an answer." });
+      if (!at.own && !at.statement && !isSet && !isTest && fits("Or"))
+        offer("Or", `Or(\${1:${sample(on.type)}})`, on.type, 1, { kind: "action", doc: "The value to use when there is no answer, or when the call fails.",
+          example: "printLine intNineHalf()Or(0);" });
     } else {
       const methods = methodsOf(on.type).filter(([name]) => fits(name));
       if (at.own || !typed) offerOwn(methods, at.own ? "" : ".", on.type, 0);
@@ -742,6 +749,10 @@ function suggest(source, offset, read = () => "", auto = "") {
         if (type === compared ? fits(c) || fits(`${type}.${c}`) : typed && fits(c) || typed && fits(type))
           offer(`${type}.${c}`, `${type}.${c}`, type, (type === compared ? -50 : 60) + i / 100, { kind: "choice" });
       });
+  // null, where a value may be missing: after =, or as an input with a ? in its name.
+  const goesTo = at.bracket && base(at.head);
+  const input = goesTo?.action && (defs.functions[goesTo.action] ?? defs.models[goesTo.type]?.methods[goesTo.action])?.inputs[parts(at.args + "x").length - 1];
+  if (typed && fits("null") && (target?.empty || input?.empty)) offer("null", "null", "nothing", 70, { kind: "word" });
   if (auto === "(" && !eachWhat && !itemTest && !defs.enums[compared]) return none; // no list on every bracket
 
   if (eachWhat) {
@@ -755,8 +766,8 @@ function suggest(source, offset, read = () => "", auto = "") {
         offer(`${one} => ...`, `${one} => \${1:printLine} ${one}`, "name the item and use it", 2, { kind: "word" });
       const add = (name, f) => fits(name) && offer(name, `${name}${f.inputs.length ? `(${f.inputs.map((p, i) => `\${${i + 1}:${p.name}}`).join(", ")})` : ""}${f.type === "null" ? "" : `, \${${f.inputs.length + 1}:printLine}`}`,
         f.type === "null" ? "for every item" : `${f.type} from every item`, 3, { kind: "action" });
-      for (const [name, f] of methodsOf(item)) add(name, f);
-      for (const [name, f] of Object.entries(defs.functions)) if (f.on === item) add(name, f);
+      for (const [name, f] of methodsOf(item)) if (!f.maybe) add(name, f);
+      for (const [name, f] of Object.entries(defs.functions)) if (f.on === item && !f.maybe) add(name, f);
       for (const [name, a] of Object.entries(ACTIONS)) if (a.use === "answer" && !a.in && a.on(item, false)) add(name, { inputs: [], type: a.type(item) });
     }
     return { start: at.start, items };
@@ -822,7 +833,7 @@ function suggest(source, offset, read = () => "", auto = "") {
     for (const [name, f] of methods) {
       if (isSet || f.type === "null" && !at.statement) continue;
       const inputs = f.inputs.map(p => p.name).concat(at.statement && f.type !== "null" ? [f.out ?? "intResult"] : []);
-      offer(dot + name, `${dot}${name}(${inputs.map((p, i) => `\${${i + 1}:${p}}`).join(", ")})${at.statement ? stop : ""}`, f.type, rank,
+      offer(dot + name, `${dot}${name}(${inputs.map((p, i) => `\${${i + 1}:${p}}`).join(", ")})${afterMaybe(f)}${at.statement ? stop : ""}`, f.type, rank,
         { kind: "action", doc: `A function of ${type}.` });
     }
   }
@@ -837,7 +848,8 @@ function suggest(source, offset, read = () => "", auto = "") {
     const how = ACTIONS[on.action];
     if (on.action === "FromJson") return [...Object.keys(defs.models).filter(m => m !== "row"), ...[...PLAIN, ...types].flatMap(t => ["list" + capital(t), "map" + capital(t)])];
     if (how?.use === "line") return how.in.at(-1).startsWith("int") ? [on.action === "Int" ? "int?" : "int"] : ["double?"];
-    return [defs.functions[on.action]?.type ?? how?.type?.(on.type)].filter(Boolean);
+    const yours = defs.functions[on.action];
+    return [yours ? yours.type + (yours.maybe ? "?" : "") : how?.type?.(on.type)].filter(Boolean);
   }
 
   /** Offer a name that does not exist yet, once for each type it could have. */
@@ -848,7 +860,7 @@ function suggest(source, offset, read = () => "", auto = "") {
     const plain = [...PLAIN, ...types], lists = plain.map(t => "list" + capital(t));
     const many = /[^s]s$/.test(at.word);
     const elsewhere = new Set(seen.map(v => v.name)); // a name from another function would look as if it exists here
-    const order = [...(all ? seen : []).map(v => v.type + (v.empty ? "?" : "")), ...(many ? [...lists, ...plain] : [...plain, ...lists]), ...PLAIN.map(t => t + "?"), ...plain.map(t => "map" + capital(t))];
+    const order = [...(all ? seen : []).map(v => v.type + (v.empty ? "?" : "")), ...(many ? [...lists, ...plain] : [...plain, ...lists]), ...plain.map(t => t + "?"), ...plain.map(t => "map" + capital(t))];
     [...new Set(order)].forEach((type, i) => {
       const name = type + at.word;
       if (allowed && !allowed.includes(type)) return;

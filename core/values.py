@@ -150,7 +150,6 @@ class Fields(dict):
         self.sql: Any = None                # for a database, its SqlFile
         self.models: dict[str, Any] = {}    # for a database, the types its rows may fill
         self.whole = False                  # whether Python reads and writes its JSON with the shared helpers
-        self.optional = False               # whether a name with ? may hold one, which SQL can leave empty
         self.title = ""                     # what Python calls a type that has no name here
         self.needs = ""                     # the rule that an empty one would break, as in intFlutes > 0
 

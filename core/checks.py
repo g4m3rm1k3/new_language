@@ -3,7 +3,7 @@ import copy
 import difflib
 import re
 from dataclasses import dataclass
-from collections.abc import Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from typing import Any, NoReturn
 
 from core.names import ACTIONS, ANSWERS, BLOCK_ACTIONS, Ref, TEXT_ACTIONS
@@ -116,6 +116,34 @@ def destinations(ref: Ref, args: list[Node]) -> list[Ref]:
         return []
     last = args[-2:] if ref.action == "DivMod" else args[-1:]
     return [node[1] for node in last] if all(node[0] == "ref" for node in last) else []
+
+
+def may_give_nothing(node: Node, functions: Functions) -> bool:
+    """Whether this calls a function whose answer has a ?, so there may be none."""
+    return bool(node[0] == "answer" and node[1].action in functions and functions[node[1].action][0][-1].nullable)
+
+
+def may_be_null(node: Node, functions: Functions) -> bool:
+    """Whether only a place with a ? can take this value as it is."""
+    return node[0] == "null" or is_empty_name(node) or may_give_nothing(node, functions) \
+        or node[0] == "rows" and node[8] or node[0] == "net" and node[3]
+
+
+def nothing_here(node: Node, functions: Functions) -> LangError:
+    """A value is needed, and this is null or may be."""
+    if node[0] == "null":
+        return LangError(f"line {node[1]}: null only goes where a value may be missing, as in int?Age = null; "
+                         "to ask whether there is one, use HasValue", token=node[1])
+    ref = node[1]
+    kind = answer_type(ref, functions)
+    return LangError(f"line {ref.line}: {ref.action.split('.')[-1]} may give nothing; put the answer in a name with ?, such as {kind}?Found, "
+                     "or say what to use instead with Or(...)", token=ref.line)
+
+
+def no_room(ref: Ref) -> LangError:
+    """What may be null goes into a name that always has a value."""
+    return LangError(f"line {ref.line}: this may give nothing, so name it {ref.type}?{ref.key[len(ref.type):]}, "
+                     "or say what to use instead with Or(...)", token=ref.line)
 
 
 def is_empty_name(node: Node) -> bool:
@@ -422,8 +450,8 @@ def breaks_rule(node: Any) -> bool:
     return bool(ref.rules) or args is not None and isinstance(ref.fields, Fields) and bool(ref.fields.rules)
 
 
-def check_failures(functions: Functions, code: object) -> None:
-    """Reject Failed and Or after something that never fails."""
+def failing(functions: Functions) -> Callable[[object], bool]:
+    """Gives a test: whether a failure can leave this piece of the program."""
     known: dict[str, bool] = {}
 
     def function_fails(word: str) -> bool:
@@ -434,7 +462,6 @@ def check_failures(functions: Functions, code: object) -> None:
         return known[word]
 
     def fails(node: object) -> bool:
-        """Whether a failure can leave this code."""
         if isinstance(node, Ref):
             return node.action in ("FromJson", "Before", "After") or node.action == "At" and is_map(node.type) or node.action in functions and function_fails(node.action)
         if not isinstance(node, (list, tuple)):
@@ -449,13 +476,20 @@ def check_failures(functions: Functions, code: object) -> None:
             return fails(node[2])
         return any(map(fails, node))
 
+    return fails
+
+
+def check_failures(functions: Functions, code: object) -> None:
+    """Reject Failed and Or after something that never fails."""
+    fails = failing(functions)
+
     def check(node: object) -> None:
         if not isinstance(node, (list, tuple)):
             return
         if node[:1] == ("failed",) and not fails(node[1]):
             raise LangError(f"line {node[4]}: nothing on this line can fail, so leave out Failed", token=node[4])
-        if node[:1] == ("answer",) and node[1].action == "Or" and node[3] is not None and not fails(node[3]):
-            raise LangError(f"line {node[1].line}: the call before Or never fails, so leave out Or", token=node[1].line)
+        if node[:1] == ("answer",) and node[1].action == "Or" and node[3] is not None and not fails(node[3]) and not may_give_nothing(node[3], functions):
+            raise LangError(f"line {node[1].line}: the call before Or always gives a value, so leave out Or", token=node[1].line)
         for item in node:
             check(item)
 
@@ -487,7 +521,7 @@ def audit(functions: Functions, program: Block, published: Iterable[str] = ()) -
         check_failures(functions, body)
         unused(body, [p.key for p in params])
         result = params[-1]
-        pieces = is_group(result.type) or isinstance(result.fields, Fields)
+        pieces = result.nullable or is_group(result.type) or isinstance(result.fields, Fields)
         # A list or model may be built up piece by piece, and an empty list is a real answer.
         if body and body[0][0] == "sql":
             continue
@@ -529,18 +563,26 @@ def check_effect(params: list[Ref], body: Block) -> None:
 
 def matching_signature(required: list[Ref], actual: list[Ref]) -> bool:
     def shape(p: Ref) -> tuple[Any, ...]:
-        return p.type, p.checks, p.invalid_default, p.argument_default
+        return p.type, p.nullable, p.checks, p.invalid_default, p.argument_default
     return list(map(shape, required)) == list(map(shape, actual))
+
+
+def needed(inputs: list[Ref]) -> int:
+    """How many inputs a call must give. Only the last ones may be left out."""
+    return max((i for i, p in enumerate(inputs, 1) if not p.optional), default=0)
 
 
 def bind_inputs(ref: Ref, params: list[Ref], args: list[Node]) -> list[Any]:
     """One expression per input, for a call whose answer is used directly."""
     receiver, *inputs, _ = params
-    minimum, maximum = sum(p.argument_default is None for p in inputs), len(inputs)
+    minimum, maximum = needed(inputs), len(inputs)
     if ref.type != receiver.type or not minimum <= len(args) <= maximum:
         count = str(maximum) if minimum == maximum else f"{minimum} to {maximum}"
         raise LangError(f"line {ref.line}: {ref.action} works on {receiver.type} and takes {count} "
                         f"value{'s' * (count != '1')} here, because its answer is used directly", token=ref.line)
+    for p, node in zip(inputs, args):
+        if node[0] == "null" and not p.optional:
+            raise LangError(f"line {node[1]}: {ref.action.split('.')[-1]} always needs {p.key}, so it cannot be null", token=node[1])
     subject = copy.copy(ref)
     subject.action = None
     return [("ref", subject), *args, *[None] * (maximum - len(args))]
@@ -551,7 +593,7 @@ def bind_arguments(ref: Ref, params: list[Ref], args: list[Node]) -> tuple[list[
     receiver, *inputs, result = params
     if result.type == NOTHING and args[-1:] != [("nothing",)]:
         raise LangError(f"line {ref.line}: {ref.action} gives nothing back", token=ref.line)
-    minimum = 1 + sum(p.argument_default is None for p in inputs)
+    minimum = 1 + needed(inputs)
     maximum = len(inputs) + 1
     if ref.type != receiver.type or not minimum <= len(args) <= maximum:
         if result.type == NOTHING:

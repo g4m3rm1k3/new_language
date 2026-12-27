@@ -9,13 +9,13 @@ import re
 from typing import Any, NoReturn
 
 from core import dotnet
-from core.checks import ACTION_RULES, answer_type, decimals_wanted, check_answer, check_reachable, constant, has_library, type_of, uses
+from core.checks import ACTION_RULES, answer_type, decimals_wanted, check_answer, check_reachable, constant, has_library, may_give_nothing, needed, nothing_here, type_of, uses
 from core.names import ACTIONS, AFTER_CALL, ANSWERS, BLOCK_ACTIONS, CONDITIONS, ITEM_TESTS, misplaced, Ref, works_on
 from core.nodes import BY_ZERO, Calculation, Example, Joined, LOW_FIRST, refs_in, STEPS
 from core.reading import json_models
 from core.source import LangError
 from core.sql import inline_query
-from core.values import checked, display, element, EnumDef, EnumValue, Fields, Interface, is_list, is_map, NOTHING, shown
+from core.values import checked, display, element, EnumDef, EnumValue, Fields, Interface, is_group, is_list, is_map, NOTHING, shown
 from core.types import Block, Functions, Models, Node, Token
 
 
@@ -484,6 +484,9 @@ class StatementParser:
                 inputs = "..., " if alone[2] else ""
                 raise LangError(f"line {line}: put the name last instead of using =, as in "
                                 f"{used}({inputs}{word});", token=line)
+        if value is not None and value[0] == "null" and not ref.nullable:
+            raise LangError(f"line {line}: {ref.path} always has a value; write " +
+                            (f"{word}() to make it empty" if is_group(ref.type) else f"{ref.type}?{(ref.field or ref.key).split('.')[-1][len(ref.type):]} if it may be missing"), token=line)
         if is_map(ref.type) and not ref.action and args is not None and len(args) % 2:
             raise LangError(f"line {line}: a map takes a text and its value, as in {word}(\"Ann\", ...)", token=line)
         if ref.type == "bool" and not ref.action and args is not None:
@@ -726,11 +729,11 @@ class StatementParser:
         if ref.action in self.functions and plain and len(args) <= takes:       # with an input left out it may be either
             *inputs, answer = self.functions[ref.action][0][1:]
             word, name = ref.action.split(".")[-1], args[-1][1]
-            if name.type != answer.type or sum(p.argument_default is None for p in inputs) >= len(args):
+            if name.type != answer.type or needed(inputs) >= len(args):
                 return None
             if name.type == inputs[len(args) - 1].type:
                 raise LangError(f"line {ref.line}: {name.path} could be {inputs[len(args) - 1].key} or the answer; "
-                                f"give {word} all its values here", token=ref.line)
+                                f"give {word} all its values here{', with null for one that is missing' if inputs[len(args) - 1].nullable else ''}", token=ref.line)
             return name
         if len(args) != takes + 1:
             return None
@@ -1170,6 +1173,9 @@ class StatementParser:
             raise LangError(f"line {line}: '{word}' needs to end in "
                             "Over, Under, Equals, Not or HasValue")
         args = self.args()
+        for arg in args:
+            if arg[0] == "null":
+                raise nothing_here(arg, self.functions)
         if ref.type == "bool" and ref.action == "Not" and args and args[0][0] == "lit":
             name = word[:-3].rstrip(".")
             raise LangError(f"line {line}: a bool is already a test, so write {name + 'Equals(false)' if args[0][1] else name}", token=line)
@@ -1203,6 +1209,10 @@ class StatementParser:
         if action in AFTER_CALL:
             raise LangError(f"line {at}: {FAILED_PLACE}", token=at)
         args = self.args()
+        if action == "HasValue" and may_give_nothing(node, self.functions):
+            if args:
+                raise LangError(f"line {at}: HasValue takes nothing", token=at)
+            return Calculation(action, line), [node]
         if action not in ("Equals", "Not", "Over", "Under", "Near", "Within"):
             raise LangError(f"line {at}: an answer always has a value, so test it with Equals, Over or Under", token=at)
         if len(args) != CONDITIONS[action]:
@@ -1315,6 +1325,8 @@ class StatementParser:
 
     def picked(self, line: int) -> Node:
         value = self.expr()
+        if value[0] == "null":
+            raise LangError(f"line {line}: an if with a comma always gives a value; to leave a name empty, use a {{ }} block", token=line)
         if value[0] in ("setthis", "lambda", "change", "end"):
             raise LangError(f"line {line}: an if with a comma picks a value; to do something, use a {{ }} block", token=line)
 
@@ -1517,6 +1529,8 @@ class StatementParser:
                                 "intPrice / 2 | Round", token=line)
             return inner
         if text == "this":
+            if self.receiver and self.receiver.nullable and not self.each_items:
+                raise LangError(f"line {line}: {self.receiver.key} may be missing, so write its name instead of this, and check it first", token=line)
             if self.peek() != "(":
                 return ("this",)
             if self.peek(1) not in STEPS:
@@ -1535,6 +1549,8 @@ class StatementParser:
             self.old_if()
         if text in WORDS:
             return ("lit", WORDS[text])
+        if text == NOTHING:
+            return ("null", line)
         if text in (*PRINTS, "fail"):
             raise LangError(f"line {line}: {text} is a statement of its own, not a value", token=line)
         if kind == "word":

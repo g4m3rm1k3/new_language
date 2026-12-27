@@ -1000,6 +1000,75 @@ printLine intOther;
 error: line 2: int?Age may be null; check HasValue or use Or
 ```
 
+To make it empty again, write `null`. Only a name with a `?` can be empty:
+
+```nl
+int?Age = 30;
+int?Age = null;
+printLine int?AgeOr(0);
+```
+
+```text
+0
+```
+
+```nl
+intAge = 30;
+intAge = null;
+printLine intAge;
+```
+
+```text
+error: line 2: intAge always has a value; write int?Age if it may be missing
+```
+
+`null` is only for that. To ask whether there is a value, use `HasValue`:
+
+```nl
+int?Age;
+if(int?AgeEquals(null)) { printLine "no age"; }
+```
+
+```text
+error: line 2: null only goes where a value may be missing, as in int?Age = null; to ask whether there is one, use HasValue
+```
+
+A model of your own can have the `?` too. Its fields can be used after the check:
+
+```nl
+model pet { stringName; }
+pet?Mine;
+if(pet?MineHasValue()) { printLine pet?Mine.stringName; } else { printLine "no pet"; }
+pet?Mine("Rex");
+if(pet?MineHasValue()) { printLine pet?Mine.stringName; }
+```
+
+```text
+no pet
+Rex
+```
+
+```nl
+model pet { stringName; }
+pet?Mine;
+printLine pet?Mine.stringName;
+```
+
+```text
+error: line 3: pet?Mine may hold nothing; check pet?MineHasValue() before using stringName
+```
+
+A field that holds a model can't have a `?` yet:
+
+```nl
+model pet { stringName; }
+model person { stringName; pet?Mine; }
+```
+
+```text
+error: line 2: a field cannot hold a model that may be missing
+```
+
 After `and`, a check with `HasValue` counts for the rest of the test.
 
 ```nl
@@ -2892,6 +2961,251 @@ function check(intHours, intMost) { if(intHoursOver(8)) { fail "that is too long
 error: line 1: not every path sets intMost; start the function with intMost = ...; or put null last if it gives nothing back
 ```
 
+### An input that may be missing
+
+A `?` means the same here as [everywhere else](#7-values-that-may-be-empty): there is a value, or there is nothing.
+The call can give it, leave it out, or say `null`:
+
+```nl
+function compare(intNew, int?Old, intChange) {
+    if(int?OldHasValue()) { intChange = intNew - int?Old; }
+    else { intChange = intNew; }
+}
+intPrice = 100;
+intPriceCompare(80, intChange);      // a value
+printLine intChange;
+intPriceCompare(intChange);          // left out: the last name is where the answer goes
+printLine intChange;
+printLine intPriceCompare(null);     // nothing, on purpose
+int?Last;
+printLine intPriceCompare(int?Last); // a name that is empty
+```
+
+```text
+20
+100
+100
+100
+```
+
+Nothing is not the same as 0. With 0 the function compares with 0:
+
+```nl
+function compare(intNew, int?Old, intChange) {
+    if(int?OldHasValue()) { intChange = intNew - int?Old; }
+    else { intChange = -1; }
+}
+intPrice = 100;
+printLine intPriceCompare(0);
+printLine intPriceCompare();
+```
+
+```text
+100
+-1
+```
+
+You can only leave out the last ones. To skip one before that, write `null`:
+
+```nl
+function describe(stringName, int?Age, string?Town, stringOut) {
+    stringOut(stringName, +", ", +int?AgeOr(0), +", ", +string?TownOr("no town"));
+}
+stringPerson = "Ann";
+printLine stringPersonDescribe();
+printLine stringPersonDescribe(30);
+printLine stringPersonDescribe(null, "Leeds");
+```
+
+```text
+Ann, 0, no town
+Ann, 30, no town
+Ann, 0, Leeds
+```
+
+So one before an input that is always needed can't be left out, but it can be `null`:
+
+```nl
+function label(stringName, string?Note, intCount, stringOut) {
+    stringOut(+stringName, +" x", +intCount, +string?NoteOr(""));
+}
+stringTool = "Drill";
+printLine stringToolLabel(null, 3);
+printLine stringToolLabel(" (worn)", 3);
+```
+
+```text
+Drill x3
+Drill x3 (worn)
+```
+
+An input without a `?` never takes `null`:
+
+```nl
+function plus(intA, intB, intOut) { intOut = intA + intB; }
+intPrice = 100;
+printLine intPricePlus(null);
+```
+
+```text
+error: line 3: Plus always needs intB, so it cannot be null
+```
+
+And inside, you must check it first:
+
+```nl
+function compare(intNew, int?Old, intChange) { intChange = intNew - int?Old; }
+intPrice = 100;
+printLine intPriceCompare(80);
+```
+
+```text
+error: line 1: int?Old may be null; check HasValue or use Or
+```
+
+The first input can have a `?` too. Then the call works on a name that may be empty:
+
+```nl
+function show(string?Name, stringOut) { return string?NameOr("nobody"); }
+string?Winner;
+printLine string?WinnerShow();
+string?Winner = "Ann";
+printLine string?WinnerShow();
+```
+
+```text
+nobody
+Ann
+```
+
+[Requirements](#16-requirements-and-defaults) work with it as well.
+
+### An answer that may be missing
+
+Put the `?` in the name of the answer. It starts empty, so only set it when there is one:
+
+```nl
+function half(intN, int?Out) { if(intN(%2)Equals(0)) { int?Out = intN / 2 | Floor; } }
+intEight = 8;
+intNine = 9;
+intEightHalf(int?Answer);
+if(int?AnswerHasValue()) { printLine int?Answer; }
+intNineHalf(int?Answer);
+if(int?AnswerHasValue()) { printLine int?Answer; } else { printLine "no half"; }
+```
+
+```text
+4
+no half
+```
+
+The one who calls can't forget it. The answer goes into a name with a `?`:
+
+```nl
+function half(intN, int?Out) { if(intN(%2)Equals(0)) { int?Out = intN / 2 | Floor; } }
+intEight = 8;
+intNine = 9;
+intEightHalf(intAnswer);
+printLine intAnswer;
+```
+
+```text
+error: line 4: this may give nothing, so name it int?Answer, or say what to use instead with Or(...)
+```
+
+Or say what to use instead:
+
+```nl
+function half(intN, int?Out) { if(intN(%2)Equals(0)) { int?Out = intN / 2 | Floor; } }
+intEight = 8;
+intNine = 9;
+printLine intEightHalf()Or(0);
+printLine intNineHalf()Or(0);
+if(intNineHalf()HasValue()) { printLine "even"; } else { printLine "odd"; }
+```
+
+```text
+4
+0
+odd
+```
+
+```nl
+function half(intN, int?Out) { if(intN(%2)Equals(0)) { int?Out = intN / 2 | Floor; } }
+intEight = 8;
+intNine = 9;
+printLine intNineHalf() + 1;
+```
+
+```text
+error: line 4: Half may give nothing; put the answer in a name with ?, such as int?Found, or say what to use instead with Or(...)
+```
+
+It works for a model of yours too, and `null` can be the answer:
+
+```nl
+model tool { intId; stringName; }
+function find(listToolAll, intId, tool?Found) {
+    listToolAllEach(toolOne) { if(toolOne.intIdEquals(intId)) { tool?Found = toolOne; } }
+}
+toolDrill(1, "Drill");
+toolMill(2, "End mill");
+listToolAll(toolDrill, toolMill);
+listToolAllFind(2, tool?Mine);
+if(tool?MineHasValue()) { printLine tool?Mine.stringName; }
+listToolAllFind(9, tool?Mine);
+if(tool?MineHasValue()) { printLine tool?Mine.stringName; } else { printLine "no such tool"; }
+```
+
+```text
+End mill
+no such tool
+```
+
+```nl
+function price(stringSize, int?Price) {
+    if(stringSizeEquals("small")) { return 5; }
+    if(stringSizeEquals("large")) { return 9; }
+    return null;
+}
+stringSize = "huge";
+printLine stringSizePrice()Or(-1);
+```
+
+```text
+-1
+```
+
+Nothing is not a failure. Use `fail` when something is wrong, and `?` when nothing is a normal answer. A function can have
+both. `Failed` is only for the failure, and `Or` gives its value in both cases:
+
+```nl
+function half(intN, int?Out) {
+    if(intNUnder(0)) { fail "below 0"; }
+    if(intN(%2)Equals(0)) { int?Out = intN / 2 | Floor; }
+}
+intBad = -4;
+intBadHalf(int?Out)Failed(stringWhy) { int?Out = null; printLine stringWhy; }
+printLine int?OutOr(0);
+printLine intBadHalf()Or(0);
+```
+
+```text
+below 0
+0
+0
+```
+
+A list has no `?`. Give an empty list:
+
+```nl
+function evens(intMost, listInt?Out) { listInt?Out(); }
+```
+
+```text
+error: line 1: lists cannot be nullable
+```
+
 ### What a function may not do
 
 ```nl
@@ -3214,6 +3528,78 @@ printLine string?NameGreet();
 ```text
 Hello Guest
 Hello Ann
+```
+
+### A requirement for what may be missing
+
+With a `?` in the name, missing is fine and stays missing. The requirement is only for a value:
+
+```nl
+function show(intAll, int?Most : > 0, stringOut) {
+    stringOut = "all";
+    if(int?MostHasValue()) { stringOut("at most ", +int?Most); }
+}
+intAll = 9;
+printLine intAllShow();
+printLine intAllShow(null);
+printLine intAllShow(3);
+printLine intAllShow(0);
+```
+
+```text
+all
+all
+at most 3
+stops: line 1: contract failed: int?Most > 0
+```
+
+| Write | Value 3 | Value 0 | Missing |
+| --- | --- | --- | --- |
+| `int?Most : > 0` | 3 | stops | nothing |
+| `int?Most : > 0 ? 1` | 3 | 1 | nothing |
+| `intMost : > 0 ?? 5` | 3 | stops | 5 |
+
+```nl
+function show(intAll, int?Most : > 0 ? 1, stringOut) {
+    stringOut = "all";
+    if(int?MostHasValue()) { stringOut("at most ", +int?Most); }
+}
+intAll = 9;
+printLine intAllShow();
+printLine intAllShow(0);
+```
+
+```text
+all
+at most 1
+```
+
+Missing can't be nothing and 5 at the same time:
+
+```nl
+function show(intAll, int?Most ?? 5, intOut) { intOut = int?MostOr(5); }
+```
+
+```text
+error: line 1: int?Most stays empty when it is missing; leave out the ? in its name, or the default
+```
+
+An answer with a `?` can have a requirement too. It only counts when there is an answer:
+
+```nl
+function left(intStock, intTake, int?Left : >= 0) { if(intStockOver(0)) { int?Left = intStock - intTake; } }
+intEmpty = 0;
+printLine intEmptyLeft(5)Or(-1);
+intFull = 3;
+printLine intFullLeft(5)Or(-1);
+intFullLeft(5, int?Rest);
+printLine int?RestOr(-1);
+```
+
+```text
+-1
+-1
+stops: line 1: contract failed: int?Left >= 0
 ```
 
 ## 17. When something fails
@@ -3677,7 +4063,7 @@ printLine intWalletTwice()Or(0);
 ```
 
 ```text
-error: line 3: the call before Or never fails, so leave out Or
+error: line 3: the call before Or always gives a value, so leave out Or
 ```
 
 ```nl
@@ -5307,7 +5693,7 @@ Drill: 8.5
 End mill: 10
 ```
 
-**One row, or nothing.** With a `?` there may be no row. Check it with `HasValue` before you use it:
+**One row, or nothing.** With a `?` there may be no row, as with [any answer](#an-answer-that-may-be-missing). Check it with `HasValue` before you use it:
 
 ```nl python
 target python;
@@ -5346,6 +5732,28 @@ database shop {
 
 ```text
 error: line 6: row?Last may hold nothing; check row?LastHasValue() before using intId
+```
+
+When the whole function is one `SELECT`, the answer can have the `?`. An input with a `?` goes into the table as empty:
+
+```nl python
+target python;
+database shop {
+    CREATE TABLE IF NOT EXISTS tools (id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE, size REAL);
+    function add(stringName, double?Size, null) { INSERT INTO tools (name, size) VALUES (:stringName, :double?Size); }
+    function find(stringName, tool?Found) { SELECT * FROM tools WHERE name = :stringName; }
+}
+shopMain(":memory:");
+shopMain.add("Drill", 8.5);
+shopMain.add("Saw");
+shopMain.find("Saw", tool?Mine);
+if(tool?MineHasValue()) { printLine tool?Mine; }
+if(shopMain.find("Lathe")HasValue()) { printLine "found"; } else { printLine "no such tool"; }
+```
+
+```text
+Tool(Id=2, Name=Saw, Size=null)
+no such tool
 ```
 
 A named row and a plain value can have the `?` too:
@@ -5763,7 +6171,7 @@ existing app can move to NameLang one file at a time, with its own tests still r
 
 ## 27. Not there yet
 
-- A function whose answer may be empty, such as a `string?`. Give `""`, `fail`, or a model with an empty field.
+- A field that holds a model and may be empty, such as `pet?Mine` in a model.
 - Maps with keys that are not text, and maps inside maps or lists.
 - Dates and times, except through .NET or Python.
 - Handling `Failed` for a whole `Each(...)` line. Put the call in a block and handle it there.

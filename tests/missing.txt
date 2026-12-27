@@ -1,0 +1,44 @@
+7
+10
+10
+10
+6
+-1
+100
+7
+Most must be above 0
+-1
+100
+b 0 c 0.5 d 4
+b 0 c 1.5 d 4
+b 2 c 0.5 d 9
+0
+none
+Large
+nothing
+5
+10
+0
+999
+above
+7
+Pet(Name=Rex, Age=null)
+0
+no pet
+Pet(Name=Tom, Age=4)
+4
+50
+0
+Pet(Name=Max, Age=4)
+Pet(Name=Tom, Age=4)
+Pet(Name=Tom, Age=null)
+4
+10
+0
+0
+below 0
+-5
+Hello you
+Hello Bob
+nobody
+Ann

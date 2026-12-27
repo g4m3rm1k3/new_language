@@ -19,6 +19,7 @@ database     = "database", lowerName, "{", sql, { [ "private" ], signature, "{",
 field        = typedName, [ "=", ( signed | string | bool | enumValue ) ], [ requirement ], ";" ;   (* a rule needs a number field and compares with literals *)
 function     = [ "private" ], signature, block ;
 signature    = "function", identifier, "(", [ params ], ")" ;
+(* a typedName with "?" may be null: an input that may be left out, or an answer that may be missing *)
 params       = param, { ",", param }, [ "," ] | { param, "," }, "null" ;     (* null: it gives nothing back *)
 param        = typedName, [ requirement ], [ fallback ] ;
 requirement  = ":", comparison, [ reason ], { comparison, [ reason ] } ;
@@ -29,7 +30,7 @@ fallback     = "???", signed | "?", signed, [ "??", signed ]
 signed       = [ "-" ], ( integer | double ) ;
 bool         = "true" | "false" ;
 block        = "{", { statement }, "}" ;
-statement    = ref, [ "=", ( expr | tests ) | arguments ], ";"
+statement    = ref, [ "=", ( expr | tests | "null" ) | arguments ], ";"
              | call, ( ";" | failed )     (* the last argument is the destination; earlier calls may end with one too *)
              | "self.sql", "(", [ ref ], ")", "{", sql, "}", [ failed ]     (* only in a function of a database *)
              | change, ";"
@@ -39,7 +40,7 @@ statement    = ref, [ "=", ( expr | tests ) | arguments ], ";"
              | call, "Each", "(", [ range ], [ "," ], [ typedName ], ")", block
              | count | chain | ( "this", "=", expr | "this", stepList ), ";"
              | output, ";"
-             | "return", expr, ";"
+             | "return", ( expr | "null" ), ";"
              | "fail", expr, ";" ;                         (* text; only in a function, last in its block *)
 failed       = "Failed", "(", [ typedName ], ")", block ;  (* a new string; the block is not empty *)
 count        = "loop", "(", expr, ",", expr, [ ",", typedName ], ")", block ;

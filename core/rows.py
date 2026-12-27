@@ -272,7 +272,6 @@ class RowTypes:
     def __init__(self, tokens: list[Any], models: dict[str, Any], tables: Callable[[str, int], Any], actions: Collection[str]) -> None:
         self.t, self.models, self.actions = tokens, models, actions
         self.books: dict[int, Any] = {}             # the place of a database's tables -> its SqlFile
-        self.optional: set[str] = set()             # the models that a name with ? may hold
         self.made: dict[str, int] = {}              # a type made here -> its line
         self.enums: dict[str, Any] = {}
         own, depth = set(), 0
@@ -382,12 +381,10 @@ class RowTypes:
     def result(self, place: Any, sql: Any, reader: Reader, function: str) -> None:
         """A type for the rows that go to a name such as listRevisionAll."""
         word, line = place[1], place[2]
-        m = re.fullmatch(r"list([A-Z][a-z]*)[A-Z]\w*|([a-z]+)(\??)[A-Z]\w*", word)
+        m = re.fullmatch(r"list([A-Z][a-z]*)[A-Z]\w*|([a-z]+)\??[A-Z]\w*", word)
         if not m or word.startswith("map"):
             return
         kind = (m[1] or m[2]).lower()
-        if m[3]:
-            self.optional.add(kind)
         if kind in (*BUILTIN_TYPES, *self.enums, *self.written):
             return
         close = [t for t in BUILTIN_TYPES if sorted(t) == sorted(kind)] or difflib.get_close_matches(kind, BUILTIN_TYPES, 1, 0.8)
@@ -415,4 +412,3 @@ class RowTypes:
             fields.title = "Row" + re.sub(r"^\??", "", rest.removeprefix("list"))
             self.models[same] = fields
         mine[rest] = same
-        self.optional.add(same)

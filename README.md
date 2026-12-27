@@ -156,8 +156,8 @@ the result checks.
 ### Evaluation order
 
 1. Bind the receiver, positional inputs and destination. Only trailing inputs
-   with `??` or `???` can be omitted. Always supply the receiver and destination.
-2. Resolve missing or null inputs using their defaults. These values bypass
+   with `??`, `???` or a `?` in the name can be omitted. `null` skips one before the last. Always supply the receiver and destination.
+2. Resolve missing or null inputs using their defaults. An input such as `int?Count` stays null instead. These values bypass
    the parameter's comparisons, so a sentinel may lie outside its range. A nullable variable
    such as `int?Count` may be passed directly to a parameter with a null default.
    Otherwise prove it has a value with `HasValue` or use `Or` first.
@@ -191,6 +191,7 @@ The compiler checks signatures and argument types. Value checks run at call time
 | [demo.nl](demo.nl) | Lists, ranges, functions and interactive input |
 | [conditions.nl](conditions.nl) | Conditions |
 | [tests/rows.nl](tests/rows.nl) | A database whose rows get their fields from the SQL. Python only |
+| [tests/missing.nl](tests/missing.nl) | `?` on what goes into a function and on its answer |
 | [tests/nothing.nl](tests/nothing.nl) | Functions that give nothing back: they only check |
 | [helpers.nl](helpers.nl) | A module with a private function |
 | [tests/methods.nl](tests/methods.nl) | A database whose functions hold statements with SQL between them, and private functions. Python only |

@@ -48,7 +48,6 @@ class Parser(StatementParser):
         while self.peek() in ("using", "from"):
             self.using()
         self.row_types = RowTypes(self.t, self.models, check_tables, self.actions) if any(text == "database" for _, text, _ in self.t) else None
-        self.optional_models()
         while self.t[self.i][0] != "eof":
             if self.peek() in ("using", "from"):
                 raise LangError(f"line {self.t[self.i][2]}: put using lines at the top")
@@ -75,17 +74,13 @@ class Parser(StatementParser):
                                     code="NL105", token=example.line)
         return out
 
-    def optional_models(self) -> None:
-        """SQL may leave a name such as tool?Last empty, so these types may be."""
-        for name in self.row_types.optional if self.row_types else ():
-            if isinstance(self.models.get(name), Fields):
-                self.models[name].optional = True
-
     def example_value(self) -> Value:
         kind, text, line = self.t[self.i]
         if kind in ("num", "str") or text == "-" or text in WORDS:
             return self.plain_value()
         self.next()
+        if text == NOTHING:
+            return None
         name, _, member = text.partition(".")
         definition = self.models.get(name)
         if isinstance(definition, EnumDef) and member in definition.members:
@@ -104,13 +99,14 @@ class Parser(StatementParser):
                 self.expect(",")
         self.next()
         expected = None
-        if self.peek() == "fails":
+        fails = self.peek() == "fails"
+        if fails:
             self.next()
         else:
             self.expect("=")
             expected = self.example_value()
         self.expect(";")
-        self.examples.append(Example(name, tuple(values), expected, line))
+        self.examples.append(Example(name, tuple(values), expected, line, fails))
 
     def using(self) -> None:
         """using x [as y];   or   from x using y [as z];"""
@@ -305,7 +301,7 @@ class Parser(StatementParser):
             _, text, at = self.next()
             f = Ref(text, at, self.actions, self.models)
             if f.nullable and isinstance(f.fields, Fields):
-                raise LangError(f"line {at}: a model cannot be nullable")
+                raise LangError(f"line {at}: a field cannot hold a model that may be missing", token=at)
             if f.glob or f.action or f.field or f.key in fields or isinstance(f.fields, Interface):
                 raise LangError(f"line {at}: '{text}' cannot be a field "
                                 "(a new name of any type except an interface, not ending in an action)")
@@ -334,7 +330,6 @@ class Parser(StatementParser):
         if not fields and not fields.implements:
             raise LangError(f"line {line}: a model needs at least one field")
         self.models[name] = fields
-        self.optional_models()
         while self.function_next():
             self.function(owner=name, private=self.access())
         self.expect("}")
@@ -410,6 +405,8 @@ class Parser(StatementParser):
     def parameter_value(self, earlier: list[Ref], kind_wanted: str = "int") -> Value:
         """A default or a bound: a literal of the wanted type, or for a bound an earlier number."""
         kind, value, line = self.t[self.i]
+        if any(p.key == value and p.nullable for p in earlier):
+            raise LangError(f"line {line}: {value} may be missing, so nothing can be compared with it here", token=line)
         if kind_wanted != "int":
             if any(p.key == value and p.type in NUMBERS for p in earlier):
                 return self.next()[1]
@@ -434,6 +431,12 @@ class Parser(StatementParser):
 
     def contract(self, param: Ref, earlier: list[Ref], field: bool = False) -> None:
         """Each comparison applies to the parameter, or the model's field, on its left."""
+        self.requirement(param, earlier, field)
+        if param.nullable and param.argument_default is not None:
+            raise LangError(f"line {param.line}: {param.key} stays empty when it is missing; leave out the ? in its name, "
+                            "or the default", token=param.line)
+
+    def requirement(self, param: Ref, earlier: list[Ref], field: bool) -> None:
         checks = []
         if self.peek() == ":":
             self.next()
@@ -514,7 +517,7 @@ class Parser(StatementParser):
                 params.append(nothing)
                 break
             p = Ref(text, at, self.actions, self.models)
-            if p.glob or p.nullable or p.action or p.field or p.key in [q.key for q in params]:
+            if p.glob or p.action or p.field or p.key in [q.key for q in params]:
                 raise LangError(f"line {at}: '{text}' cannot be a parameter here")
             self.contract(p, params)
             params.append(p)
@@ -538,7 +541,7 @@ class Parser(StatementParser):
         for p in params[1:-1]:
             if p.argument_default is not None:
                 optional = True
-            elif optional:
+            elif optional and not p.nullable:
                 raise LangError(f"line {p.line}: required inputs must precede optional inputs")
         if signature:
             self.expect(";")

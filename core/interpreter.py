@@ -8,7 +8,7 @@ import re
 from collections.abc import Callable
 from typing import Any
 
-from core.checks import always_sets, answer_place, bind_arguments, bind_inputs, check_action, check_answer, has_library, is_empty_name, made_by, needs_rounding, picked_type
+from core.checks import always_sets, answer_place, bind_arguments, bind_inputs, check_action, check_answer, has_library, is_empty_name, made_by, may_give_nothing, needs_rounding, no_room, nothing_here, picked_type
 from core.names import ANSWERS, BLOCK_ACTIONS, ITEM_TESTS, ONLY_ON, Ref, TEXT_ACTIONS
 from core.nodes import BY_ZERO, Calculation, COMPARISONS, FAIL_TEXT, broken_rule, FunctionReturn, Joined, located, LOW_FIRST, NUMBER_IN_TEXT
 from core import sql
@@ -151,23 +151,10 @@ class Interpreter:
                     raise LangError(BY_ZERO[op])
                 return checked(a % b if op == "%" else a / b)
             return checked(a + b if op == "+" else a - b if op == "-" else a * b)
+        if kind == "null" or may_give_nothing(node, self.functions):
+            raise nothing_here(node, self.functions)
         if kind == "answer":
-            _, ref, args, start = node
-            check_answer(ref, args, self.functions)
-            if start is None:
-                return self.answer(ref, args, this)
-            if ref.action == "Or":
-                try:
-                    if start[0] == "ext":
-                        return from_library(self.eval(start, this), ref.type, ref.line)
-                    return self.eval(start, this)
-                except (LangError if has_library(start) else ContractError):
-                    return self.fit(self.wanted(args[0], ref.type, this), ref.type)
-            self.scopes.append({ref.key: self.eval(start, this)})
-            try:
-                return self.answer(ref, args, this)
-            finally:
-                self.scopes.pop()
+            return self.answered(node, this)
         if kind == "pick":
             _, branches, otherwise = node
             this_type = "" if this is None else this.type if isinstance(this, Ref) else this[1]
@@ -182,9 +169,39 @@ class Interpreter:
             return self.test(node[1], node[2], this)
         raise LangError(f"'{kind}' cannot be used as a value")
 
+    def answered(self, node: Node, this: Any) -> Value:
+        """What a call gives, which is None when there is no answer."""
+        _, ref, args, start = node
+        check_answer(ref, args, self.functions)
+        if start is None:
+            return self.answer(ref, args, this)
+        if ref.action == "Or":
+            try:
+                if start[0] == "ext":
+                    return from_library(self.eval(start, this), ref.type, ref.line)
+                found = self.loose(start, ref.type, True, this)
+            except (LangError if has_library(start) else ContractError):
+                found = None
+            return self.fit(self.wanted(args[0], ref.type, this), ref.type) if found is None else found
+        self.scopes.append({ref.key: self.eval(start, this)})
+        try:
+            return self.answer(ref, args, this)
+        finally:
+            self.scopes.pop()
+
     def wanted(self, node: Node, kind: str, this: Any) -> Value:
         """A value for a place of this type. An int becomes a double there."""
         return widened(self.eval(node, this), kind)
+
+    def loose(self, node: Node, kind: str, optional: bool, this: Any) -> Value:
+        """A value for a place that may be empty when it is optional."""
+        if optional and node[0] == "null":
+            return None
+        if optional and is_empty_name(node):
+            return self.get(node[1], allow_null=True)
+        if optional and may_give_nothing(node, self.functions):
+            return widened(self.answered(node, this), kind)
+        return self.wanted(node, kind, this)
 
     def external(self, node: Node, this: Any) -> Any:
         _, (kind, name, line), attrs, args, named = node
@@ -227,7 +244,7 @@ class Interpreter:
 
     def step(self, s: Node, this: Any) -> None:
         if s[0] == "return":
-            raise FunctionReturn(self.eval(s[1], this))
+            raise FunctionReturn(self.loose(s[1], self.result_ref.type, self.result_ref.nullable, this))
         elif s[0] == "fail":
             why = self.eval(s[1], this)
             if not isinstance(why, str):
@@ -236,7 +253,7 @@ class Interpreter:
         elif s[0] == "failed":
             self.failed(s, this)
         elif s[0] == "sql":         # the whole function: the answer leaves it
-            raise FunctionReturn(self.rows(s[1:5], self.result_ref.type, self.self_ref))
+            raise FunctionReturn(self.rows(s[1:5], self.result_ref.type, self.self_ref, self.result_ref.nullable))
         elif s[0] == "run":
             self.eval(s[1], this)
         elif s[0] == "together":
@@ -343,7 +360,7 @@ class Interpreter:
                 return self.branch(ref, args, limit, block, this)
             return self.call(ref, args, this)
         if value is not None:
-            result = self.get(value[1], allow_null=True) if ref.nullable and is_empty_name(value) else self.wanted(value, ref.type, this)
+            result = self.loose(value, ref.type, ref.nullable, this)
             if value[0] == "ext":
                 result = from_library(result, ref.type, ref.line)
             self.put(ref, result)
@@ -358,7 +375,7 @@ class Interpreter:
         elif args is not None:
             wanted = "double" if ref.type == "listDouble" else ""
             into = [("?" in key) for key in ref.fields] if isinstance(ref.fields, Fields) else []
-            values = [self.get(a[1], allow_null=True) if empty and is_empty_name(a) else self.wanted(a, wanted, this)
+            values = [self.loose(a, wanted, empty, this)
                       for a, empty in zip(args, into + [False] * len(args))]
             if isinstance(ref.fields, Fields):
                 return self.put(ref, self.create(ref, values))
@@ -408,6 +425,8 @@ class Interpreter:
         if isinstance(ref, Calculation):
             if ref.action == "True":
                 return self.eval(args[0], this)
+            if ref.action == "HasValue":
+                return self.loose(args[0], "", True, this) is not None
             if ref.action in ("Near", "Within"):
                 return self.measured(ref, *(self.wanted(a, "double", this) for a in args))
             left, right = (self.eval(a, this) for a in args)
@@ -531,7 +550,10 @@ class Interpreter:
         _, destination = bind_arguments(ref, self.functions[ref.action][0], args)
         answer = self.user_answer(ref, args[:-1], this)
         if destination != ("nothing",):
-            self.put(self.target(destination, ref.line), answer)
+            target = self.target(destination, ref.line)
+            if self.functions[ref.action][0][-1].nullable and not target.nullable:
+                raise no_room(target)
+            self.put(target, answer)
 
     def user_answer(self, ref: Ref, args: list[Node], this: Any) -> Value:
         params, body = self.functions[ref.action]
@@ -548,13 +570,11 @@ class Interpreter:
         for p, node in zip(inputs, nodes):
             if node is None:
                 value = None
-            elif p.argument_default is not None and node[0] == "ref" and node[1].nullable:
-                if node[1].type != p.type or node[1].action:
-                    raise LangError(f"line {ref.line}: {p.key} needs a {p.type}")
-                value = self.get(node[1], allow_null=True)
             else:
-                value = self.wanted(node, p.type, this)
-            if value is None and p.argument_default is not None:
+                if p.optional and is_empty_name(node) and node[1].type != p.type:
+                    raise LangError(f"line {ref.line}: {p.key} needs a {p.type}")
+                value = self.loose(node, p.type, p.optional, this)
+            if value is None:
                 missing.add(p.key)
                 value = p.argument_default
             inner.put(p, value)
@@ -565,8 +585,8 @@ class Interpreter:
         original: dict[str, Any] = {}
 
         def validate(p: Ref) -> None:
-            value = inner.get(p)
-            for check in p.checks:
+            value = inner.get(p, allow_null=True)
+            for check in p.checks if value is not None else ():
                 bound = original[check.bound] if isinstance(check.bound, str) else check.bound
                 if COMPARISONS[check.op](value, bound):
                     continue
@@ -579,16 +599,16 @@ class Interpreter:
             if p.key not in missing:
                 validate(p)
             if p.type in NUMBERS:
-                original[p.key] = inner.get(p)
+                original[p.key] = inner.get(p, allow_null=True)
         try:
-            inner.run(body, inputs[0] if inputs[0].type in NUMBERS else None)
+            inner.run(body, inputs[0] if inputs[0].type in NUMBERS and not inputs[0].nullable else None)
         except FunctionReturn as returned:
             if not silent:
                 inner.put(result, returned.args[0])
         if silent:
             return None
         validate(result)
-        return inner.get(result)
+        return inner.get(result, allow_null=True)
 
     def answer(self, ref: Ref, args: list[Node], this: Any) -> Value:
         """What a function, or an action with one answer, gives back."""
