@@ -10,3 +10,7 @@ same
 {"main": {"name": "nut", "weight": 1e-7}, "code": "x"}
 ["a", "b"]
 [a, b]
+{"name": "nut", "weight": 1e-7}
+Part(Name=nut, Weight=1e-7)
+{"name": "nut", "weight": 1e-7}
+1

@@ -114,6 +114,11 @@ def destinations(ref: Ref, args: list[Node]) -> list[Ref]:
     return [node[1] for node in last] if all(node[0] == "ref" for node in last) else []
 
 
+def is_empty_name(node: Node) -> bool:
+    """Whether this is a plain name with a ?, whose value may be empty."""
+    return bool(node[0] == "ref" and node[1].nullable and not node[1].action and not node[1].lazy)
+
+
 def answer_place(node: Node, line: int) -> LangError:
     """An answer needs a variable, and a name that ends in an action is a call instead."""
     if node[0] == "ref" and node[1].action:

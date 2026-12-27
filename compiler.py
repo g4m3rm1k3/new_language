@@ -16,7 +16,7 @@ import python_target
 from collections.abc import Callable, Collection, Iterable
 from types import ModuleType
 from typing import Any, NoReturn
-from core.checks import always_sets, answer_place, answer_type, audit, bind_arguments, bind_inputs, check_action, check_answer, has_library, library_read, needs_rounding, one_type, read_before_set, uses
+from core.checks import always_sets, answer_place, answer_type, audit, bind_arguments, bind_inputs, check_action, check_answer, has_library, is_empty_name, library_read, needs_rounding, one_type, read_before_set, uses
 from core.dotnet import Net
 from core.examples import run_example
 from core.nodes import INVERSE, Calculation, FAIL_TEXT, Joined, line_of, located, NUMBER_IN_TEXT
@@ -505,6 +505,8 @@ class Compiler:
         if value is not None:
             if value[0] == "net" and value[3] and value[2] == ref.type:
                 return self.store(ref, self.net(value[1], this), ref.type, True)
+            if ref.nullable and self.may_be_empty(value, ref.type):
+                return self.store(ref, str(self.place(value[1])), ref.type, True)
             code, kind = self.wanted(value, ref.type, this)
             if kind == "py" and ref.type in KINDS:
                 code, kind = self.to.from_library(code, ref.type), ref.type
@@ -512,9 +514,12 @@ class Compiler:
         if args is not None:
             if is_map(ref.type):
                 return self.put_pairs(ref, args, this)
-            values = [self.wanted(a, element(ref.type) if is_list(ref.type) else "", this) for a in args]
             if isinstance(ref.fields, Fields):
+                into = [(ref.fields.types[key], "?" in key) for key in ref.fields] + [("", False)] * len(args)
+                values = [(str(self.place(a[1])), kind) if empty and self.may_be_empty(a, kind) else self.wanted(a, "", this)
+                          for a, (kind, empty) in zip(args, into)]
                 return self.store(ref, self.create(ref, values), ref.type)
+            values = [self.wanted(a, element(ref.type) if is_list(ref.type) else "", this) for a in args]
             if element(ref.type) == "int" and any(kind == "double" for _, kind in values):
                 raise needs_rounding(ref)
             if any(kind != element(ref.type) for _, kind in values):
@@ -550,6 +555,10 @@ class Compiler:
             else:
                 self.declare(ref)
         self.store(ref, *self.expr(value, this))
+
+    def may_be_empty(self, node: Node, kind: str) -> bool:
+        """Whether this is an unchecked value of the type, which can go on into another place that may be empty."""
+        return is_empty_name(node) and node[1].type == kind and node[1].path not in self.checked_keys and self.place(node[1]) is not None
 
     def initialize(self, ref: Ref) -> None:
         name = self.place(ref)
@@ -650,6 +659,9 @@ class Compiler:
             if node[0] in ("stmt", "call"):
                 ref, args = node[1], node[2] or []
                 if isinstance(ref.fields, Fields) and not ref.action:
+                    found.add(ref.path)
+                value = node[3] if node[0] == "stmt" else None
+                if value and ref.nullable and (is_empty_name(value) or value[0] == "net" and value[3]):
                     found.add(ref.path)
                 if ref.action and args and args[-1][0] == "ref":
                     out = args[-1][1]

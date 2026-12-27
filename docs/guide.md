@@ -972,6 +972,34 @@ printLine int?Age;
 error: line 2: int?Age may be null; check HasValue or use Or
 ```
 
+It can go on unchecked into another place that may be empty, with the same type:
+
+```nl
+model pet { stringName; int?Age; }
+int?Age;
+petRex("Rex", int?Age);
+printLine petRex;
+int?Other = petRex.int?Age;
+printLine int?OtherOr(0);
+```
+
+```text
+Pet(Name=Rex, Age=null)
+0
+```
+
+A place without a `?` can't take it:
+
+```nl
+int?Age;
+intOther = int?Age;
+printLine intOther;
+```
+
+```text
+error: line 2: int?Age may be null; check HasValue or use Or
+```
+
 After `and`, a check with `HasValue` counts for the rest of the test.
 
 ```nl

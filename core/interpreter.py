@@ -8,7 +8,7 @@ import re
 from collections.abc import Callable
 from typing import Any
 
-from core.checks import always_sets, answer_place, bind_arguments, bind_inputs, check_action, check_answer, has_library, made_by, needs_rounding, picked_type
+from core.checks import always_sets, answer_place, bind_arguments, bind_inputs, check_action, check_answer, has_library, is_empty_name, made_by, needs_rounding, picked_type
 from core.names import ANSWERS, BLOCK_ACTIONS, ITEM_TESTS, ONLY_ON, Ref, TEXT_ACTIONS
 from core.nodes import BY_ZERO, Calculation, COMPARISONS, FAIL_TEXT, broken_rule, FunctionReturn, Joined, located, LOW_FIRST, NUMBER_IN_TEXT
 from core import sql
@@ -339,7 +339,7 @@ class Interpreter:
                 return self.branch(ref, args, limit, block, this)
             return self.call(ref, args, this)
         if value is not None:
-            result = self.wanted(value, ref.type, this)
+            result = self.get(value[1], allow_null=True) if ref.nullable and is_empty_name(value) else self.wanted(value, ref.type, this)
             if value[0] == "ext":
                 result = from_library(result, ref.type, ref.line)
             self.put(ref, result)
@@ -353,7 +353,9 @@ class Interpreter:
                 self.get(ref)[self.fit(name, "string")] = self.fit(item, element(ref.type))
         elif args is not None:
             wanted = "double" if ref.type == "listDouble" else ""
-            values = [self.wanted(a, wanted, this) for a in args]
+            into = [("?" in key) for key in ref.fields] if isinstance(ref.fields, Fields) else []
+            values = [self.get(a[1], allow_null=True) if empty and is_empty_name(a) else self.wanted(a, wanted, this)
+                      for a, empty in zip(args, into + [False] * len(args))]
             if isinstance(ref.fields, Fields):
                 return self.put(ref, self.create(ref, values))
             self.put(ref, values)
@@ -370,7 +372,7 @@ class Interpreter:
             raise LangError(f"line {ref.line}: {ref.type} takes {', '.join(keys)}")
         for key, value in zip(keys, values):
             value = widened(value, ref.fields.types[key])
-            if not holds(value, ref.fields.types[key]):
+            if not holds(value, ref.fields.types[key]) and not (value is None and "?" in key):
                 raise LangError(f"line {ref.line}: {key} cannot hold {display(value)}")
             record[key] = own(value)
             self.obey(ref.fields.rules.get(key, ()), key, value)

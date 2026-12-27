@@ -537,7 +537,7 @@ class StatementParser:
     def hidden_ref(self, kind: str, line: int, word: str = "") -> Ref:
         """A value with no name in the program, optionally with an action on it."""
         self.links += 1
-        ref = Ref(f"{kind}Answer{'.' + word if word else ''}", line, self.actions, self.models, self.functions)
+        ref = Ref(f"{kind}Answer{'.' if word and word != 'ToJson' else ''}{word}", line, self.actions, self.models, self.functions)
         ref.key = ref.path = f"_chain{self.links}"
         ref.loop_item = True            # never reported as unused
         return ref
@@ -559,7 +559,7 @@ class StatementParser:
                             f"because it is {kind}'s own function", token=line)
         if dot and not method and word in self.actions:
             raise LangError(f"line {line}: write {word} without a dot, because it is not {kind}'s own function", token=line)
-        if not method and (kind in self.models or word not in self.actions
+        if not method and (kind in self.models and word != "ToJson" or word not in self.actions
                            or not works_on(word, kind)):
             raise LangError(f"line {line}: {'an' if kind[0] in 'aeiou' else 'a'} {kind} has no {name}", token=line)
         if not method and word not in ACTIONS and word not in self.functions:

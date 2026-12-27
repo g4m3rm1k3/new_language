@@ -410,6 +410,9 @@ A variable that is set with `=`, steps, list contents or `Add` must also be used
 somewhere in the same program or function. This catches misspelled names. The
 answer of a call may be ignored, and so may text from `Read`.
 
+A plain nullable name may be used unproven in one place: as the whole value of `=` or of a model's field,
+when that target is nullable and has exactly the same type. The target is then possibly null.
+
 `HasValue` proves a path usable in the true branch. A possible
 null write, including replacement of a containing record, invalidates that proof.
 Loop bodies must remain safe on subsequent iterations. `untilMax` tests before

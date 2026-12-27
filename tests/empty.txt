@@ -1,0 +1,12 @@
+Pet(Name=Rex, Age=null, Weight=null, Note=null, Coat=null, Tame=null)
+Pet(Name=Bo, Age=3, Weight=1.5, Note=good, Coat=Large, Tame=true)
+Pet(Name=Bo, Age=null, Weight=null, Note=null, Coat=null, Tame=null)
+Pet(Name=Bo, Age=3, Weight=null, Note=null, Coat=null, Tame=null)
+empty again
+7
+4
+Pet(Name=Cy, Age=4, Weight=null, Note=null, Coat=null, Tame=null)
+Too young
+Pet(Name=Rex, Age=null, Weight=null, Note=null, Coat=null, Tame=null)
+Pet(Name=Bo, Age=4, Weight=null, Note=null, Coat=null, Tame=null)
+Pet(Name=Ed, Age=null, Weight=null, Note=null, Coat=null, Tame=null)

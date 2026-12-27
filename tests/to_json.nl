@@ -31,3 +31,12 @@ function send(listPartAll, stringOut) { listPartAllToJson(stringOut); }
 printLine orderNew.listPartAllSend();
 holderA(partA, "x"); printLine holderAToJson();
 stringA = "a b"; stringASplit(" ", listStringB)ToJson(stringC); printLine stringC; printLine listStringB;
+function first(listPartAll, partOut) { listPartAllAt(0, partOut); }
+listPartAll(partA);
+printLine listPartAllFirst()ToJson();
+listPartAllAt(0)ToJson(stringPart);
+listPartAllAt(0, partNow)ToJson(stringPartNow);
+if(stringPartEquals(stringPartNow)) { printLine partNow; }
+listPartAllEach(ToJson, printLine);
+listPartAllEach(ToJson, listStringParts);
+printLine listStringPartsLength();
