@@ -5,7 +5,7 @@ import re
 from typing import Any
 from core import reading
 from core.helpers import only_used
-from core.values import element, EnumDef, EnumValue, Fields, is_group, is_list, is_map, KINDS, label, number_text, Record
+from core.values import element, EnumDef, EnumValue, Fields, is_group, is_list, is_map, KINDS, label, number_text, Record, round_to as round_to_source
 from core.types import Functions, Models, Value
 
 DEFAULT = {"int": "0", "string": '""', "double": "0.0", "bool": "False"}
@@ -119,6 +119,9 @@ def round_half_up(x):
     return int32(math.floor(x) + (x - math.floor(x) >= 0.5))
 
 
+ROUND_TO
+
+
 def total(items):
     result = 0.0
     for item in items:
@@ -184,6 +187,7 @@ def indexes(count, bounds):
     return result
 '''
 
+HELPERS = HELPERS.replace("ROUND_TO", inspect.getsource(round_to_source).strip())
 HELPERS = HELPERS.replace("NUMBER_TEXT", inspect.getsource(number_text).strip())
 HELPERS += "\n\n".join("\n" + inspect.getsource(helper) for helper in reading.FUNCTIONS)
 FUNCTIONS = {part[4:part.index("(")]: part.strip() + "\n\n\n" for part in re.split(r"\n+(?=def )", HELPERS)}
@@ -358,6 +362,8 @@ def text(code: str, kind: str) -> str:
 def pick(tests: list[str], values: list[str]) -> str:
     return "(" + "".join(f"{value} if {test} else " for test, value in zip(tests, values)) + values[-1] + ")"
 def has_value(name: str) -> str: return f"{name} is not None"
+def differs(a: str, b: str, kind: str) -> str: return f"{a} != {b}"
+def round_to(code: str, places: int) -> str: return f"round_to({code}, {places})"
 def equals(a: str, b: str, kind: str) -> str: return f"{a} == {b}"
 def show(code: str, kind: str, ends: bool) -> str:
     code = f"show_list({code})" if is_list(kind) else f"show_map({code})" if is_map(kind) else f"text({code})" if kind in ("double", "bool") else code
@@ -401,7 +407,7 @@ def with_failure(helpers: str, code: str) -> str:
 def helper_module(names: set[str]) -> str:
     """The Python file with the helpers that the files of a project share."""
     code = with_failure(only_used(FUNCTIONS, "".join(f"{name}(\n" for name in names), CALLED), "raise Failure" if "Failure" in names else "")
-    needed = [f"import {name}\n" for name in ("json", "math", "re") if re.search(rf"(?<![\w.]){name}\.", code)]
+    needed = [f"import {name}\n" for name in ("decimal", "json", "math", "re") if re.search(rf"(?<![\w.]){name}\.", code)]
     return "# Used by the files made from .nl files here. Written again by every build.\n" + "".join(needed) + "\n\n" + code.rstrip() + "\n"
 def wrap(lines: list[str], functions: Functions, types: list[str], libs: dict[str, Any], library: bool = False, shared: str = "") -> str:
     """shared is the module that has the helpers, when they are not written here."""
@@ -422,7 +428,7 @@ def wrap(lines: list[str], functions: Functions, types: list[str], libs: dict[st
         helpers = ""
     else:
         helpers = with_failure(only_used(FUNCTIONS, code, CALLED), code)
-    needed = [f"import {name}" for name in ("json", "math", "re") if re.search(rf"(?<![\w.]){name}\.", helpers + code)]
+    needed = [f"import {name}" for name in ("decimal", "json", "math", "re") if re.search(rf"(?<![\w.]){name}\.", helpers + code)]
     if "@dataclass" in code:
         used = [name for name in ("dataclass", "field") if re.search(rf"(?<![\w.]){name}\b", code)]
         needed.append(f"from dataclasses import {', '.join(used)}")

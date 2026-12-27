@@ -9,7 +9,7 @@ import re
 from typing import Any, NoReturn
 
 from core import dotnet
-from core.checks import ACTION_RULES, answer_type, check_answer, check_reachable, constant, has_library, type_of, uses
+from core.checks import ACTION_RULES, answer_type, decimals_wanted, check_answer, check_reachable, constant, has_library, type_of, uses
 from core.names import ACTIONS, AFTER_CALL, ANSWERS, BLOCK_ACTIONS, CONDITIONS, ITEM_TESTS, misplaced, Ref, works_on
 from core.nodes import BY_ZERO, Calculation, Example, Joined, LOW_FIRST, refs_in, STEPS
 from core.reading import json_models
@@ -614,7 +614,12 @@ class StatementParser:
         if ref.action == "Split":
             return self.split_args()
         if ref.action not in ITEM_TESTS:
-            return self.args()
+            args = self.args()
+            if ref.action == "Round" and args and args[0][0] == "lit":
+                if type(args[0][1]) is not int or not 1 <= args[0][1] <= 10:
+                    raise decimals_wanted(ref)
+                ref.action = "RoundTo"
+            return args
         self.expect("(")
         out = [self.item_test(ref)]
         while self.peek() != ")":
@@ -1093,8 +1098,11 @@ class StatementParser:
             return ref, []              # a bool is a test by itself
         if ref.action not in CONDITIONS:
             raise LangError(f"line {line}: '{word}' needs to end in "
-                            "Over, Under, Equals or HasValue")
+                            "Over, Under, Equals, Not or HasValue")
         args = self.args()
+        if ref.type == "bool" and ref.action == "Not" and args and args[0][0] == "lit":
+            name = word[:-3].rstrip(".")
+            raise LangError(f"line {line}: a bool is already a test, so write {name + 'Equals(false)' if args[0][1] else name}", token=line)
         if ref.type == "bool" and ref.action == "Equals" and args[:1] == [("lit", True)]:
             raise LangError(f"line {line}: a bool is already a test, so write {word[:-6].rstrip('.')}", token=line)
         return ref, args
@@ -1108,7 +1116,7 @@ class StatementParser:
         if last.action in self.actions and last.action not in ACTIONS and last.action not in self.functions:
             raise LangError(f"line {line}: define {last.action} above this line before testing its answer", token=line)
         if last.action not in ANSWERS and last.action not in self.functions:
-            raise LangError(f"line {line}: '{word}' needs to end in Over, Under, Equals or HasValue", token=line)
+            raise LangError(f"line {line}: '{word}' needs to end in Over, Under, Equals, Not or HasValue", token=line)
         return self.tested(node, answer_type(last, self.functions), word, line)
 
     def tested(self, node: Node, kind: str, word: str, line: int) -> tuple[Calculation, list[Node]]:
@@ -1125,10 +1133,12 @@ class StatementParser:
         if action in AFTER_CALL:
             raise LangError(f"line {at}: {FAILED_PLACE}", token=at)
         args = self.args()
-        if action not in ("Equals", "Over", "Under", "Near", "Within"):
+        if action not in ("Equals", "Not", "Over", "Under", "Near", "Within"):
             raise LangError(f"line {at}: an answer always has a value, so test it with Equals, Over or Under", token=at)
         if len(args) != CONDITIONS[action]:
             raise LangError(f"line {at}: wrong number of values for {action}", token=at)
+        if action == "Not" and kind == "bool" and args[0][0] == "lit":
+            raise LangError(f"line {at}: a bool is already a test, so {'write Equals(false)' if args[0][1] else 'leave out Not(false)'}", token=at)
         if action == "Equals" and kind == "bool" and args == [("lit", True)]:
             raise LangError(f"line {at}: a bool is already a test, so leave out Equals(true)", token=at)
         return Calculation(action, line), [node, *args]
@@ -1138,7 +1148,7 @@ class StatementParser:
         subject = None if name == "this" else self.ref(name, line)
         left = self.steps(("ref", subject) if subject else ("this",), word)
         action = self.next()[1]
-        if action not in ("Equals", "Over", "Under", "Near", "Within"):
+        if action not in ("Equals", "Not", "Over", "Under", "Near", "Within"):
             raise LangError(f"line {line}: follow the steps with Equals, Over or Under, "
                             f"as in {word}(%3)Equals(0)", token=line)
         if left[0] != "math":

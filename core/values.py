@@ -1,4 +1,5 @@
 """Types and the values programs work with."""
+import decimal
 import math
 import re
 from dataclasses import dataclass
@@ -70,6 +71,14 @@ def text_upper(text: str) -> str:
 
 def text_lower(text: str) -> str:
     return text.lower() if text.isascii() else "".join(c.lower() if len(c.lower()) == 1 else c for c in text)
+
+
+def round_to(value: float, places: int) -> float:
+    """Rounds the digits you see, so 2.675 is 2.68. Halves go up."""
+    if abs(value) >= 1e15:      # nothing is left after the point
+        return value
+    size = decimal.Decimal(10) ** places
+    return float((decimal.Decimal(repr(value)) * size + decimal.Decimal("0.5")).to_integral_value(decimal.ROUND_FLOOR) / size)
 
 
 def no_text(part: str) -> str:

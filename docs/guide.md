@@ -548,7 +548,50 @@ printLine intLeft;
 5
 ```
 
-For doubles, `Round`, `Floor` and `Ceiling` give an int. `Round` sends halves up.
+`Round` with a number keeps that many decimals, from 1 to 10. Its answer is a double. It rounds the
+digits you see, and halves go up:
+
+```nl
+doublePrice = 2.675;
+printLine doublePriceRound(2);
+printLine doublePriceRound(1);
+doublePriceRound(2, doubleShort);
+printLine doubleShort;
+printLine 10 / 3 | Round(3);
+listDoublePrices(1.005, 4, -2.675);
+listDoublePricesEach(Round(2), printLine);
+```
+
+```text
+2.68
+2.7
+2.68
+3.333
+1.01
+4
+-2.67
+```
+
+```nl
+doublePrice = 2.675;
+printLine doublePriceRound(0);
+```
+
+```text
+error: line 2: write how many decimals as a number from 1 to 10, as in Round(2); leave it out for a whole number
+```
+
+```nl
+doublePrice = 2.675;
+intPlaces = 2;
+printLine doublePriceRound(intPlaces);
+```
+
+```text
+error: line 3: write how many decimals as a number from 1 to 10, as in Round(2); leave it out for a whole number
+```
+
+For doubles, `Round`, `Floor` and `Ceiling` without a number give an int. `Round` sends halves up.
 
 ```nl
 doublePrice = 2.5;
@@ -960,6 +1003,7 @@ A test is true or false.
 | `intAgeOver(17)` | it is more than 17 |
 | `intAgeUnder(18)` | it is less than 18 |
 | `intAgeEquals(18)` | it is exactly 18 |
+| `intAgeNot(18)` | it is anything but 18 |
 | `intAgeWithin(13, 19)` | it is from 13 up to 19, and both count |
 | `doubleSizeNear(4.5, 0.01)` | it is 4.5, plus or minus 0.01 |
 | `int?AgeHasValue()` | it isn't empty |
@@ -991,6 +1035,63 @@ not a member
 ```
 
 `Over(17)` means 18 or more for a whole number, so there is no "at least" test.
+
+### Not equal
+
+`Not` is the opposite of `Equals`, for whole numbers, text, enums, lists and models:
+
+```nl
+enum size { Small, Medium, Large }
+stringName = "Ann";
+sizeShirt = size.Small;
+intAge = 7;
+if(stringNameNot("")) { printLine "there is a name"; }
+if(sizeShirtNot(size.Large)) { printLine "fits in the box"; }
+if(intAge(%2)Not(0) and intAgeNot(9)) { printLine "odd, and not 9"; }
+if(stringNameLength()Not(4)) { printLine "not 4 letters"; }
+listStringRows("a", "", "b");
+listStringRowsWhere(Not(""), listStringFull);
+printLine listStringFull;
+```
+
+```text
+there is a name
+fits in the box
+odd, and not 9
+not 4 letters
+[a, b]
+```
+
+A bool is already a test. Its opposite stays `Equals(false)`:
+
+```nl
+boolMember = false;
+if(boolMemberNot(true)) { printLine "not a member"; }
+```
+
+```text
+error: line 2: a bool is already a test, so write boolMemberEquals(false)
+```
+
+```nl
+boolMember = false;
+if(boolMemberEquals(false)) { printLine "not a member"; }
+```
+
+```text
+not a member
+```
+
+A double is rarely exact, so `Not` is refused for the same reason as `Equals`:
+
+```nl
+doubleSum = 0.1 + 0.2;
+if(doubleSumNot(0.3)) { printLine "other"; }
+```
+
+```text
+error: line 2: a double is rarely exact, so use Near(value, 0.001), Over or Under
+```
 
 ### Within a range
 

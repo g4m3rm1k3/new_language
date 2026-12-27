@@ -35,7 +35,7 @@ ACTION_RULES = {
     "DivMod": ActionRule((3,)),
     "ToDouble": ActionRule((1,)),
     "FromJson": ActionRule((1,), ("string",)),
-    **dict.fromkeys(("AtLeast", "AtMost", "Atan2"), ActionRule((2,))),
+    **dict.fromkeys(("AtLeast", "AtMost", "Atan2", "RoundTo"), ActionRule((2,))),
     **dict.fromkeys(("Abs", "Sqrt", "Sin", "Cos", "Tan", "Floor", "Ceiling", "Round"), ActionRule((1,))),
     "Or": ActionRule((2,)),
     **dict.fromkeys(("Where", "Every", "Any"), ActionRule((2,), ("list",))),
@@ -53,7 +53,9 @@ def check_action(ref: Ref, args: list[Node]) -> None:
     if rule.types and ref.type not in rule.types and not ("list" in rule.types and is_list(ref.type) or "map" in rule.types and is_map(ref.type)):
         fail(f"{ref.action} does not work on {ref.type}")
     if ref.action in ANSWERS and len(args) == rule.counts[0] - 1:
-        fail(f"end {ref.action}(...) with where the answer goes, such as {answer_type(ref, {})}New, or print it")
+        fail(f"end {'Round(2, ...)' if ref.action == 'RoundTo' else ref.action + '(...)'} with where the answer goes, such as {answer_type(ref, {})}New, or print it")
+    if ref.action == "Round" and len(args) == 2:
+        raise decimals_wanted(ref)
     if len(args) not in rule.counts:
         fail(f"wrong number of values for {ref.action}")
 
@@ -78,6 +80,11 @@ def answer_type(ref: Ref, functions: Functions) -> str:
     return element(ref.type) if is_group(ref.type) else ref.type
 
 
+def decimals_wanted(ref: Ref) -> LangError:
+    return LangError(f"line {ref.line}: write how many decimals as a number from 1 to 10, as in Round(2); "
+                     "leave it out for a whole number", token=ref.line)
+
+
 def check_answer(ref: Ref, args: list[Node], functions: Functions) -> None:
     """A call used as a value: everything in its parentheses goes in."""
     answer_type(ref, functions)
@@ -85,6 +92,8 @@ def check_answer(ref: Ref, args: list[Node], functions: Functions) -> None:
         bind_inputs(ref, functions[ref.action][0], args)
         return
     count = ACTION_RULES[ref.action].counts[0] - 1
+    if ref.action == "Round" and args:
+        raise decimals_wanted(ref)
     if len(args) != count:
         raise LangError(f"line {ref.line}: {ref.action} takes {count or 'no'} value{'s' * (count != 1)} here, because "
                         "its answer is used directly", token=ref.line)

@@ -149,6 +149,16 @@ HELPERS = r'''    public static List<int> Indexes(int count, (int Start, int End
         low > high ? throw new ArgumentException("Within takes the lower value first") : low <= value && value <= high;
     public static double Sqrt(double x) =>
         x < 0 ? throw new ArgumentException("cannot take the square root of a negative number") : Math.Sqrt(x);
+    // Rounds the digits you see, so 2.675 is 2.68. Halves go up.
+    public static double RoundTo(double x, int places)
+    {
+        if (Math.Abs(x) >= 1e15) return x;
+        var plain = System.Globalization.CultureInfo.InvariantCulture;
+        decimal size = 1;
+        for (int i = 0; i < places; i++) size *= 10;
+        decimal value = decimal.Parse(x.ToString("R", plain), System.Globalization.NumberStyles.Float, plain);
+        return double.Parse((decimal.Floor(value * size + 0.5m) / size).ToString(plain), plain);
+    }
     public static int Round(double x) => checked((int)(Math.Floor(x) + (x - Math.Floor(x) >= 0.5 ? 1 : 0)));
     public static string Text(object? value) => value switch
     {
@@ -370,6 +380,8 @@ def to_double(code: str) -> str: return f"Rt.ToDouble({code})"
 def text(code: str, kind: str) -> str:
     return f"Rt.Text({code})" if kind in ("double", "bool") else f"({code}).ToString()"
 def has_value(name: str) -> str: return f"{name} != null"
+def differs(a: str, b: str, kind: str) -> str: return f"!{a}.SequenceEqual({b})" if is_list(kind) else f"{a} != {b}"
+def round_to(code: str, places: int) -> str: return f"Rt.RoundTo({code}, {places})"
 def equals(a: str, b: str, kind: str) -> str: return f"{a}.SequenceEqual({b})" if is_list(kind) else f"{a} == {b}"
 def show(code: str, kind: str, ends: bool) -> str:
     code = f"Rt.Show({code})" if is_list(kind) else f"Rt.ShowMap({code})" if is_map(kind) else f"Rt.Text({code})" if kind in ("double", "bool") else code

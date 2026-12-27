@@ -571,8 +571,8 @@ class Compiler:
                 return getattr(self.to, ref.action.lower())(*(self.typed(a, "double", this) for a in args)), []
             (left, kind), (right, other) = (self.expr(a, this) for a in args)
             self.comparable(ref, kind, other)
-            if ref.action == "Equals":
-                return self.to.equals(left, right, kind), []
+            if ref.action in ("Equals", "Not"):
+                return (self.to.equals if ref.action == "Equals" else self.to.differs)(left, right, kind), []
             return f"{left} {'>' if ref.action == 'Over' else '<'} {right}", []
         if ref.action == "HasValue":
             name = self.place(ref)
@@ -587,8 +587,8 @@ class Compiler:
             self.fail(ref, f"{ref.action} takes one value")
         left, (right, kind) = self.read(ref), self.expr(args[0], this)
         self.comparable(ref, ref.type, kind)
-        if ref.action == "Equals":
-            return self.to.equals(left, right, kind), []
+        if ref.action in ("Equals", "Not"):
+            return (self.to.equals if ref.action == "Equals" else self.to.differs)(left, right, kind), []
         return f"{left} {'>' if ref.action == 'Over' else '<'} {right}", []
 
     def inexact(self, kind: str) -> bool:
@@ -605,13 +605,13 @@ class Compiler:
         numbers = kind in NUMBERS and other in NUMBERS
         if kind != other and not numbers:
             self.fail(ref, f"cannot compare {kind} with {other}")
-        if ref.action != "Equals" and not numbers:
+        if ref.action not in ("Equals", "Not") and not numbers:
             self.fail(ref, f"{ref.action} only works on int and double")
-        if ref.action == "Equals" and is_map(kind):
+        if ref.action in ("Equals", "Not") and is_map(kind):
             self.fail(ref, "compare the values of a map one by one")
-        if ref.action == "Equals" and self.has_list(kind):
+        if ref.action in ("Equals", "Not") and self.has_list(kind):
             self.fail(ref, f"a {kind} holds a list or a map, so compare its fields one by one")
-        if ref.action == "Equals" and (self.inexact(kind) or self.inexact(other)):
+        if ref.action in ("Equals", "Not") and (self.inexact(kind) or self.inexact(other)):
             self.fail(ref, "a double is rarely exact, so use Near(value, 0.001), Over or Under")
 
     def forget(self, path: str) -> None:
@@ -783,6 +783,8 @@ class Compiler:
         if a == "Split":
             by = "" if args[0][0] in ("newline", "letters") else self.typed(args[0], "string", this)
             return self.to.text_split(self.read(ref), args[0][0], by, is_list(ref.type)), "listString"
+        if a == "RoundTo":
+            return self.to.round_to(self.read(ref), args[0][1]), "double"
         if a in ONLY_ON:
             values = [self.read(ref), *(self.typed(n, ref.type, this) for n in args)]
             return self.to.maths(a, values, ref.type), "int" if a in ("Floor", "Ceiling", "Round") else ref.type

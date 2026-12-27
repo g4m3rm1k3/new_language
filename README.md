@@ -294,7 +294,7 @@ writing files. See [resolution rules](specification/semantics.md).
 | `Read` | Read text with an optional prompt |
 | `Int`, `ToDouble`, `HasValue`, `Or` | Parse text, test for a value or choose a fallback |
 | `FromJson` | Fill a model, a list or a map from JSON, and say what is wrong with it |
-| `Equals`, `Over`, `Under` | Compare for equality, greater than or less than |
+| `Equals`, `Not`, `Over`, `Under` | Compare for equality, not equal, greater than or less than |
 | `Within` | Test from a low value up to a high one, both included |
 | `Add` | Append an item to a list |
 | `At` | One item of a list by its place, or one value of a map by its text |
@@ -304,7 +304,7 @@ writing files. See [resolution rules](specification/semantics.md).
 | `Split` | Cut text into a list: lines, words or letters |
 | `Length`, `Sum`, `Max` | Measure text or a list, total a list or find its maximum |
 | `DivMod`, `Abs`, `AtLeast`, `AtMost` | Divide with a remainder, drop the sign, keep within a limit |
-| `Sqrt`, `Round`, `Floor`, `Ceiling`, `Sin`, `Cos`, `Tan`, `Atan2`, `Near` | Work with doubles |
+| `Sqrt`, `Round`, `Floor`, `Ceiling`, `Sin`, `Cos`, `Tan`, `Atan2`, `Near` | Work with doubles. `Round(2)` keeps two decimals |
 | `Each` | Do something with every item, or make a new list |
 | `Where` | Keep the items that pass a test |
 | `Any`, `Every` | Test whether at least one item passes, or all of them |

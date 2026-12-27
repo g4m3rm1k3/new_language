@@ -9,28 +9,29 @@ from core.types import Models, Value
 
 
 # Order is irrelevant. Reject competing suffixes instead of guessing.
-ACTIONS = ["HasValue", "Equals", "Length", "Under",
+ACTIONS = ["HasValue", "Equals", "Not", "Length", "Under",
            "Read", "Over", "Each", "Int", "Add", "Sum", "Max", "Or",
            "DivMod", "AtLeast", "AtMost", "Abs", "Sqrt", "Sin", "Cos", "Tan", "Atan2",
            "Floor", "Ceiling", "Round", "Near", "Within", "ToDouble", "FromJson", "Where", "Every", "Any", "At", "Split", "Has", "Keys", "Values", "Remove",
            "Trim", "Upper", "Lower", "Before", "After", "RemoveStart", "RemoveEnd", "StartsWith", "EndsWith"]
 # The actions on text with one answer, and how many texts each takes.
 TEXT_ACTIONS = {"Trim": 0, "Upper": 0, "Lower": 0, **dict.fromkeys(("Before", "After", "RemoveStart", "RemoveEnd", "StartsWith", "EndsWith"), 1)}
+# RoundTo is what Round(2) becomes, because its answer is a double. Nobody writes it.
 # These are only actions on these types, so intFirstRound and stringNear stay ordinary names.
 # "list" stands for every kind of list.
 ONLY_ON = {**dict.fromkeys(TEXT_ACTIONS, ("string",)), **dict.fromkeys(("Where", "Every", "Any"), ("list",)), "At": ("list", "map"), "Has": ("map", "string"), **dict.fromkeys(("Keys", "Values", "Remove"), ("map",)), "Split": ("string", "listString"), "DivMod": ("int",), "Within": NUMBERS, "AtLeast": NUMBERS, "AtMost": NUMBERS, "Abs": NUMBERS, **dict.fromkeys(("ToDouble", "FromJson"), ("string",)),
-           **dict.fromkeys(("Sqrt", "Sin", "Cos", "Tan", "Atan2", "Floor", "Ceiling", "Round", "Near"), ("double",))}
+           **dict.fromkeys(("Sqrt", "Sin", "Cos", "Tan", "Atan2", "Floor", "Ceiling", "Round", "RoundTo", "Near"), ("double",))}
 # These follow a call, so no function can have their name.
 AFTER_CALL = ("Failed",)
 # These take a test for every item of a list.
 ITEM_TESTS = ("Where", "Every", "Any")
-BLOCK_ACTIONS = ("Equals", "HasValue", "Over", "Under", "Near", "Within", "Each")
+BLOCK_ACTIONS = ("Equals", "Not", "HasValue", "Over", "Under", "Near", "Within", "Each")
 # These give back one answer, so a call to them can be used as a value.
 ANSWERS = ("Length", "Sum", "Max", "Or", "AtLeast", "AtMost", "Abs", "Sqrt", "Sin", "Cos", "Tan", "Atan2",
-           "Floor", "Ceiling", "Round", "At", "Split", "Has", "Keys", "Values", *TEXT_ACTIONS, *ITEM_TESTS)
+           "Floor", "Ceiling", "Round", "RoundTo", "At", "Split", "Has", "Keys", "Values", *TEXT_ACTIONS, *ITEM_TESTS)
 BUILTIN_TYPES = ("string", "int", "double", "bool")
 # comparison -> how many values it takes
-CONDITIONS = {"Equals": 1, "Over": 1, "Under": 1, "HasValue": 0, "Near": 2, "Within": 2}
+CONDITIONS = {"Equals": 1, "Not": 1, "Over": 1, "Under": 1, "HasValue": 0, "Near": 2, "Within": 2}
 
 
 # What other languages call them.

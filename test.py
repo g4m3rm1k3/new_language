@@ -42,6 +42,7 @@ EXPECTED = {
     "failures": (here/"tests/failures.txt").read_text(),
     "split": (here/"tests/split.txt").read_text(),
     "map": (here/"tests/map.txt").read_text(),
+    "not": (here/"tests/not.txt").read_text(),
     "text": (here/"tests/text.txt").read_text(encoding="utf-8"),
     "json": (here/"tests/json.txt").read_text(encoding="utf-8"),
     "failures example": "Could not withdraw: Not enough money\n100\n0\n70\n50\n[Not enough money]\nIt does not split in two\n",
@@ -90,6 +91,7 @@ CASES = {
  "failures": ((here/"tests/failures.nl").read_text(), ""),
  "split": ((here/"tests/split.nl").read_text(), ""),
  "map": ((here/"tests/map.nl").read_text(), ""),
+ "not": ((here/"tests/not.nl").read_text(), ""),
  "text": ((here/"tests/text.nl").read_text(encoding="utf-8"), ""),
  "json": ((here/"tests/json.nl").read_text(encoding="utf-8"), ""),
  "failures example": ((here/"examples/failures.nl").read_text(), ""),
@@ -932,7 +934,12 @@ json.loads("x")Failed() { printLine "no"; }""", "[1]\n3\n4\n5\nno\n")
     for label, line, why in [("a text action on a number", "intB = 5; printLine intBTrim();", "an int has no Trim"), ("another word for Has", 'printLine stringAContains("a");', "write Has"),
                              ("text without a place", "stringATrim();", "where the answer goes"), ("looking for a number", "printLine stringAStartsWith(5);", "expected a string"),
                              ("Or after Trim", 'printLine stringATrim()Or("");', "never fails"), ("a value for Trim", 'printLine stringATrim("a");', "no values"),
-                             ("Before without a text", "printLine stringABefore();", "1 value"), ("a function called trim", "", "already an action")]:
+                             ("Before without a text", "printLine stringABefore();", "1 value"), ("a function called trim", "", "already an action"),
+                             ("Not on a bool", "boolB = true; if(boolBNot(true)) { printLine 1; }", "write boolBEquals(false)"), ("Not(false) on a bool", "boolB = true; if(boolBNot(false)) { printLine 1; }", "write boolB"),
+                             ("Not on a bool answer", 'if(stringAHas("a")Not(true)) { printLine 1; }', "write Equals(false)"), ("Not on a double", "doubleB = 1; if(doubleBNot(1)) { printLine 1; }", "rarely exact"),
+                             ("Not with another type", "intB = 1; if(intBNot(stringA)) { printLine 1; }", "cannot compare"), ("Not twice", 'if(stringANot("b")) { printLine 1; } elseIf(stringANot("b")) { printLine 2; }', "never reached"),
+                             ("Round to no decimals", "doubleB = 1; printLine doubleBRound(0);", "from 1 to 10"), ("Round to a variable", "doubleB = 1; intC = 2; printLine doubleBRound(intC);", "from 1 to 10"),
+                             ("Round(2) into an int", "doubleB = 1; doubleBRound(2, intC); printLine intC;", "cannot hold a fraction"), ("Round(2) without a place", "doubleB = 1; doubleBRound(2);", "end Round(2, ...)")]:
         source = ("function trim(stringA, stringB) { stringB = stringA; } " if not line else "") + 'stringA = "a"; printLine stringA; ' + line
         try:
             compile_source(source, "python", d)

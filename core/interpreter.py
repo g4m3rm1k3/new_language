@@ -13,7 +13,7 @@ from core.names import ANSWERS, BLOCK_ACTIONS, ITEM_TESTS, ONLY_ON, Ref, TEXT_AC
 from core.nodes import BY_ZERO, Calculation, COMPARISONS, FAIL_TEXT, FunctionReturn, Joined, located, LOW_FIRST, NUMBER_IN_TEXT
 from core.reading import read_json
 from core.source import ContractError, LangError
-from core.values import is_map, Map, no_item, no_key, no_text, text_lines, text_lower, text_split, text_upper, checked, display, element, EnumDef, EnumValue, Fields, holds, Interface, is_list, KINDS, NUMBERS, own, Record, widened
+from core.values import is_map, Map, no_item, no_key, no_text, text_lines, text_lower, text_split, text_upper, round_to, checked, display, element, EnumDef, EnumValue, Fields, holds, Interface, is_list, KINDS, NUMBERS, own, Record, widened
 from core.types import Block, Functions, Node, Value
 
 
@@ -367,9 +367,9 @@ class Interpreter:
             left, right = (self.eval(a, this) for a in args)
             self.exact(ref, left, right)
             if type(left) is not type(right) and not {type(left), type(right)} == {int, float} \
-                    or ref.action != "Equals" and type(left) not in (int, float):
+                    or ref.action not in ("Equals", "Not") and type(left) not in (int, float):
                 raise LangError(f"line {ref.line}: cannot compare {left!r} with {right!r}")
-            return left == right if ref.action == "Equals" else \
+            return left == right if ref.action == "Equals" else left != right if ref.action == "Not" else \
                 left > right if ref.action == "Over" else left < right
         if ref.action == "HasValue":
             return self.get(ref, allow_null=True) is not None
@@ -379,13 +379,15 @@ class Interpreter:
             return self.measured(ref, widened(self.get(ref), "double"), *(self.wanted(a, "double", this) for a in args))
         if len(args) != 1:
             raise LangError(f"line {ref.line}: {ref.action} takes one value")
-        if ref.action == "Equals":
+        if ref.action in ("Equals", "Not"):
             left, right = self.get(ref), self.eval(args[0], this)
             self.exact(ref, left, right)
             if isinstance(left, EnumValue) or isinstance(right, EnumValue):
                 if not isinstance(left, EnumValue) or not isinstance(right, EnumValue) or left.type != right.type:
                     raise LangError(f"line {ref.line}: expected two members of the same enum")
-            return left == right
+            elif type(left) is not type(right) and {type(left), type(right)} != {int, float}:
+                raise LangError(f"line {ref.line}: cannot compare {display(left)} with {display(right)}")
+            return (left == right) == (ref.action == "Equals")
         if ref.type not in NUMBERS:
             raise LangError(f"line {ref.line}: {ref.action} only works on int and double")
         other = self.eval(args[0], this)
@@ -417,9 +419,9 @@ class Interpreter:
             inside = value if isinstance(value, list) else value.values() if isinstance(value, Record) else ()
             return any(isinstance(v, (list, Map)) or lists(v) for v in inside)
 
-        if ref.action == "Equals" and any(map(lists, values)):
+        if ref.action in ("Equals", "Not") and any(map(lists, values)):
             raise LangError(f"line {ref.line}: this holds a list or a map, so compare its fields one by one")
-        if ref.action == "Equals" and any(map(inexact, values)):
+        if ref.action in ("Equals", "Not") and any(map(inexact, values)):
             raise LangError(f"line {ref.line}: a double is rarely exact, so use Near(value, 0.001), Over or Under")
 
     def scoped(self, statements: Block, this: Any) -> None:
@@ -603,6 +605,8 @@ class Interpreter:
     def maths(self, ref: Ref, args: list[Any]) -> int | float:
         """The number actions with one answer."""
         a, x = ref.action, self.get(ref)
+        if a == "RoundTo":
+            return round_to(x, int(args[0]))
         if not all(type(v) is type(x) for v in args):
             raise LangError(f"line {ref.line}: {a} needs a {ref.type}")
         if a == "Sqrt" and x < 0:

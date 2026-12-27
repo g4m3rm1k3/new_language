@@ -38,7 +38,7 @@ Resolve a reference in this order.
    a model member first as a declared method, then as a typed field with an
    optional attached action.
 3. For an undelimited stem, collect every visible action that is a suffix
-   leaving at least one character. Actions comprise `HasValue Equals
+   leaving at least one character. Actions comprise `HasValue Equals Not
    Length Under Read Over Each Int Add Sum Max Or DivMod AtLeast AtMost Abs Sqrt
    Sin Cos Tan Atan2 Floor Ceiling Round Near Within ToDouble FromJson Where Every Any
    At Split Has Keys Values Remove Trim Upper Lower
@@ -86,7 +86,9 @@ int combined with a double gives a double. A double never becomes an
 int by itself. Use `Round`, `Floor` or `Ceiling`. On doubles `%` takes the sign of the divisor. Doubles are always finite: overflow, division
 by 0 and the square root of a negative number are errors. They print with the
 shortest digits that identify the value, as JavaScript does: `2`, `0.1`, `1e-7`.
-`Equals`, `==` and `!=` reject doubles. Use `Near(value, tolerance)`, `Over` or `Under`.
+`Not` is the opposite of `Equals` and follows the same rules, except that a bool with a literal keeps
+`Equals(false)`. An `if` on `Not` with an enum member needs no `else`.
+`Equals`, `Not`, `==` and `!=` reject doubles. Use `Near(value, tolerance)`, `Over` or `Under`.
 Sine, cosine, tangent and `Atan2` use the platform's library, so the last digit may
 differ between systems.
 
@@ -102,6 +104,7 @@ is rejected as a second way to write the same thing. `pi` is a double literal.
 | `Abs(out)` | int, double | The value without its sign |
 | `Sqrt` `Sin` `Cos` `Tan` `(out)` | double | Angles are in radians |
 | `Atan2(x, out)` | double, the y | The angle of the point (x, y) |
+| `Round(places, out)` | double | A double with `places` decimals, a literal from 1 to 10. It rounds the shortest digits that identify the value, and halves go up |
 | `Round` `Floor` `Ceiling` `(out)` | double | An int. `Round` sends halves up |
 | `Near(value, tolerance)` | double | A test: `value` plus or minus `tolerance`, both ends included |
 | `Within(low, high)` | int, double | A test: from `low` up to `high`, both included. `low` above `high` is an error |
@@ -162,7 +165,7 @@ place and gets the new value. `mapIntA();` makes it empty. Keys are compared by 
 filled inside a block must exist before it. `mapIntAEach(stringKey, intValue) { }` runs the block for a copy of
 each pair, over the map as it was at the start. It is the only form of `Each` on a map. Values are
 copied when they enter and leave, and a map is copied like a list, also as a field, an input or an
-answer. `Length` counts the keys. Maps are never compared with `Equals`. A map prints as `{x: 1, y: 2}`.
+answer. `Length` counts the keys. Maps are never compared with `Equals` or `Not`. A map prints as `{x: 1, y: 2}`.
 
 Letters outside English may differ between targets in rare cases: C# gives `Upper` of the Greek letters
 with a small iota below them their single capital and leaves `ı` alone. The control characters U+001C to
@@ -346,7 +349,7 @@ A test can apply steps to its value first: `if(intAge(+2, *3, %5)Equals(0))`.
 Steps run left to right, each on the result so far, so there is no operator
 precedence between them: 1 becomes 3, then 9, then 4. A step is `+`, `-`, `*`, `/`
 or `%` followed by a literal, a variable or a calculation in parentheses. The
-variable itself does not change. `Equals`, `Over` or `Under` follows and takes
+variable itself does not change. `Equals`, `Not`, `Over` or `Under` follows and takes
 one value. Without steps, write `if(intAgeEquals(5))`.
 A literal `%` step that cannot change the result, as in `(%3, %5)`, is an error.
 

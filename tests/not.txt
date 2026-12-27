@@ -1,0 +1,31 @@
+a key
+it is a
+not large
+odd
+a capital
+4
+true
+seven
+[Ann, Bob]
+other lists
+true
+[1, 3]
+other pets
+not Tom
+2.68
+3
+2.7
+3
+3.333
+1.01
+-2.67
+0
+0.1
+5
+0
+123456789.99
+100000000000000000000
+0.05
+2
+2.7
+over

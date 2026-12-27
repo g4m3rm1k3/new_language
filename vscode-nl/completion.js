@@ -47,6 +47,7 @@ const ACTIONS = {
   Over: { on: number, use: "test", in: ["0"], doc: "Is it more than this?", example: "if(intAgeOver(17)) { }" },
   Under: { on: number, use: "test", in: ["0"], doc: "Is it less than this?", example: "if(intAgeUnder(18)) { }" },
   Equals: { on: t => !real(t) && t !== "listDouble" && !isMap(t), use: "test", in: ["value"], doc: "Is it exactly this?", example: "if(intAgeEquals(18)) { }" },
+  Not: { on: t => !real(t) && t !== "bool" && t !== "listDouble" && !isMap(t), use: "test", in: ["value"], doc: "Is it anything else than this?", example: "if(intAgeNot(18)) { }" },
   Near: { on: real, use: "test", in: ["value", "0.001"], doc: "Is it the first value, plus or minus the second?", example: "if(doubleSizeNear(4.5, 0.01)) { }" },
   Within: { on: number, use: "test", in: ["0", "100"], doc: "Is it from the first value up to the second? Both count.", example: "if(intAgeWithin(13, 19)) { }" },
   HasValue: { on: (t, empty) => empty, use: "test", doc: "Is there a value?", example: "if(int?AgeHasValue()) { }" },
@@ -54,7 +55,7 @@ const ACTIONS = {
   AtLeast: { on: number, use: "answer", type: same, in: ["0"], out: "Result", doc: "The number, but never lower than this.", example: "printLine intSpeedAtLeast(10);" },
   AtMost: { on: number, use: "answer", type: same, in: ["100"], out: "Result", doc: "The number, but never higher than this.", example: "printLine intSpeedAtMost(100);" },
   Abs: { on: number, use: "answer", type: same, out: "Result", doc: "The number without its minus sign.", example: "printLine intChangeAbs();" },
-  Round: { on: real, use: "answer", type: () => "int", out: "intResult", doc: "The nearest whole number.", example: "printLine doubleSizeRound();" },
+  Round: { on: real, use: "answer", type: (t, args = "") => (/^\s*\d/.test(args) ? "double" : "int"), out: "intResult", doc: "The nearest whole number. Round(2) keeps two decimals.", example: "printLine doubleSizeRound();\nprintLine doubleSizeRound(2);" },
   Floor: { on: real, use: "answer", type: () => "int", out: "intResult", doc: "Rounded down.", example: "printLine doubleSizeFloor();" },
   Ceiling: { on: real, use: "answer", type: () => "int", out: "intResult", doc: "Rounded up.", example: "printLine doubleSizeCeiling();" },
   Sqrt: { on: real, use: "answer", type: same, out: "Result", doc: "The square root.", example: "printLine doubleAreaSqrt();" },
@@ -265,7 +266,7 @@ function variables(code, offset, types, actions) {
       const method = /\.[a-z]\w*$/.test(head);
       const chained = !/^Or$/.test(head) && (actions.includes(head) || method) && /\)\s*$/.test(code.slice(0, open).trimEnd().slice(0, -head.length));
       if (next === "{" && /(^loop|Each|^Failed)$/.test(head)) declare(variable, at, blocks.find(([a]) => a > close));
-      else if ((next === ";" || /^\s*[A-Z.]/.test(code.slice(close + 1))) && (method || /[A-Z]/.test(head)) && !/(Add|Equals|Each)$/.test(head) && (chained || split(head.split(".")[0], types))
+      else if ((next === ";" || /^\s*[A-Z.]/.test(code.slice(close + 1))) && (method || /[A-Z]/.test(head)) && !/(Add|Equals|Not|Each)$/.test(head) && (chained || split(head.split(".")[0], types))
           && (method || actions.some(a => head.endsWith(a))) || next === ";" && /Each$/.test(head) && before.endsWith(",")) declare(variable, at, block);
     } else if (/Each\s*\($/.test(before) && /^,\s*[a-z]\w*\s*\)\s*\{/.test(after)) { // mapIntAgesEach(stringName, intAge) { }
       declare(variable, at, blocks.find(([a]) => a > end));
@@ -484,7 +485,7 @@ function suggest(source, offset, read = () => "", auto = "") {
         doc: `Your function ${small(name)}.` }, 1);
     let order = 2;
     for (const [name, how] of Object.entries(ACTIONS))
-      if (how.on(on.type, on.empty) && (checked || !how.on(on.type, false)) && (name !== "Equals" || exact(on.type))) add(name, how, order++);
+      if (how.on(on.type, on.empty) && (checked || !how.on(on.type, false)) && (!/^(Equals|Not)$/.test(name) || exact(on.type))) add(name, how, order++);
   };
   const sample = type => defs.enums[type] ? `${type}.${defs.enums[type][0]}`
     : { int: "0", double: "0.0", string: '"text"', bool: "true" }[type] ?? known.find(v => v.type === type)?.name ?? `${type}Name`;
@@ -554,12 +555,12 @@ function suggest(source, offset, read = () => "", auto = "") {
       if (!from) return none;
       if (!from.action) { on = /^\s*[-+*\/%]/.test(args) ? { ...from, steps: true } : null; if (!on) return none; continue; }
       const type = defs.functions[from.action]?.type ?? defs.models[from.type]?.methods[from.action]?.type
-        ?? (ACTIONS[from.action]?.use === "answer" ? ACTIONS[from.action].type(from.type) : null);
+        ?? (ACTIONS[from.action]?.use === "answer" ? ACTIONS[from.action].type(from.type, args) : null);
       if (from.action === "FromJson" && args.trim()) { fails = placed = true; on = { type: "", rest: "Result" }; continue; }
       if (!type) return none;
       const yours = defs.functions[from.action] ?? defs.models[from.type]?.methods[from.action];
       fails ||= !!yours?.fails || from.action === "At" && isMap(from.type) || /^(Before|After)$/.test(from.action);
-      placed = parts(args).length > (yours?.inputs ?? ACTIONS[from.action].in ?? []).length;
+      placed = parts(args).length > (yours?.inputs ?? (from.action === "Round" && type === "double" ? ["2"] : ACTIONS[from.action].in) ?? []).length;
       on = { type, empty: false, rest: "Result" };
     }
     const last = parts(calls.at(-1).args).at(-1);
@@ -573,7 +574,7 @@ function suggest(source, offset, read = () => "", auto = "") {
         offer("Failed", "Failed(${1:stringWhy}) {\n\t$0\n}", "when it fails", 0, { kind: "word",
           doc: "What to do when the call fails. The reason is text.", example: "intWalletWithdraw(500, intLeft)Failed(stringWhy) { printLine stringWhy; }" });
     } else if (on.steps) { // steps can only be followed by a test
-      for (const test of isTest ? ["Equals", "Over", "Under", "Within", "Near"] : [])
+      for (const test of isTest ? ["Equals", "Not", "Over", "Under", "Within", "Near"] : [])
         if (fits(test) && ACTIONS[test].on(on.type)) offer(test, `${test}(${ACTIONS[test].in.map((p, i) => `\${${i + 1}:${/^\d/.test(p) ? p : "0"}}`).join(", ")})`, "test", 0, { kind: "action", ...ACTIONS[test], in: undefined });
     } else {
       const methods = Object.entries(defs.models[on.type]?.methods ?? {}).filter(([name]) => fits(name));
@@ -603,7 +604,7 @@ function suggest(source, offset, read = () => "", auto = "") {
     const name = /^\s*([\w?.:]+)/.exec(at.line)[1].split("::").at(-1);
     return typeOf(name) ?? split(name, types);
   })();
-  const compared = /Equals$/.test(at.head) ? base(at.head)?.type : target?.type;
+  const compared = /(Equals|Not)$/.test(at.head) ? base(at.head)?.type : target?.type;
   if (!at.statement && !isIf && !eachWhat)
     for (const [type, choices] of Object.entries(defs.enums))
       choices.forEach((c, i) => {
@@ -675,7 +676,7 @@ function suggest(source, offset, read = () => "", auto = "") {
   }
   // A new name can be made at the start of a line, for an item, or for an answer.
   const lastPlace = at.bracket && /^\s*[a-z][\w?.:]*[A-Z]\w*\s*(\([^()]*\)[A-Z]\w*)*\(([^()]|\([^()]*\))*$/.test(at.line)
-    && names.some(a => at.head.endsWith(a)) && !/(Add|Equals)$/.test(at.head);
+    && names.some(a => at.head.endsWith(a)) && !/(Add|Equals|Not)$/.test(at.head);
   if (at.statement || lastPlace || at.bracket && at.head === "loop" && parts(at.args + "x").length === 3)
     offerNew(false, at.statement ? null : lastPlace ? answerType() : ["int"]);
   return { start: at.start, items };

@@ -19,7 +19,7 @@ from core.values import EnumDef, Fields, label
 
 HELPERS = "nl_helpers"
 IN_FIELDS = {"field", "copy", "str", "int", "float", "bool", "list"}
-IN_MODULE = {*dir(builtins), *python_target.FUNCTIONS, "json", "math", "re", "field", "dataclass", "replace", "Enum", "Protocol", "Failure"}
+IN_MODULE = {*dir(builtins), *python_target.FUNCTIONS, "decimal", "json", "math", "re", "field", "dataclass", "replace", "Enum", "Protocol", "Failure"}
 
 
 def snake(name: str) -> str:
